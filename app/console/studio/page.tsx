@@ -12,6 +12,7 @@ import { SourceCard, type Source } from '@/components/studio/SourceCard';
 import { IMAGE_CENTS, generationConfigured, veoRoom, HERO_VIDEO_MODEL } from '@/lib/studio-gen';
 import { StudioHome, type HomeEpisode } from '@/components/studio/StudioHome';
 import { V2_EPISODES } from '@/lib/studio-board';
+import { listCommissions } from '@/lib/commissions';
 import { runwayConfigured, runwayOrganization, CREDIT_CENTS } from '@/lib/runway';
 import { metricoolBrands, metricoolConfigured, metricoolLive, GENOVUS_BLOG_ID } from '@/lib/metricool';
 
@@ -66,6 +67,17 @@ export default async function Studio() {
   const inqBy = (s: string) => (inq ?? []).filter((i) => i.source === s).length;
   return (
     <ConsoleShell title="Studio" crumbs={[{ href: '/console', label: 'Enterprise' }, { label: 'Studio' }]}>
+      <Panel title="Genovus Motion commissions" sub="Client productions, from brief to delivery">
+        <div className="grid" style={{ gap: 6 }}>
+          {listCommissions().map((c) => (
+            <Link key={c.slug} href={`/console/studio/projects/${c.slug}`} className="row" style={{ gap: 10, alignItems: 'center' }}>
+              <b>{c.title}</b>
+              <Chip kind="info">{c.stages.find((s) => s.status === 'in_progress')?.label ?? 'Delivered'}</Chip>
+              <span className="soft">{c.client}</span>
+            </Link>
+          ))}
+        </div>
+      </Panel>
       {series ? (
         <>
           <StudioHome episodes={(eps ?? []) as HomeEpisode[]} covers={coverFor} featured="gjk-h01" current={V2_EPISODES} progress={new Map((eps ?? []).map((e) => { const s = (shots ?? []).filter((x) => x.episode_id === e.id); return [e.id, { done: s.filter((x) => x.status === 'approved' || x.status === 'take_ok').length, total: s.length }]; }))} />

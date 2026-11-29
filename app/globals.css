@@ -1318,3 +1318,16 @@ button.chip{cursor:pointer}
 .today-lead{display:grid;gap:1px;min-width:0}.today-lead b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.today-lead small{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .today-now{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 @media (max-width:520px){.today-list.leads li{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"lead lead" "time act"}.today-list.leads .today-lead{grid-area:lead}.today-list.leads .today-time{grid-area:time}.today-list.leads .row{grid-area:act}}
+
+/* Genovus Motion commissions: the project workspace (stage track, teaser strip, bible plates) */
+.commission-track{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.commission-track li{display:grid;grid-template-columns:120px minmax(140px,220px) minmax(0,1fr);gap:12px;align-items:center;padding:8px 10px;border-radius:12px;border:1px solid var(--line)}
+.commission-track li[data-status="in_progress"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.commission-video{width:100%;max-height:70vh;border-radius:14px;background:#000}
+.commission-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:10px}
+.commission-strip figure{margin:0;display:grid;gap:4px}
+.commission-strip img,.commission-strip video{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;background:#000}
+.commission-strip figcaption{font-size:12px}
+.commission-plates{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
+.commission-plates img{width:100%;border-radius:10px;border:1px solid var(--line)}
+@media (max-width:700px){.commission-track li{grid-template-columns:1fr}}
