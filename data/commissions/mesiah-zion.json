@@ -602,6 +602,13 @@
    "hours": 0.06,
    "usd": 0.32,
    "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA H200",
+   "hours": 0.51,
+   "usd": 2.7,
+   "what": "bridge session (volume tldgdm1tet)"
   }
  ],
  "engines": [
