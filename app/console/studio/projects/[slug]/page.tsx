@@ -44,6 +44,20 @@ export default async function CommissionPage({ params }: { params: Promise<{ slu
         <Tile label="GPU cost to date" value={money(Math.round(cost.usd * 100))} hint={`${cost.sessions} sessions · ${cost.hours.toFixed(1)} GPU-hours`} />
       </div>
 
+      {c.pieces ? (
+        <Panel title="Pieces" sub="What this commission delivers, piece by piece">
+          <div className="grid" style={{ gap: 6 }}>
+            {c.pieces.map((p) => (
+              <div key={p.key} className="row" style={{ gap: 10, alignItems: 'center' }}>
+                <Chip kind={p.status === 'delivered' ? 'done' : p.status === 'planned' ? 'pending' : 'info'}>{p.status}{p.version ? ` ${p.version}` : ''}</Chip>
+                <b>{p.title}</b>
+                <span className="soft">{p.runtime_s ? `${mmss(p.runtime_s)} · ` : ''}{p.note}</span>
+              </div>
+            ))}
+          </div>
+        </Panel>
+      ) : null}
+
       <Panel title="Where the project is" sub="The turnkey track every commission follows">
         <ol className="commission-track">
           {c.stages.map((s) => (
@@ -114,6 +128,13 @@ export default async function CommissionPage({ params }: { params: Promise<{ slu
           </table>
         </div>
       </Panel>
+
+      {c.folder ? (
+        <Panel title="Project folder" sub={`${c.folder.volume} · ${c.folder.path}`}>
+          <table className="table"><tbody>{c.folder.tree.map((f) => <tr key={f.dir}><td><code>{f.dir}/</code></td><td className="soft">{f.holds}</td></tr>)}</tbody></table>
+          <p className="soft" style={{ margin: 0 }}>Standard {c.folder.standard}: every commission gets this layout, so new episodes, edits and versions slot straight in.</p>
+        </Panel>
+      ) : null}
 
       <div className="grid g2">
         <Panel title="Engines" sub="Open, commercially licensed, run on our own GPU bridge">

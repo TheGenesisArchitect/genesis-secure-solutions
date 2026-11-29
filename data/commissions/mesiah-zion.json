@@ -2,14 +2,14 @@
  "slug": "mesiah-zion",
  "title": "Mesiah & Zion: The Return",
  "studio": "Genovus Motion",
- "client": "Genovus Motion Originals (portfolio commission)",
+ "client": "Genovus Motion Originals (in-house commission)",
  "logline": "Two ancient souls return as brothers, a three-year-old architect of matter and a one-year-old frequency, to wake a forgetting Earth before the Grid owns its future.",
  "format": {
   "aspect": "16:9",
   "resolution": "1920x1080",
   "fps": 24,
   "episode_runtime_s": 199,
-  "teaser_runtime_s": 36
+  "teaser_runtime_s": 59
  },
  "stages": [
   {
@@ -39,14 +39,14 @@
   {
    "key": "teaser",
    "label": "Teaser",
-   "status": "in_progress",
-   "note": "Teaser v2 \"The Song\": treatment, colour script, 18 SWIS shot contracts, boards and animatic in review (v1 withdrawn)"
+   "status": "done",
+   "note": "Teaser v3.0 delivered 2026-11-29: Granddaddy sends them back (59 s, 1080p24)"
   },
   {
    "key": "episode",
    "label": "Episode 01 production",
-   "status": "next",
-   "note": "29 keyframes, motion, hero shots at full quality"
+   "status": "in_progress",
+   "note": "E01: 29 shots in pre-production on the same pipeline"
   },
   {
    "key": "qc",
@@ -97,53 +97,93 @@
  "teaser": [
   {
    "n": 1,
-   "id": "T01",
-   "beat": "Two souls drift toward Earth"
+   "id": "B01",
+   "beat": "HOOK"
   },
   {
    "n": 2,
-   "id": "T02",
-   "beat": "The Keeper carries them"
+   "id": "B02",
+   "beat": "Granddaddy's face"
   },
   {
    "n": 3,
-   "id": "T03",
-   "beat": "Two lights fall into the forest"
+   "id": "B03",
+   "beat": "The stakes"
   },
   {
    "n": 4,
-   "id": "T04",
-   "beat": "Wait. I'm little?!"
+   "id": "B04",
+   "beat": "Character in a beat"
   },
   {
    "n": 5,
-   "id": "T05",
-   "beat": "Zion's first giggle wakes the flowers"
+   "id": "B05",
+   "beat": "The release"
   },
   {
    "n": 6,
-   "id": "T06",
-   "beat": "Mesiah's first power"
+   "id": "B06",
+   "beat": "He rises and salutes as they fall away"
   },
   {
    "n": 7,
-   "id": "T07",
-   "beat": "The Grid notices"
+   "id": "B07",
+   "beat": "The Keeper carries them down"
   },
   {
    "n": 8,
-   "id": "T08",
-   "beat": "Zion doesn't know his strength"
+   "id": "B08",
+   "beat": "The Grid notices"
   },
   {
    "n": 9,
-   "id": "T09",
-   "beat": "The fist bump"
+   "id": "B09",
+   "beat": "Entry over the dying forest"
   },
   {
    "n": 10,
-   "id": "T10",
-   "beat": "Title: Mesiah & Zion: The Return"
+   "id": "B10",
+   "beat": "Impact"
+  },
+  {
+   "n": 11,
+   "id": "B11a",
+   "beat": "Detail"
+  },
+  {
+   "n": 12,
+   "id": "B11b",
+   "beat": "Detail"
+  },
+  {
+   "n": 13,
+   "id": "B12",
+   "beat": "Mesiah wakes"
+  },
+  {
+   "n": 14,
+   "id": "B13",
+   "beat": "Zion's giggle starts the music; his curls float"
+  },
+  {
+   "n": 15,
+   "id": "B14",
+   "beat": "Mesiah answers in gold"
+  },
+  {
+   "n": 16,
+   "id": "B15",
+   "beat": "The gag"
+  },
+  {
+   "n": 17,
+   "id": "B16",
+   "beat": "Silence, wonder, then laughter"
+  },
+  {
+   "n": 18,
+   "id": "B17",
+   "beat": "The fist bump lands on the final hit"
   }
  ],
  "shots": [
@@ -447,7 +487,7 @@
    "P5_world",
    "P6_contract"
   ],
-  "teaser": "MZ_Teaser_v1.mp4",
+  "teaser": "MZ_Teaser_v3.mp4",
   "probes": [
    "MES_headturn",
    "ZIO_giggle",
@@ -609,6 +649,41 @@
    "hours": 0.51,
    "usd": 2.7,
    "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.17,
+   "usd": 0.46,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA GeForce RTX 4090",
+   "hours": 0.2,
+   "usd": 0.18,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA GeForce RTX 4090",
+   "hours": 0.11,
+   "usd": 0.09,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.74,
+   "usd": 1.98,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA H200",
+   "hours": 0.36,
+   "usd": 1.91,
+   "what": "bridge session (volume tldgdm1tet)"
   }
  ],
  "engines": [
@@ -633,5 +708,75 @@
    "license": "Genovus"
   }
  ],
- "privacy": "Character likeness is private studio IP. Media streams only to signed-in staff from private storage; nothing in this repository."
+ "privacy": "Character likeness is private studio IP. Media streams only to signed-in staff from private storage; nothing in this repository.",
+ "folder": {
+  "standard": "genovus-motion-project-v1",
+  "volume": "Genovus Data Center \u00b7 network volume tldgdm1tet (US-NC-1)",
+  "path": "projects/genovus-originals/mesiah-zion-the-return",
+  "tree": [
+   {
+    "dir": "00_brief",
+    "holds": "commission brief, scope, approvals path"
+   },
+   {
+    "dir": "01_bible",
+    "holds": "Master Bible v2.0, canon, asset registry with recipes, identity locks"
+   },
+   {
+    "dir": "02_story",
+    "holds": "treatments, scripts, SWIS shot contracts per piece"
+   },
+   {
+    "dir": "03_boards",
+    "holds": "keyframe boards, colour scripts, animatics"
+   },
+   {
+    "dir": "04_production",
+    "holds": "takes per shot (video), picks, engine recipes"
+   },
+   {
+    "dir": "05_edit",
+    "holds": "edit decision lists, finishing scripts"
+   },
+   {
+    "dir": "06_sound",
+    "holds": "score cues, stems, voice takes"
+   },
+   {
+    "dir": "07_deliverables",
+    "holds": "masters, web and share copies, posters"
+   },
+   {
+    "dir": "08_review",
+    "holds": "review rooms, notes, VERSIONS.txt"
+   },
+   {
+    "dir": "archive",
+    "holds": "development renders (bible rounds, boards, earlier teaser versions)"
+   }
+  ]
+ },
+ "pieces": [
+  {
+   "key": "teaser",
+   "title": "Teaser \u00b7 Granddaddy sends them back",
+   "status": "delivered",
+   "version": "v3.0",
+   "runtime_s": 59,
+   "note": "18 shots, rendered on a 2-pod fleet and finished on a Data Center pod"
+  },
+  {
+   "key": "E01",
+   "title": "Episode 01 \u00b7 We Came Back",
+   "status": "pre-production",
+   "runtime_s": 199,
+   "note": "29 shots planned; inherits the bible, tools and finishing pipeline"
+  },
+  {
+   "key": "E02+",
+   "title": "Season 1 episodes",
+   "status": "planned",
+   "note": "each episode gets its own story, boards, production, edit, sound and deliverables folders"
+  }
+ ]
 }

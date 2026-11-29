@@ -16,6 +16,8 @@ export type Commission = {
   ledger: { date: string; gpu: string; hours: number; usd: number; what: string }[];
   engines: { name: string; use: string; license: string }[];
   privacy: string;
+  folder?: { standard: string; volume: string; path: string; tree: { dir: string; holds: string }[] };
+  pieces?: { key: string; title: string; status: string; version?: string; runtime_s?: number; note: string }[];
 };
 
 const ALL: Commission[] = [mesiahZion as unknown as Commission];
