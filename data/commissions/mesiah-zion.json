@@ -1,0 +1,782 @@
+{
+ "slug": "mesiah-zion",
+ "title": "Mesiah & Zion: The Return",
+ "studio": "Genovus Motion",
+ "client": "Genovus Motion Originals (in-house commission)",
+ "logline": "Two ancient souls return as brothers, a three-year-old architect of matter and a one-year-old frequency, to wake a forgetting Earth before the Grid owns its future.",
+ "format": {
+  "aspect": "16:9",
+  "resolution": "1920x1080",
+  "fps": 24,
+  "episode_runtime_s": 199,
+  "teaser_runtime_s": 59
+ },
+ "stages": [
+  {
+   "key": "commission",
+   "label": "Commission & brief",
+   "status": "done",
+   "note": "Scope, format, budget cap, approvals path"
+  },
+  {
+   "key": "bible",
+   "label": "Character bible",
+   "status": "done",
+   "note": "Master Bible v2.0 final: G1 signed 2026-11-28, 54 registered assets with recipes"
+  },
+  {
+   "key": "script",
+   "label": "Script & shot list",
+   "status": "done",
+   "note": "E01 v1.1: 29 shots, 199 s, comedic beat at 2:33"
+  },
+  {
+   "key": "animatic",
+   "label": "Animatic",
+   "status": "done",
+   "note": "E01 animatic v0.2 at 1080p24 with slates and click"
+  },
+  {
+   "key": "teaser",
+   "label": "Teaser",
+   "status": "done",
+   "note": "Teaser v3.0 delivered 2026-11-29: Granddaddy sends them back (59 s, 1080p24)"
+  },
+  {
+   "key": "episode",
+   "label": "Episode 01 production",
+   "status": "in_progress",
+   "note": "E01: 29 shots in pre-production on the same pipeline"
+  },
+  {
+   "key": "qc",
+   "label": "QC gates",
+   "status": "next",
+   "note": "26 defect codes, G2-G6"
+  },
+  {
+   "key": "delivery",
+   "label": "Delivery",
+   "status": "next",
+   "note": "Masters, stems, captions, platform cuts"
+  }
+ ],
+ "gates": [
+  {
+   "g": "G1",
+   "label": "Character identity",
+   "status": "approved",
+   "date": "2026-11-28"
+  },
+  {
+   "g": "G2",
+   "label": "Material fidelity",
+   "status": "open"
+  },
+  {
+   "g": "G3",
+   "label": "Performance",
+   "status": "open"
+  },
+  {
+   "g": "G4",
+   "label": "Model bake-off (S15, S17, S23 + QC04)",
+   "status": "open"
+  },
+  {
+   "g": "G5",
+   "label": "Sequence continuity",
+   "status": "open"
+  },
+  {
+   "g": "G6",
+   "label": "Final creative approval",
+   "status": "open"
+  }
+ ],
+ "teaser": [
+  {
+   "n": 1,
+   "id": "B01",
+   "beat": "HOOK"
+  },
+  {
+   "n": 2,
+   "id": "B02",
+   "beat": "Granddaddy's face"
+  },
+  {
+   "n": 3,
+   "id": "B03",
+   "beat": "The stakes"
+  },
+  {
+   "n": 4,
+   "id": "B04",
+   "beat": "Character in a beat"
+  },
+  {
+   "n": 5,
+   "id": "B05",
+   "beat": "The release"
+  },
+  {
+   "n": 6,
+   "id": "B06",
+   "beat": "He rises and salutes as they fall away"
+  },
+  {
+   "n": 7,
+   "id": "B07",
+   "beat": "The Keeper carries them down"
+  },
+  {
+   "n": 8,
+   "id": "B08",
+   "beat": "The Grid notices"
+  },
+  {
+   "n": 9,
+   "id": "B09",
+   "beat": "Entry over the dying forest"
+  },
+  {
+   "n": 10,
+   "id": "B10",
+   "beat": "Impact"
+  },
+  {
+   "n": 11,
+   "id": "B11a",
+   "beat": "Detail"
+  },
+  {
+   "n": 12,
+   "id": "B11b",
+   "beat": "Detail"
+  },
+  {
+   "n": 13,
+   "id": "B12",
+   "beat": "Mesiah wakes"
+  },
+  {
+   "n": 14,
+   "id": "B13",
+   "beat": "Zion's giggle starts the music; his curls float"
+  },
+  {
+   "n": 15,
+   "id": "B14",
+   "beat": "Mesiah answers in gold"
+  },
+  {
+   "n": 16,
+   "id": "B15",
+   "beat": "The gag"
+  },
+  {
+   "n": 17,
+   "id": "B16",
+   "beat": "Silence, wonder, then laughter"
+  },
+  {
+   "n": 18,
+   "id": "B17",
+   "beat": "The fist bump lands on the final hit"
+  }
+ ],
+ "shots": [
+  {
+   "id": "E01-S01",
+   "in": 0,
+   "out": 8,
+   "role": "origin",
+   "visual": "Wide, slow push toward Earth through violet nebula; heartbeat becomes a pulse.",
+   "line": "KEEPER: Before Earth forgot how to dream, it knew how to sing.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S02",
+   "in": 8,
+   "out": 16,
+   "role": "origin",
+   "visual": "Gold pulse crosses a star field and reaches a celestial tree; leaves become stars.",
+   "line": "KEEPER: But its song was growing quiet.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S03",
+   "in": 16,
+   "out": 23,
+   "role": "origin",
+   "visual": "Reveal two luminous child souls, locs and Afro silhouettes, facing the Keeper.",
+   "line": "KEEPER: Two brothers heard the call.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S04",
+   "in": 23,
+   "out": 29,
+   "role": "dialogue",
+   "visual": "Close on Mesiah, gaze down then up; determined grin.",
+   "line": "MESIAH: We got this.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S05",
+   "in": 29,
+   "out": 35,
+   "role": "origin",
+   "visual": "Zion babbles and reaches for a floating star; Mesiah catches it gently.",
+   "line": "ZION: Ba!",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S06",
+   "in": 35,
+   "out": 43,
+   "role": "camera",
+   "visual": "Gateway unfurls; controlled forward dolly as brothers join hands.",
+   "line": "KEEPER: You must learn everything again.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S07",
+   "in": 43,
+   "out": 51,
+   "role": "action",
+   "visual": "Dive through cosmic tunnel, graphic streaks on beat; keep silhouettes distinct.",
+   "line": "MESIAH: Together!",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S08",
+   "in": 51,
+   "out": 58,
+   "role": "grid",
+   "visual": "Match cut from stars to server status lights; wide fictional industrial complex.",
+   "line": "KEEPER: On Earth, a powerful few wanted to own its future.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S09",
+   "in": 58,
+   "out": 66,
+   "role": "grid",
+   "visual": "Director Null watches a stylized map with resource indicators declining.",
+   "line": "NULL: Control the network. Control the future.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S10",
+   "in": 66,
+   "out": 72,
+   "role": "earth",
+   "visual": "Match cut from red indicator to sunlight through a leaf; birds scatter softly.",
+   "line": "\u2014",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S11",
+   "in": 72,
+   "out": 80,
+   "role": "earth",
+   "visual": "Brothers materialize seated safely in mossy clearing; warm sunlight, no impact.",
+   "line": "\u2014",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S12",
+   "in": 80,
+   "out": 87,
+   "role": "dialogue",
+   "visual": "Mesiah looks at his small hands, then at Zion, incredulous.",
+   "line": "MESIAH: Wait. I'm little?!",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S13",
+   "in": 87,
+   "out": 93,
+   "role": "earth",
+   "visual": "Zion crawls toward a leaf and giggles; Mesiah tries to stand.",
+   "line": "ZION: Ba-ba!",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S14",
+   "in": 93,
+   "out": 101,
+   "role": "earth",
+   "visual": "Mesiah reaches for a small pebble; it rises a few inches. His eyes widen.",
+   "line": "MESIAH: Huh?",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S15",
+   "in": 101,
+   "out": 107,
+   "role": "dialogue",
+   "visual": "BENCHMARK D: close on Mesiah's glowing hands; eyes lift, eyebrow rises, grin.",
+   "line": "MESIAH: Ohhh. Watch this.",
+   "benchmark": "D",
+   "status": "keyframe"
+  },
+  {
+   "id": "E01-S16",
+   "in": 107,
+   "out": 115,
+   "role": "action",
+   "visual": "Three pebbles orbit gently; Mesiah attempts a fourth, drops them onto soft moss.",
+   "line": "MESIAH: Oops.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S17",
+   "in": 115,
+   "out": 121,
+   "role": "camera",
+   "visual": "BENCHMARK C: Zion seated, palm to soil, 90-degree eye-level orbit; violet ripples bloom flowers.",
+   "line": "ZION: [giggle]",
+   "benchmark": "C",
+   "status": "keyframe"
+  },
+  {
+   "id": "E01-S18",
+   "in": 121,
+   "out": 129,
+   "role": "earth",
+   "visual": "Mesiah notices flowers; crouches beside Zion, who pats the ground again.",
+   "line": "MESIAH: You did that?",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S19",
+   "in": 129,
+   "out": 136,
+   "role": "grid",
+   "visual": "Wide view of distant fictional server campus beyond the forest; low hum interrupts birdsong.",
+   "line": "\u2014",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S20",
+   "in": 136,
+   "out": 144,
+   "role": "earth",
+   "visual": "Mesiah watches a wilted leaf and listens to a whisper from the tree.",
+   "line": "KEEPER: Remember why you came back.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S21",
+   "in": 144,
+   "out": 152,
+   "role": "origin",
+   "visual": "Brief memory montage: gateway, stars, Earth pulse; return to Mesiah's face.",
+   "line": "MESIAH: Zion... we're back.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S22A",
+   "in": 152,
+   "out": 156,
+   "role": "dialogue",
+   "visual": "Brothers sit beneath the tree at golden sunset, distant skyline; Mesiah turns to Zion, determined.",
+   "line": "MESIAH: We gotta get stronger.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S22B",
+   "in": 156,
+   "out": 160,
+   "role": "action",
+   "visual": "Comedy: Zion excitedly slaps Mesiah on the shoulder; a tiny violet spark; Mesiah topples sideways onto soft grass and looks back at Zion in wonder. Gentle, safe tumble.",
+   "line": "ZION: Yeah!",
+   "benchmark": null,
+   "status": "keyframe"
+  },
+  {
+   "id": "E01-S22C",
+   "in": 160,
+   "out": 166,
+   "role": "earth",
+   "visual": "Zion looks confused, then down at his own glowing violet hand; Mesiah still in the grass; they both burst out laughing. Cut.",
+   "line": "[both laugh]",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S23",
+   "in": 166,
+   "out": 174,
+   "role": "hero",
+   "visual": "BENCHMARK H: Mesiah, still giggling, kneels, Zion reaches; gentle fist contact, gold and violet wave restores small patch of forest; controlled pullback.",
+   "line": "[both giggle]",
+   "benchmark": "H",
+   "status": "keyframe"
+  },
+  {
+   "id": "E01-S24",
+   "in": 174,
+   "out": 181,
+   "role": "grid",
+   "visual": "Null's monitor registers an unexplained gold-violet signal; he turns toward it.",
+   "line": "NULL: What was that?",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S25",
+   "in": 181,
+   "out": 188,
+   "role": "earth",
+   "visual": "Mesiah looks at Zion, then down at his stomach; Zion laughs.",
+   "line": "MESIAH: First... snacks.",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S26",
+   "in": 188,
+   "out": 194,
+   "role": "title",
+   "visual": "Gold-violet particles resolve into title in post; no generated lettering.",
+   "line": "\u2014",
+   "benchmark": null,
+   "status": "planned"
+  },
+  {
+   "id": "E01-S27",
+   "in": 194,
+   "out": 199,
+   "role": "title",
+   "visual": "End card: NEXT EPISODE: THE FIRST POWER. Hold for reading.",
+   "line": "\u2014",
+   "benchmark": null,
+   "status": "planned"
+  }
+ ],
+ "media": {
+  "plates": [
+   "P1_cover",
+   "P2_mesiah",
+   "P3_zion",
+   "P4_together",
+   "P5_world",
+   "P6_contract"
+  ],
+  "teaser": "MZ_Teaser_v3.mp4",
+  "probes": [
+   "MES_headturn",
+   "ZIO_giggle",
+   "MES_power",
+   "HERO_pushin"
+  ]
+ },
+ "ledger": [
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.04,
+   "usd": 0.1,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.03,
+   "usd": 0.15,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.07,
+   "usd": 0.35,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.06,
+   "usd": 0.32,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA GeForce RTX 4090",
+   "hours": 0.05,
+   "usd": 0.05,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.04,
+   "usd": 0.11,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.05,
+   "usd": 0.24,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA GeForce RTX 4090",
+   "hours": 0.02,
+   "usd": 0.02,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.02,
+   "usd": 0.05,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.05,
+   "usd": 0.29,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.01,
+   "usd": 0.03,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.04,
+   "usd": 0.11,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.07,
+   "usd": 0.34,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.04,
+   "usd": 0.24,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.06,
+   "usd": 0.3,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.05,
+   "usd": 0.13,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.05,
+   "usd": 0.29,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.03,
+   "usd": 0.15,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.04,
+   "usd": 0.23,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA GeForce RTX 4090",
+   "hours": 0.38,
+   "usd": 0.34,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-28",
+   "gpu": "NVIDIA H200",
+   "hours": 0.06,
+   "usd": 0.32,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA H200",
+   "hours": 0.51,
+   "usd": 2.7,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.17,
+   "usd": 0.46,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA GeForce RTX 4090",
+   "hours": 0.2,
+   "usd": 0.18,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA GeForce RTX 4090",
+   "hours": 0.11,
+   "usd": 0.09,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+   "hours": 0.74,
+   "usd": 1.98,
+   "what": "bridge session (volume tldgdm1tet)"
+  },
+  {
+   "date": "2026-11-29",
+   "gpu": "NVIDIA H200",
+   "hours": 0.36,
+   "usd": 1.91,
+   "what": "bridge session (volume tldgdm1tet)"
+  }
+ ],
+ "engines": [
+  {
+   "name": "Qwen-Image-Edit-2509 + Lightning",
+   "use": "identity-locked keyframes and sheets",
+   "license": "Apache-2.0"
+  },
+  {
+   "name": "Wan 2.2 I2V A14B + lightx2v",
+   "use": "shot motion",
+   "license": "Apache-2.0"
+  },
+  {
+   "name": "ACE-Step v1 3.5B",
+   "use": "original score",
+   "license": "Apache-2.0"
+  },
+  {
+   "name": "Genovus GPU bridge",
+   "use": "disposable pods on a shared model vault, watchdog, cost ledger",
+   "license": "Genovus"
+  }
+ ],
+ "privacy": "Character likeness is private studio IP. Media streams only to signed-in staff from private storage; nothing in this repository.",
+ "folder": {
+  "standard": "genovus-motion-project-v1",
+  "volume": "Genovus Data Center \u00b7 network volume tldgdm1tet (US-NC-1)",
+  "path": "projects/genovus-originals/mesiah-zion-the-return",
+  "tree": [
+   {
+    "dir": "00_brief",
+    "holds": "commission brief, scope, approvals path"
+   },
+   {
+    "dir": "01_bible",
+    "holds": "Master Bible v2.0, canon, asset registry with recipes, identity locks"
+   },
+   {
+    "dir": "02_story",
+    "holds": "treatments, scripts, SWIS shot contracts per piece"
+   },
+   {
+    "dir": "03_boards",
+    "holds": "keyframe boards, colour scripts, animatics"
+   },
+   {
+    "dir": "04_production",
+    "holds": "takes per shot (video), picks, engine recipes"
+   },
+   {
+    "dir": "05_edit",
+    "holds": "edit decision lists, finishing scripts"
+   },
+   {
+    "dir": "06_sound",
+    "holds": "score cues, stems, voice takes"
+   },
+   {
+    "dir": "07_deliverables",
+    "holds": "masters, web and share copies, posters"
+   },
+   {
+    "dir": "08_review",
+    "holds": "review rooms, notes, VERSIONS.txt"
+   },
+   {
+    "dir": "archive",
+    "holds": "development renders (bible rounds, boards, earlier teaser versions)"
+   }
+  ]
+ },
+ "pieces": [
+  {
+   "key": "teaser",
+   "title": "Teaser \u00b7 Granddaddy sends them back",
+   "status": "delivered",
+   "version": "v3.0",
+   "runtime_s": 59,
+   "note": "18 shots, rendered on a 2-pod fleet and finished on a Data Center pod"
+  },
+  {
+   "key": "E01",
+   "title": "Episode 01 \u00b7 We Came Back",
+   "status": "pre-production",
+   "runtime_s": 199,
+   "note": "29 shots planned; inherits the bible, tools and finishing pipeline"
+  },
+  {
+   "key": "E02+",
+   "title": "Season 1 episodes",
+   "status": "planned",
+   "note": "each episode gets its own story, boards, production, edit, sound and deliverables folders"
+  }
+ ]
+}
