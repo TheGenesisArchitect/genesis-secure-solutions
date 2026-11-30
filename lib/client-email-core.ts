@@ -25,7 +25,7 @@ const emails = (s: string) => s.split(/[,;\s]+/).map((e) => e.trim().toLowerCase
 export const etLabel = (d: Date | string) => new Date(d).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
 const no = (error: string): CoreResult => ({ ok: false, error });
 /** Every template a client email can use (listing and canceling cover all of them). */
-const CLIENT_TEMPLATES = ['client_update', 'site_review', 'lifetime_growth', 'social_setup'];
+const CLIENT_TEMPLATES = ['client_update', 'site_review', 'lifetime_growth', 'social_setup', 'client_announcement'];
 
 /** Recipients and send time, shared by both kinds. A test goes only to the actor, now. */
 function envelope(f: FormData, actor: Actor): { error: string } | { test: boolean; first: string; copy: string[]; sendAt: Date } {
@@ -55,7 +55,7 @@ async function tenantOf(id: string) {
 }
 
 /** Queue it (or, dry, just render it): one outbox row, its audit entry, and the message the caller shows. */
-async function queue(t: { id: string; name: string }, template: 'client_update' | 'site_review' | 'lifetime_growth' | 'social_setup', data: Record<string, string>, env: { test: boolean; first: string; copy: string[]; sendAt: Date }, actor: Actor, dry: boolean, extra: Record<string, unknown> = {}): Promise<CoreResult> {
+async function queue(t: { id: string; name: string }, template: 'client_update' | 'site_review' | 'lifetime_growth' | 'social_setup' | 'client_announcement', data: Record<string, string>, env: { test: boolean; first: string; copy: string[]; sendAt: Date }, actor: Actor, dry: boolean, extra: Record<string, unknown> = {}): Promise<CoreResult> {
   const origin = process.env.APP_ORIGIN || 'https://genovus.io';
   const full = { ...data, cc: env.copy.join(', '), by: actor.label, test: env.test ? 'true' : '' };
   const mail = outboxEmail(template, env.first, full, origin);
@@ -65,7 +65,7 @@ async function queue(t: { id: string; name: string }, template: 'client_update' 
   const admin = adminDb();
   const { data: row, error } = await admin.from('outbox').insert({
     tenant_id: t.id, to_email: env.first, template, send_after: env.sendAt.toISOString(), data: full,
-    dedupe_key: `${template === 'site_review' ? 'site-review' : template === 'lifetime_growth' ? 'lifetime' : template === 'social_setup' ? 'social-setup' : 'client-email'}:${t.id}:${crypto.randomUUID()}`,
+    dedupe_key: `${template === 'site_review' ? 'site-review' : template === 'lifetime_growth' ? 'lifetime' : template === 'social_setup' ? 'social-setup' : template === 'client_announcement' ? 'announcement' : 'client-email'}:${t.id}:${crypto.randomUUID()}`,
   }).select('id').single();
   if (error) return no(error.message);
   await admin.from('audit_events').insert({ tenant_id: t.id, actor: actor.id, actor_label: actor.label, action: env.test ? 'client_email.test' : 'client_email.scheduled', subject: mail.subject, after: { outbox: row.id, template, to: env.first, cc: env.copy, send_after: env.sendAt.toISOString(), ...extra }, prev_hash: '', hash: '' });
@@ -183,6 +183,48 @@ export async function scheduleSocial(f: FormData, actor: Actor, dry = false): Pr
   };
   const subject = str(f, 'subject', 200) || socialSetupEmail(social, origin).subject;
   return queue(t, 'social_setup', { subject: env.test ? `[Test] ${subject}` : subject, social: JSON.stringify(social) }, env, actor, dry, { rows: rows.map((r) => `${r.name}: ${r.state}`) });
+}
+
+/** A client announcement ("What's New" for one agency, lib/email-announcement.ts): a branded email plus the matching
+ *  card on their Home page (client_announcements), written when the email is scheduled (never for a dry run or a test).
+ *  Fields: eyebrow, headline, note, stats (JSON [{v,l}]), items_title, items (JSON [{label,blurb}]), cta_label,
+ *  cta_path (under /app/<slug>), preheader, sender, subject (optional; the headline by default). */
+export async function scheduleAnnouncement(f: FormData, actor: Actor, dry = false): Promise<CoreResult> {
+  const note = String(f.get('note') ?? '').replace(/\r\n/g, '\n').trim().slice(0, 4000);
+  const eyebrow = str(f, 'eyebrow', 80), headline = str(f, 'headline', 160);
+  if (!eyebrow || !headline || !note) return no('Add an eyebrow, a headline and a note.');
+  const parse = <T,>(k: string): T[] | null => { try { const v = JSON.parse(String(f.get(k) ?? '[]')); return Array.isArray(v) ? v as T[] : null; } catch { return null; } };
+  const stats = parse<{ v: string; l: string }>('stats'), items = parse<{ label: string; blurb: string }>('items');
+  if (!stats || !items) return no('stats and items must be JSON lists.');
+  if (stats.length > 4) return no('Up to 4 stats.');
+  const all = [eyebrow, headline, note, str(f, 'subject', 200), ...stats.flatMap((s) => [s.v, s.l]), ...items.flatMap((i) => [i.label, i.blurb])].join(' ');
+  if (PLACEHOLDER.test(all)) return no(`The email still has a placeholder: ${all.match(PLACEHOLDER)![0]}`);
+  const env = envelope(f, actor);
+  if ('error' in env) return no(env.error);
+  const t = await tenantOf(str(f, 'tenant', 64));
+  if (!t) return no('Client not found.');
+  if (t.is_sample && !env.test) return no('This is a sample client: send yourself a test instead.');
+  const admin = adminDb();
+  const { count: members } = await admin.from('memberships').select('user_id', { count: 'exact', head: true }).eq('tenant_id', t.id);
+  if (!env.test && !dry && !members) return no('Invite the client to their dashboard first (People panel): the email’s button opens it.');
+  const ctaPath = str(f, 'cta_path', 120).replace(/^\/?/, '/').replace(/^\/$/, '');
+  if (ctaPath && !/^\/[a-z0-9\-/?=&]*$/i.test(ctaPath)) return no('cta_path is a dashboard path like /calendar.');
+  const { data: rec } = await admin.from('agent_records').select('data').eq('tenant_id', t.id).eq('is_current', true).maybeSingle();
+  const d = (rec?.data ?? {}) as { agencyName?: string };
+  const origin = process.env.APP_ORIGIN || 'https://genovus.io';
+  const a = {
+    agency: str(f, 'agency', 120) || d.agencyName || t.name, eyebrow, headline, note, stats, items,
+    itemsTitle: str(f, 'items_title', 120) || undefined, ctaLabel: str(f, 'cta_label', 60) || 'Open your dashboard',
+    ctaUrl: `${origin}/app/${t.slug}${ctaPath}`, preheader: str(f, 'preheader', 200) || undefined,
+    sender: str(f, 'sender', 60) || undefined, address: await (await import('./consult-followups')).postalAddress(),
+  };
+  const subject = str(f, 'subject', 200) || headline;
+  const r = await queue(t, 'client_announcement', { subject: env.test ? `[Test] ${subject}` : subject, announcement: JSON.stringify(a) }, env, actor, dry);
+  if (r.ok && !dry && !env.test) {
+    await admin.from('client_announcements').insert({ tenant_id: t.id, eyebrow, headline, note, stats, items_title: a.itemsTitle ?? null, items,
+      cta_label: a.ctaLabel, cta_path: ctaPath, outbox_id: r.outboxId ?? null, created_by: actor.label });
+  }
+  return r;
 }
 
 export async function cancelClientEmail(id: number, tenantId: string | null, actor: Actor): Promise<CoreResult> {
