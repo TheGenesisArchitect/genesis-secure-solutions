@@ -46,12 +46,13 @@ export async function sendApprovedPosts(origin: string): Promise<{ sent: number;
   return out;
 }
 
-/** Posts Metricool has published are marked published with their live link; failures are recorded. */
+/** Posts Metricool has published are marked published with their live link; failures are recorded. PUBLISHING is
+ *  checked too: Metricool reports it mid-send, and a post left there was never looked at again (Java, Oct-Nov 2026). */
 export async function syncAgencyPosts(): Promise<{ checked: number; published: number; failed: number }> {
   const out = { checked: 0, published: 0, failed: 0 };
   if (!metricoolConfigured()) return out;
   const db = adminDb();
-  const { data } = await db.from('content_items').select('id, tenant_id, mc_post_id, mc_uuid, mc_status, scheduled_for').eq('status', 'scheduled').not('mc_post_id', 'is', null).in('mc_status', ['SCHEDULED', 'PENDING']).limit(25);
+  const { data } = await db.from('content_items').select('id, tenant_id, mc_post_id, mc_uuid, mc_status, scheduled_for').eq('status', 'scheduled').not('mc_post_id', 'is', null).in('mc_status', ['SCHEDULED', 'PENDING', 'PUBLISHING']).limit(25);
   if (!data?.length) return out;
   const { data: ts } = await db.from('tenants').select('id, metricool_blog_id').in('id', [...new Set(data.map((p) => p.tenant_id as string))]);
   const brand = new Map((ts ?? []).map((t) => [t.id as string, t.metricool_blog_id as string | null]));
