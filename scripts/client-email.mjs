@@ -3,7 +3,9 @@
 //   node scripts/client-email.mjs list <client-slug> [--delivery]     what's scheduled, sent (Resend id) or failed
 //   node scripts/client-email.mjs preview <email.json> [out.html]      render only (dry), nothing queued
 //   node scripts/client-email.mjs schedule <email.json>                schedule it (after the person's yes)
+//   node scripts/client-email.mjs status <outbox-id>                   one email's status and Resend id (any template)
 //   node scripts/client-email.mjs cancel <outbox-id>                   stop one that hasn't gone out
+//   <email.json> kind "motion" = a Genovus Motion client package { to, subject, html, text, from, reply_to, cc, bcc, ref, when }
 // <email.json> = { "slug", "kind": "site_review" | "note" | "lifetime", "to", "cc", "when": "YYYY-MM-DDTHH:MM" (Eastern), ... }
 // The key lives outside the repo, in ~/.genovus/ops.env (GENOVUS_OPS_KEY=…, optional GENOVUS_OPS_URL); never printed.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -38,8 +40,11 @@ if (cmd === 'list') {
     if (cmd === 'preview' && b) { writeFileSync(b, j.preview.html); console.log(`html: ${b}`); }
   }
   if (j.outboxId) console.log(`outbox id: ${j.outboxId}`);
+} else if (cmd === 'status') {   // one outbox row (any template, incl. Genovus Motion packages)
+  const j = await call('GET', `?outbox=${encodeURIComponent(a)}`);
+  console.log(`#${j.id} ${j.template} ${String(j.status).toUpperCase()}  ${j.subject}\n   to ${j.to}  ${j.sentAt ? `sent ${et(j.sentAt)}` : `send at ${et(j.sendAfter)}`}${j.providerId ? `, Resend id ${j.providerId}` : ''}${j.delivery ? `, ${j.delivery}` : ''}${j.error ? `  error: ${j.error}` : ''}`);
 } else if (cmd === 'cancel') {
   console.log((await call('DELETE', `?id=${encodeURIComponent(a)}`)).message);
 } else {
-  console.log('usage: list <slug> [--delivery] | preview <email.json> [out.html] | schedule <email.json> | cancel <id>');
+  console.log('usage: list <slug> [--delivery] | preview <email.json> [out.html] | schedule <email.json> | status <outbox-id> | cancel <id>');
 }

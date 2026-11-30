@@ -15,7 +15,9 @@ const FROM = () => process.env.EMAIL_FROM || 'Genovus <hello@genovus.io>';
 const REPLY_TO = () => process.env.EMAIL_REPLY_TO || 'hello@genovus.io';
 
 export type Attachment = { filename: string; content: string; contentType: string };
-export type Mail = { to: string; cc?: string[]; subject: string; html: string; text: string; attachments?: Attachment[]; replyTo?: string; headers?: Record<string, string> };
+export type Mail = { to: string; cc?: string[]; bcc?: string[]; subject: string; html: string; text: string; attachments?: Attachment[]; replyTo?: string; headers?: Record<string, string>; from?: string };
+/** A sender on our own domain only ("Name <someone@genovus.io>"); anything else falls back to the platform sender. */
+export const genovusSender = (from?: string) => (from && /^[^<>\r\n]{1,60}<[a-z0-9._%+-]+@genovus\.io>$/i.test(from.trim()) ? from.trim() : undefined);
 
 export async function sendEmail(m: Mail): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   if (!emailConfigured()) return { ok: false, error: 'email not configured' };
@@ -24,7 +26,7 @@ export async function sendEmail(m: Mail): Promise<{ ok: true; id: string } | { o
       method: 'POST',
       headers: { Authorization: `Bearer ${RESEND_KEY()}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        from: FROM(), to: [m.to], ...(m.cc?.length ? { cc: m.cc } : {}), reply_to: m.replyTo || REPLY_TO(), subject: m.subject, html: m.html, text: m.text,
+        from: genovusSender(m.from) ?? FROM(), to: [m.to], ...(m.cc?.length ? { cc: m.cc } : {}), ...(m.bcc?.length ? { bcc: m.bcc } : {}), reply_to: m.replyTo || REPLY_TO(), subject: m.subject, html: m.html, text: m.text,
         ...(m.headers ? { headers: m.headers } : {}),
         ...(m.attachments?.length ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString('base64'), content_type: a.contentType })) } : {}),
       }),
@@ -96,6 +98,15 @@ export function inviteEmail(to: string, agency: string, inviter: string, link: s
 
 export function outboxEmail(template: string, to: string, data: Record<string, string>, origin: string): Mail | null {
   switch (template) {
+    case 'motion_premiere': {
+      // Genovus Motion client package (premieres, reviews, deliveries): the branded HTML is composed and approved in a
+      // working session, stored on the outbox row and sent as-is from a genovus.io sender, so studio clients get the
+      // same outbox, retries and audit trail as agency clients (app/api/ops/client-emails, kind "motion").
+      const list = (v?: string) => (v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (!data.subject || !data.html) return null;
+      return { to, subject: data.subject, html: data.html, text: data.text || data.subject, from: data.from, replyTo: data.reply_to || undefined,
+        cc: list(data.cc), bcc: list(data.bcc), headers: { 'X-Entity-Ref-ID': data.ref || `motion-${Date.now()}` } };
+    }
     case 'lead_new': {
       // A new lead: who, how to reach them, what they want and where they found the agency. Call within minutes.
       // A person who asks again within 30 days joins their open lead (migration 0094): same alert, "asked again".
