@@ -1,0 +1,240 @@
+// Genovus IT Data Center: the studio's production intelligence. Every build runs through the same system, so this
+// page answers, per project and across the studio: what did it cost, what was approved, what is our cost per
+// approved cinematic second (CACS), how did the Director Mastery scorecards land, which recipes work, and what
+// got better. The numbers are published from the studio brain (genovus-studio-intel/publish.py) to private Blob;
+// staff only. The 3D Hall (vision JmPLcs99) joins this page as its own tab.
+import Link from 'next/link';
+import { ConsoleShell } from '@/components/ConsoleShell';
+import { Panel, Chip, Tile, Empty } from '@/components/ui';
+import { requireStaff } from '@/lib/session';
+import { loadIntel, usd, pct, type DataCenterIntel, type DCProject, type Recipe, type Scorecard } from '@/lib/datacenter';
+
+export const metadata = { title: 'Data Center' };
+export const dynamic = 'force-dynamic';
+
+const TABS = [
+  { key: 'intelligence', label: 'Intelligence' },
+  { key: 'projects', label: 'Projects' },
+  { key: 'recipes', label: 'Recipes' },
+  { key: 'scorecards', label: 'Scorecards' },
+  { key: 'ledger', label: 'Ledger' },
+] as const;
+type Tab = (typeof TABS)[number]['key'];
+const STATUS_CHIP: Record<string, string> = { active: 'info', intake: 'pending', paused: 'pending', done: 'done', gold: 'done', production: 'info', candidate: 'pending', retired: 'pending' };
+const sec = (s: number) => (s >= 60 ? `${Math.floor(s / 60)}m ${Math.round(s % 60)}s` : `${Math.round(s)} s`);
+
+function TabBar({ tab, project }: { tab: Tab; project?: string }) {
+  return (
+    <nav className="dc-tabs" aria-label="Data Center sections">
+      {TABS.map((t) => (
+        <Link key={t.key} href={`/console/datacenter?tab=${t.key}${project ? `&project=${project}` : ''}`} className={t.key === tab ? 'on' : ''} aria-current={t.key === tab ? 'page' : undefined}>
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+function Dmi({ s }: { s: Scorecard }) {
+  if (s.error) return <Chip kind="pending">invalid: {s.error}</Chip>;
+  return (
+    <span className="row" style={{ gap: 6, alignItems: 'center' }}>
+      <Chip kind={s.disposition === 'HOLD' ? 'pending' : 'done'}>{s.disposition === 'HOLD' ? 'Hold' : 'Eligible for release review'}</Chip>
+      <b>{s.score == null ? 'DMI not scored' : `DMI ${s.score.toFixed(0)}`}</b>
+      <span className="soft">{s.verified_weight ?? 0}% verified{s.classification ? ` · ${s.classification}` : ''}{s.gold_candidate ? ' · gold candidate' : ''}</span>
+    </span>
+  );
+}
+
+function ProjectsTable({ rows }: { rows: DCProject[] }) {
+  return (
+    <div className="table-wrap">
+      <table className="t">
+        <thead><tr><th>Project</th><th>Status</th><th>Spend</th><th>Approved</th><th>CACS</th><th>Keep rate</th><th>1st pass</th><th>DMI</th><th>Budget</th><th>Last</th></tr></thead>
+        <tbody>
+          {rows.map((p) => {
+            const card = p.scorecards[p.scorecards.length - 1];
+            return (
+              <tr key={p.slug}>
+                <td><Link href={`/console/datacenter?tab=projects&project=${p.slug}`}><b>{p.title}</b></Link><div className="soft">{p.kind}</div></td>
+                <td><Chip kind={STATUS_CHIP[p.status] ?? 'info'}>{p.status}</Chip></td>
+                <td className="num">{usd(p.total_usd)}<div className="soft">{p.sessions} {p.sessions === 1 ? 'session' : 'sessions'}</div></td>
+                <td className="num">{p.approved_s ? sec(p.approved_s) : '-'}</td>
+                <td className="num"><b>{p.cacs == null ? '-' : `${usd(p.cacs)}/s`}</b></td>
+                <td className="num">{pct(p.keep_rate)}</td>
+                <td className="num">{pct(p.first_pass_yield)}</td>
+                <td>{card ? (card.score == null ? <span className="soft">hold</span> : card.score.toFixed(0)) : <span className="soft">-</span>}</td>
+                <td className="num">{p.budget_cap_usd ? `${pct(p.budget_used)} of ${usd(p.budget_cap_usd, 0)}` : '-'}</td>
+                <td className="soft">{p.last_activity ?? '-'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RecipeCards({ rows }: { rows: Recipe[] }) {
+  return (
+    <div className="dc-recipes">
+      {rows.map((r) => (
+        <article key={r.id} className="dc-recipe" data-status={r.status}>
+          <header>
+            <code>{r.id} v{r.version}</code>
+            <Chip kind={STATUS_CHIP[r.status]}>{r.status}</Chip>
+          </header>
+          <b>{r.name}</b>
+          <span className="soft">{r.stage} · {r.role} · {r.engine}</span>
+          {r.settings ? <span className="soft">{r.settings}</span> : null}
+          <dl>
+            <div><dt>Takes</dt><dd>{r.stats.clips || '-'}</dd></div>
+            <div><dt>Keep</dt><dd>{pct(r.stats.keep_rate)}</dd></div>
+            <div><dt>GPU s/take</dt><dd>{r.stats.mean_gpu_s ?? '-'}</dd></div>
+            <div><dt>$/take</dt><dd>{usd(r.stats.usd_per_clip, 3)}</dd></div>
+          </dl>
+          {r.speed ? <span className="soft">Measured: {r.speed}</span> : null}
+          {r.techniques?.length ? <span className="dc-tags">{r.techniques.map((t) => <span key={t}>{t}</span>)}</span> : null}
+          {r.known_failure ? <span className="dc-warn">Fails: {r.known_failure}</span> : null}
+          {r.stats.top_failures.length ? <span className="soft">Observed: {r.stats.top_failures.join(', ')}</span> : null}
+          {r.superseded_by ? <span className="soft">Being replaced by {r.superseded_by}</span> : null}
+          <span className="soft">{r.licence ?? 'licence: verify'}{r.stats.projects.length ? ` · used on ${r.stats.projects.join(', ')}` : ''}</span>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function Intelligence({ d }: { d: DataCenterIntel }) {
+  const g = d.global;
+  const trend = d.trend.slice(-14);
+  return (
+    <>
+      <div className="grid g4">
+        <Tile label="Cost per approved second (CACS)" value={g.cacs == null ? 'n/a' : `${usd(g.cacs)}/s`} hint={`${usd(g.total_usd)} all-in over ${sec(g.approved_s)} approved`} />
+        <Tile label="GPU spend" value={usd(g.gpu_usd)} hint={`${g.sessions} sessions · ${g.gpu_hours} GPU-h · + ${usd(g.other_usd)} paid APIs`} />
+        <Tile label="Keep rate · first pass" value={`${pct(g.keep_rate)} · ${pct(g.first_pass_yield)}`} hint={`${g.judged} of ${g.clips} takes judged by the operator`} />
+        <Tile label="Recipes" value={`${g.recipes.production ?? 0} production`} hint={`${g.recipes.candidate ?? 0} candidates · ${g.recipes.gold ?? 0} gold · ${g.lessons} lessons`} />
+      </div>
+      <div className="grid g4">
+        <Tile label="Projects" value={`${g.projects_active} active`} hint={`${g.projects_intake} in intake`} />
+        <Tile label="Scorecards" value={String(g.scorecards)} hint="Director Mastery Index v1.0 reviews" />
+        <Tile label="Standing charges" value={`${usd(g.standing_usd_month, 0)}/mo`} hint={g.standing.map((s) => s.what).join(' · ')} />
+        <Tile label="Untagged GPU sessions" value={String(g.untagged_sessions)} hint="Attributed by registry rules; new sessions carry [project=]" />
+      </div>
+      <Panel title="Projects" sub="Every build, one system: spend, approvals, CACS and scorecards per project">
+        <ProjectsTable rows={d.projects} />
+      </Panel>
+      <Panel title="What got better" sub="Day by day: spend, takes, operator keep rate, approved seconds and lessons learned">
+        <div className="table-wrap">
+          <table className="t">
+            <thead><tr><th>Day</th><th>GPU</th><th>APIs</th><th>Takes</th><th>Keep rate</th><th>Approved</th><th>Lessons</th></tr></thead>
+            <tbody>
+              {trend.map((t) => (
+                <tr key={t.date}>
+                  <td>{t.date}</td><td className="num">{usd(t.gpu_usd)}</td><td className="num">{t.other_usd ? usd(t.other_usd) : '-'}</td>
+                  <td className="num">{t.clips || '-'}</td><td className="num">{pct(t.keep_rate)}</td>
+                  <td className="num">{t.approved_s ? sec(t.approved_s) : '-'}</td><td className="num">{t.lessons || '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Panel>
+      <Panel title="Latest lessons" sub="Rules learned the hard way; every recipe change cites them">
+        <ul className="dc-lessons">
+          {d.lessons.slice(0, 8).map((l) => <li key={l.id}><code>{l.id}</code> <Chip kind="info">{l.area}</Chip> {l.rule}</li>)}
+        </ul>
+      </Panel>
+    </>
+  );
+}
+
+function ProjectDetail({ p, d }: { p: DCProject; d: DataCenterIntel }) {
+  const recipes = d.recipes.filter((r) => r.stats.projects.includes(p.slug));
+  const sessions = d.sessions.filter((s) => s.project === p.slug);
+  return (
+    <>
+      <header className="studio-hero">
+        <span className="v-eyebrow">{p.client} · {p.kind}</span>
+        <h2>{p.title}</h2>
+        <p className="soft"><Chip kind={STATUS_CHIP[p.status] ?? 'info'}>{p.status}</Chip> started {p.started ?? 'not yet'} · last activity {p.last_activity ?? '-'}</p>
+      </header>
+      <div className="grid g4">
+        <Tile label="CACS" value={p.cacs == null ? 'n/a' : `${usd(p.cacs)}/s`} hint={p.approved_s ? `${sec(p.approved_s)} approved` : 'No approved seconds yet'} />
+        <Tile label="All-in spend" value={usd(p.total_usd)} hint={`GPU ${usd(p.gpu_usd)} (${p.sessions} sessions, ${p.gpu_hours} h) + other ${usd(p.other_usd)}`} />
+        <Tile label="Keep rate · first pass" value={`${pct(p.keep_rate)} · ${pct(p.first_pass_yield)}`} hint={`${p.judged}/${p.clips} takes judged`} />
+        <Tile label="Budget" value={p.budget_cap_usd ? `${pct(p.budget_used)} used` : 'No cap set'} hint={p.budget_cap_usd ? `cap ${usd(p.budget_cap_usd)}` : 'Set budget_cap_usd in the registry'} />
+      </div>
+      <Panel title="Deliveries" sub="Approved finished pieces; the latest version of each piece counts toward CACS">
+        {p.deliveries.length ? (
+          <ul className="dc-lessons">{p.deliveries.map((x) => <li key={x.piece}><b>{x.piece} {x.version}</b> · {sec(x.approved_s)} · {x.date}</li>)}</ul>
+        ) : <Empty title="Nothing approved yet">CACS starts when the operator approves a finished piece.</Empty>}
+      </Panel>
+      <Panel title="Scorecards" sub="Director Mastery Index v1.0; advisory, never offsets a failed gate">
+        {p.scorecards.length ? (
+          <ul className="dc-lessons">{p.scorecards.map((s) => <li key={s.file}><b>{s.piece} {s.version}</b> <Dmi s={s} /> <span className="soft">{s.reviewer}</span></li>)}</ul>
+        ) : <Empty title="No scorecards yet">Sovi's reviews land here once scored.</Empty>}
+      </Panel>
+      <Panel title="Recipes used" sub="Measured on this project's takes">
+        {recipes.length ? <RecipeCards rows={recipes} /> : <Empty title="No measured recipe runs yet" />}
+      </Panel>
+      <Panel title="Costs" sub="GPU sessions and other attributable costs (estimates are marked)">
+        <ul className="dc-lessons">
+          {sessions.map((s, i) => <li key={`s${i}`}>{s.date} · {s.gpu} · {s.hours} h · <b>{usd(s.usd)}</b></li>)}
+          {p.costs.map((c, i) => <li key={`c${i}`}>{c.at.slice(0, 10)} · <b>{usd(c.usd)}</b> {c.est ? <Chip kind="pending">estimate</Chip> : null}{c.baseline ? <Chip kind="info">baseline</Chip> : null} {c.what}</li>)}
+        </ul>
+      </Panel>
+    </>
+  );
+}
+
+export default async function DataCenter({ searchParams }: { searchParams: Promise<{ tab?: string; project?: string }> }) {
+  await requireStaff();
+  const sp = await searchParams;
+  const tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : 'intelligence') as Tab;
+  const d = await loadIntel();
+  const project = d?.projects.find((p) => p.slug === sp.project);
+  return (
+    <ConsoleShell title="Data Center" crumbs={[{ href: '/console', label: 'Enterprise' }, { href: '/console/datacenter', label: 'Data Center' }, ...(project ? [{ label: project.title }] : [])]}>
+      <header className="studio-hero">
+        <span className="v-eyebrow">Genovus IT Data Center · production intelligence</span>
+        <h2>Every build, measured</h2>
+        <p>Director Mastery scorecards, cost per approved cinematic second and the recipe library, per project and across the studio.</p>
+        {d ? <p className="soft">Published {d.generated_at} · CACS = all attributable cost ÷ approved finished seconds (failures, retries and idle included)</p> : null}
+      </header>
+      <TabBar tab={tab} project={project?.slug} />
+      {!d ? (
+        <Empty title="No intelligence published yet">
+          Run <code>python publish.py --upload</code> in genovus-studio-intel to publish the latest scorecards, CACS and recipes.
+        </Empty>
+      ) : project ? (
+        <ProjectDetail p={project} d={d} />
+      ) : tab === 'intelligence' ? (
+        <Intelligence d={d} />
+      ) : tab === 'projects' ? (
+        <Panel title="Projects" sub="Pick a project for its scorecards, deliveries, recipes and costs"><ProjectsTable rows={d.projects} /></Panel>
+      ) : tab === 'recipes' ? (
+        (['gold', 'production', 'candidate', 'retired'] as const).map((s) => {
+          const rows = d.recipes.filter((r) => r.status === s);
+          return rows.length ? <Panel key={s} title={`${s[0].toUpperCase()}${s.slice(1)} recipes`} sub={s === 'candidate' ? 'Installing or under benchmark; not for client finals yet' : 'Measured on real takes'}><RecipeCards rows={rows} /></Panel> : null;
+        })
+      ) : tab === 'scorecards' ? (
+        <Panel title="Scorecards" sub="Director Mastery Index v1.0 (D01–D08 over T01–T19). Null until every recipe is verified; human release review always decides.">
+          {d.scorecards.length ? (
+            <ul className="dc-lessons">{d.scorecards.map((s) => <li key={s.file}><b>{s.project} · {s.piece} {s.version}</b> <Dmi s={s} /> <span className="soft">{s.date} · {s.reviewer}</span></li>)}</ul>
+          ) : <Empty title="No scorecards yet" />}
+        </Panel>
+      ) : (
+        <Panel title="GPU session ledger" sub="Billing truth from the bridge, newest first; each session is tagged to a project">
+          <div className="table-wrap">
+            <table className="t">
+              <thead><tr><th>Date</th><th>Project</th><th>GPU</th><th>Hours</th><th>Cost</th></tr></thead>
+              <tbody>{d.sessions.map((s, i) => <tr key={i}><td>{s.date}</td><td>{s.project}</td><td>{s.gpu}</td><td className="num">{s.hours}</td><td className="num">{usd(s.usd)}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </Panel>
+      )}
+    </ConsoleShell>
+  );
+}
