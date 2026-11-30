@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { ConsoleShell } from '@/components/ConsoleShell';
 import { Panel, Chip, Tile, Empty } from '@/components/ui';
 import { requireStaff } from '@/lib/session';
-import { loadIntel, usd, pct, type DataCenterIntel, type DCProject, type Recipe, type Scorecard } from '@/lib/datacenter';
+import { loadIntel, usd, pct, type DataCenterIntel, type DCProject, type Recipe, type Scorecard, type ScopeResult } from '@/lib/datacenter';
 
 export const metadata = { title: 'Data Center' };
 export const dynamic = 'force-dynamic';
@@ -17,6 +17,7 @@ const TABS = [
   { key: 'projects', label: 'Projects' },
   { key: 'recipes', label: 'Recipes' },
   { key: 'scorecards', label: 'Scorecards' },
+  { key: 'scopes', label: 'Scopes & capacity' },
   { key: 'ledger', label: 'Ledger' },
 ] as const;
 type Tab = (typeof TABS)[number]['key'];
@@ -102,6 +103,76 @@ function RecipeCards({ rows }: { rows: Recipe[] }) {
         </article>
       ))}
     </div>
+  );
+}
+
+function ScopeCard({ r }: { r: ScopeResult }) {
+  return (
+    <Panel title={r.title ?? r.project} sub={`${r.pipeline} pipeline · ${sec(r.runtime_s)} finished · deadline ${r.deadline_days ?? '-'} days`}
+      actions={<Chip kind={r.expansions.length ? 'pending' : 'done'}>{r.verdict}</Chip>}>
+      <div className="grid g4">
+        <Tile label="GPU cost" value={`${usd(r.cost.gpu_usd, 0)}–${usd(r.cost.gpu_usd_high, 0)}`} hint="+25% contingency band" />
+        <Tile label="Price (cost × 1.5)" value={`${usd(r.cost.price_usd, 0)}–${usd(r.cost.price_usd_high, 0)}`} hint="GPU only; APIs and labour quoted separately" />
+        <Tile label="CACS forecast" value={r.cost.cacs_forecast == null ? '-' : `${usd(r.cost.cacs_forecast, 3)}/s`} hint="before approvals" />
+        <Tile label="Vault after job" value={`${Math.round(r.storage.vault_after_gb)} / ${r.storage.vault_size_gb} GB`}
+          hint={r.storage.fits ? 'fits under the 85% ceiling' : `resize +${r.storage.resize_gb} GB (${usd(r.storage.resize_usd_month, 0)}/mo)`} />
+      </div>
+      <div className="table-wrap">
+        <table className="t">
+          <thead><tr><th>Equipment</th><th>VRAM</th><th>GPU-hours</th><th>Cost</th><th>At once</th><th>Work-days on one</th></tr></thead>
+          <tbody>{r.equipment.map((e) => (
+            <tr key={e.gpu}><td><b>{e.gpu}</b></td><td className="num">{e.vram_gb} GB</td><td className="num">{e.gpu_hours.toFixed(1)}</td><td className="num">{usd(e.usd)}</td>
+              <td><Chip kind={e.fits ? 'done' : 'pending'}>{e.concurrent_needed} of {e.concurrent_available}</Chip></td><td className="num">{e.work_days_on_one}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <div className="table-wrap">
+        <table className="t">
+          <thead><tr><th>Recipe</th><th>Units</th><th>GPU</th><th>Hours</th><th>Cost</th></tr></thead>
+          <tbody>{r.work.map((w) => <tr key={w.recipe}><td><code>{w.recipe}</code></td><td className="num">{w.units} {w.unit}</td><td>{w.gpu}</td><td className="num">{w.gpu_hours.toFixed(2)}</td><td className="num">{usd(w.usd)}</td></tr>)}</tbody>
+        </table>
+      </div>
+      {r.expansions.length ? (
+        <ul className="dc-lessons">{r.expansions.map((x) => (
+          <li key={x.id}><b>{x.id}</b> {x.what} · <span className="soft">{x.trigger}{x.standing_usd_month != null ? ` · ${usd(x.standing_usd_month, 0)}/mo standing` : ''}</span></li>
+        ))}</ul>
+      ) : null}
+      <details>
+        <summary className="soft">{r.assumptions.length} assumptions to benchmark before this becomes a firm quote</summary>
+        <ul className="dc-lessons">{r.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
+      </details>
+    </Panel>
+  );
+}
+
+function Scopes({ d }: { d: DataCenterIntel }) {
+  const c = d.catalog;
+  const scopes = d.scopes ?? [];
+  return (
+    <>
+      {c ? (
+        <Panel title="Built for expansion" sub="What we run today, and the steps the center takes when a scope outgrows it">
+          <div className="table-wrap">
+            <table className="t">
+              <thead><tr><th>GPU class</th><th>VRAM</th><th>$/hr</th><th>Speed vs H100</th><th>At once today</th><th>Role</th></tr></thead>
+              <tbody>{c.gpus.map((g) => (
+                <tr key={g.class}><td><b>{g.class}</b></td><td className="num">{g.vram_gb} GB</td><td className="num">{usd(g.usd_hr)}</td>
+                  <td className="num">{g.speed_vs_h100}× {g.measured ? null : <Chip kind="pending">assumed</Chip>}</td>
+                  <td className="num">{g.high_perf ? c.limits.concurrent_high_perf_gpus : c.limits.concurrent_other_gpus_assumed}</td><td className="soft">{g.role}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <p className="soft">Vault {c.storage.vault.id} · {c.storage.vault.dc} · {c.storage.vault.size_gb} GB · ~{c.storage.vault.used_gb_est} GB used · ceiling {Math.round(c.storage.vault.ceiling_pct * 100)}%</p>
+          <ul className="dc-lessons">{c.expansion.map((x) => (
+            <li key={x.id}><b>{x.id}</b> {x.what} · <span className="soft">when: {x.trigger}
+              {x.standing_usd_month != null ? ` · ${usd(x.standing_usd_month, 0)}/mo` : x.standing_usd_month_per_100gb ? ` · ${usd(x.standing_usd_month_per_100gb, 0)}/mo per 100 GB` : ''}
+              {x.note ? ` · ${x.note}` : ''}</span></li>
+          ))}</ul>
+        </Panel>
+      ) : null}
+      {scopes.length ? scopes.map((r) => <ScopeCard key={`${r.project}-${r.title}`} r={r} />)
+        : <Empty title="No scopes yet">Write a scope file and run <code>python scope.py</code>, then publish.</Empty>}
+    </>
   );
 }
 
@@ -219,6 +290,8 @@ export default async function DataCenter({ searchParams }: { searchParams: Promi
           const rows = d.recipes.filter((r) => r.status === s);
           return rows.length ? <Panel key={s} title={`${s[0].toUpperCase()}${s.slice(1)} recipes`} sub={s === 'candidate' ? 'Installing or under benchmark; not for client finals yet' : 'Measured on real takes'}><RecipeCards rows={rows} /></Panel> : null;
         })
+      ) : tab === 'scopes' ? (
+        <Scopes d={d} />
       ) : tab === 'scorecards' ? (
         <Panel title="Scorecards" sub="Director Mastery Index v1.0 (D01–D08 over T01–T19). Null until every recipe is verified; human release review always decides.">
           {d.scorecards.length ? (
