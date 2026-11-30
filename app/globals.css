@@ -1352,3 +1352,45 @@ button.chip{cursor:pointer}
 .dc-warn{color:var(--warn);font-size:12.5px}
 .dc-lessons{display:grid;gap:7px;margin:0;padding-left:18px;font-size:13.5px}
 .dc-lessons code{font:600 11px var(--mono);color:var(--accent)}
+
+/* ---------- Genovus Motion project registry: Data Center wall drawer + shared project frame ---------- */
+.dc-layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.dc-main{display:grid;gap:16px;min-width:0}
+.mp-drawer{position:sticky;top:12px;max-height:calc(100vh - 110px);overflow:auto;display:grid;gap:10px;align-content:start;padding:14px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.mp-drawer header{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.mp-drawer header b{font:800 15px var(--display);letter-spacing:.02em}
+.mp-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.mp-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:center;border:1px solid var(--line);border-radius:12px;background:var(--raise);padding:8px 8px 8px 10px}
+.mp-item.on{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.mp-item.ghost{background:none;border-style:dashed}
+.mp-link{display:grid;gap:4px;text-decoration:none;color:inherit;min-width:0}
+.mp-title{font-weight:700;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px}
+.mp-nums{font-size:11.5px}
+.mp-bar{display:block;height:5px;border-radius:4px;background:color-mix(in srgb,var(--ink) 10%,transparent);overflow:hidden}
+.mp-bar i{display:block;height:100%;background:var(--grad);border-radius:4px}
+.mp-move{display:grid;gap:2px}
+.mp-arrow{width:24px;height:20px;border:1px solid var(--line);border-radius:6px;background:none;color:var(--muted);font-size:9px;cursor:pointer}
+.mp-arrow:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}.mp-arrow:disabled{opacity:.3;cursor:default}
+.mp-group summary,.mp-new summary{cursor:pointer;list-style:none;font:600 12px var(--body);color:var(--muted)}
+.mp-group summary::-webkit-details-marker,.mp-new summary::-webkit-details-marker{display:none}
+.mp-group[open] summary{margin-bottom:6px}
+.mp-new summary{display:inline-flex}
+.mp-new[open] summary{margin-bottom:10px}
+.mp-form{display:grid;gap:6px;font-size:13px}
+.mp-form label{font:600 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.mp-form input,.mp-form select,.mp-form textarea{font:inherit;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:9px;padding:8px 10px;min-width:0;width:100%}
+.mp-form-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.mp-form-row span{display:grid;gap:4px}
+.mp-inline{margin-left:auto}
+.commission-track li .mp-inline{justify-self:end}
+.mp-gates{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
+.mp-gate{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--raise)}
+.mp-gate b{font:800 15px var(--display)}.mp-gate span{font-size:12.5px}.mp-gate button{grid-column:1/-1;justify-self:start}
+.mp-gate.ok{border-color:color-mix(in srgb,var(--done) 60%,transparent)}.mp-gate.ok b{color:var(--done)}
+.mp-services{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.mp-services li{display:grid;grid-template-columns:180px minmax(0,1fr);gap:10px;align-items:baseline}
+.mp-services code{font:600 12px var(--mono);color:var(--accent)}
+.mp-row{text-decoration:none;color:inherit;flex-wrap:wrap}
+@media (max-width:1100px){.dc-layout{grid-template-columns:1fr}.mp-drawer{position:static;max-height:none}.mp-services li{grid-template-columns:1fr}}
+.commission-track li:has(.mp-inline){grid-template-columns:120px minmax(140px,220px) minmax(0,1fr) auto}
+@media (max-width:700px){.commission-track li:has(.mp-inline){grid-template-columns:1fr}}

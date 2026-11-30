@@ -12,7 +12,8 @@ import { SourceCard, type Source } from '@/components/studio/SourceCard';
 import { IMAGE_CENTS, generationConfigured, veoRoom, HERO_VIDEO_MODEL } from '@/lib/studio-gen';
 import { StudioHome, type HomeEpisode } from '@/components/studio/StudioHome';
 import { V2_EPISODES } from '@/lib/studio-board';
-import { listCommissions } from '@/lib/commissions';
+import { motionWorkspaces, progressOf, STATUS_LABEL } from '@/lib/motion-projects';
+import { NewProjectForm } from '@/components/motion/NewProjectForm';
 import { runwayConfigured, runwayOrganization, CREDIT_CENTS } from '@/lib/runway';
 import { metricoolBrands, metricoolConfigured, metricoolLive, GENOVUS_BLOG_ID } from '@/lib/metricool';
 
@@ -61,22 +62,37 @@ export default async function Studio() {
   const mcBrand = mcBrands?.ok ? mcBrands.data.find((b) => b.id === GENOVUS_BLOG_ID()) ?? null : null;
   const runway = runwayConfigured() ? await runwayOrganization().then((o) => ({ ok: true as const, credits: o.creditBalance }), (e: Error) => ({ ok: false as const, error: e.message })) : null;
   const bible = (series?.bible ?? {}) as Bible;
+  const motion = await motionWorkspaces();
   const epTitle = new Map((eps ?? []).map((e) => [e.id, e]));
   const posted = (posts ?? []).filter((p) => p.status === 'posted').length;
   const tourBy = (s: string) => (tours ?? []).filter((t) => t.src === s).length;
   const inqBy = (s: string) => (inq ?? []).filter((i) => i.source === s).length;
   return (
     <ConsoleShell title="Studio" crumbs={[{ href: '/console', label: 'Enterprise' }, { label: 'Studio' }]}>
-      <Panel title="Genovus Motion commissions" sub="Client productions, from brief to delivery">
-        <div className="grid" style={{ gap: 6 }}>
-          {listCommissions().map((c) => (
+      <Panel title="Genovus Motion projects" sub="Client productions and originals, from brief to delivery · shared with the Data Center"
+        actions={<Link className="btn small" href="/console/datacenter">Open in the Data Center</Link>}>
+        <div className="grid" style={{ gap: 8 }}>
+          {motion.reg.map((p) => { const pr = progressOf(p); return (
+            <Link key={p.slug} href={`/console/studio/projects/${p.slug}`} className="row mp-row" style={{ gap: 10, alignItems: 'center' }}>
+              <b>{p.title}</b>
+              <Chip kind={p.status === 'delivered' ? 'done' : 'info'}>{STATUS_LABEL[p.status]} · {pr.current}</Chip>
+              <span className="mp-bar" style={{ width: 120 }}><i style={{ width: `${Math.round(pr.pct * 100)}%` }} /></span>
+              <span className="soft">{pr.done}/{pr.total} stages{p.client ? ` · ${p.client}` : ''}</span>
+            </Link>
+          ); })}
+          {motion.legacy.map((c) => (
             <Link key={c.slug} href={`/console/studio/projects/${c.slug}`} className="row" style={{ gap: 10, alignItems: 'center' }}>
               <b>{c.title}</b>
               <Chip kind="info">{c.stages.find((s) => s.status === 'in_progress')?.label ?? 'Delivered'}</Chip>
               <span className="soft">{c.client}</span>
             </Link>
           ))}
+          {!motion.reg.length && !motion.legacy.length ? <span className="soft">No launched projects yet.</span> : null}
         </div>
+        <details className="mp-new">
+          <summary className="btn primary small">+ New project</summary>
+          <NewProjectForm from="motion" />
+        </details>
       </Panel>
       {series ? (
         <>

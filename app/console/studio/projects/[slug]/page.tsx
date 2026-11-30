@@ -7,6 +7,8 @@ import { ConsoleShell } from '@/components/ConsoleShell';
 import { Panel, Chip, Tile, money } from '@/components/ui';
 import { requireStaff } from '@/lib/session';
 import { getCommission, gpuCost } from '@/lib/commissions';
+import { listMotionProjects, KINDS, STATUS_LABEL } from '@/lib/motion-projects';
+import { ProjectFrame } from '@/components/motion/ProjectFrame';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,14 +17,30 @@ const STAGE_WORD: Record<string, string> = { done: 'Done', in_progress: 'In prod
 const mmss = (s: number | null) => (s == null ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`);
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
-  const c = getCommission((await params).slug);
-  return { title: c ? `${c.title} · Studio` : 'Project · Studio' };
+  const slug = (await params).slug; const c = getCommission(slug);
+  const r = c ? null : (await listMotionProjects()).find((p) => p.slug === slug);
+  return { title: c ? `${c.title} · Studio` : r ? `${r.title} · Studio` : 'Project · Studio' };
 }
 
 export default async function CommissionPage({ params }: { params: Promise<{ slug: string }> }) {
   await requireStaff();
-  const c = getCommission((await params).slug);
-  if (!c) notFound();
+  const slug = (await params).slug;
+  const c = getCommission(slug);
+  if (!c) {
+    const r = (await listMotionProjects()).find((p) => p.slug === slug);
+    if (!r) notFound();
+    return (
+      <ConsoleShell title={r.title} crumbs={[{ href: '/console', label: 'Enterprise' }, { href: '/console/studio', label: 'Studio' }, { label: 'Projects' }, { label: r.title }]}>
+        <header className="studio-hero">
+          <span className="v-eyebrow">Genovus Motion · {KINDS[r.kind]}{r.client ? ` · ${r.client}` : ''} · {STATUS_LABEL[r.status]}</span>
+          <h2>{r.title}</h2>
+          {r.logline ? <p>{r.logline}</p> : null}
+          <p className="soft">{r.runtime_s ? `${Math.round(r.runtime_s / 60)} min · ` : ''}{r.deadline ? `deadline ${r.deadline} · ` : ''}<Link href={`/console/datacenter?tab=projects&project=${r.slug}`}>Cost, scorecards and capacity in the Data Center</Link></p>
+        </header>
+        <ProjectFrame p={r} where="motion" />
+      </ConsoleShell>
+    );
+  }
   const media = (f: string) => `/api/studio/commission-media/${c.slug}/${f}`;
   const cost = gpuCost(c);
   const done = c.stages.filter((s) => s.status === 'done').length;

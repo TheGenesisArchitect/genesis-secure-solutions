@@ -7,6 +7,9 @@ import Link from 'next/link';
 import { ConsoleShell } from '@/components/ConsoleShell';
 import { Panel, Chip, Tile, Empty } from '@/components/ui';
 import { requireStaff } from '@/lib/session';
+import { listMotionProjects, KINDS, STATUS_LABEL, type MotionProject } from '@/lib/motion-projects';
+import { ProjectDrawer } from '@/components/motion/ProjectDrawer';
+import { ProjectFrame } from '@/components/motion/ProjectFrame';
 import { loadIntel, usd, pct, type DataCenterIntel, type DCProject, type Recipe, type Scorecard, type ScopeResult } from '@/lib/datacenter';
 
 export const metadata = { title: 'Data Center' };
@@ -221,16 +224,18 @@ function Intelligence({ d }: { d: DataCenterIntel }) {
   );
 }
 
-function ProjectDetail({ p, d }: { p: DCProject; d: DataCenterIntel }) {
+function ProjectDetail({ p, d, hideHeader }: { p: DCProject; d: DataCenterIntel; hideHeader?: boolean }) {
   const recipes = d.recipes.filter((r) => r.stats.projects.includes(p.slug));
   const sessions = d.sessions.filter((s) => s.project === p.slug);
   return (
     <>
+      {hideHeader ? null : (
       <header className="studio-hero">
         <span className="v-eyebrow">{p.client} · {p.kind}</span>
         <h2>{p.title}</h2>
         <p className="soft"><Chip kind={STATUS_CHIP[p.status] ?? 'info'}>{p.status}</Chip> started {p.started ?? 'not yet'} · last activity {p.last_activity ?? '-'}</p>
       </header>
+      )}
       <div className="grid g4">
         <Tile label="CACS" value={p.cacs == null ? 'n/a' : `${usd(p.cacs)}/s`} hint={p.approved_s ? `${sec(p.approved_s)} approved` : 'No approved seconds yet'} />
         <Tile label="All-in spend" value={usd(p.total_usd)} hint={`GPU ${usd(p.gpu_usd)} (${p.sessions} sessions, ${p.gpu_hours} h) + other ${usd(p.other_usd)}`} />
@@ -260,22 +265,47 @@ function ProjectDetail({ p, d }: { p: DCProject; d: DataCenterIntel }) {
   );
 }
 
+function RegistryHeader({ r }: { r: MotionProject }) {
+  return (
+    <header className="studio-hero">
+      <span className="v-eyebrow">{KINDS[r.kind]}{r.client ? ` · ${r.client}` : ''} · {STATUS_LABEL[r.status]}</span>
+      <h2>{r.title}</h2>
+      {r.logline ? <p>{r.logline}</p> : null}
+      <p className="soft">{r.runtime_s ? `${Math.round(r.runtime_s / 60)} min · ` : ''}{r.deadline ? `deadline ${r.deadline} · ` : ''}{r.budget_cap_usd ? `GPU cap $${Number(r.budget_cap_usd).toFixed(0)} · ` : ''}registered {r.created_at.slice(0, 10)}</p>
+    </header>
+  );
+}
+
 export default async function DataCenter({ searchParams }: { searchParams: Promise<{ tab?: string; project?: string }> }) {
   await requireStaff();
   const sp = await searchParams;
   const tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : 'intelligence') as Tab;
-  const d = await loadIntel();
+  const [d, registry] = await Promise.all([loadIntel(), listMotionProjects()]);
   const project = d?.projects.find((p) => p.slug === sp.project);
+  const reg = registry.find((p) => p.slug === sp.project);
+  const title = reg?.title ?? project?.title;
+  const brain = (d?.projects ?? []).map((p) => ({ slug: p.slug, title: p.title, status: p.status, cacs: p.cacs, total_usd: p.total_usd }));
   return (
-    <ConsoleShell title="Data Center" crumbs={[{ href: '/console', label: 'Enterprise' }, { href: '/console/datacenter', label: 'Data Center' }, ...(project ? [{ label: project.title }] : [])]}>
+    <ConsoleShell title="Data Center" crumbs={[{ href: '/console', label: 'Enterprise' }, { href: '/console/datacenter', label: 'Data Center' }, ...(title ? [{ label: title }] : [])]}>
+      <div className="dc-layout">
+      <ProjectDrawer projects={registry} brain={brain} current={sp.project} />
+      <div className="dc-main">
+      {reg || project ? null : (
       <header className="studio-hero">
         <span className="v-eyebrow">Genovus IT Data Center · production intelligence</span>
         <h2>Every build, measured</h2>
         <p>Director Mastery scorecards, cost per approved cinematic second and the recipe library, per project and across the studio.</p>
         {d ? <p className="soft">Published {d.generated_at} · CACS = all attributable cost ÷ approved finished seconds (failures, retries and idle included)</p> : null}
       </header>
-      <TabBar tab={tab} project={project?.slug} />
-      {!d ? (
+      )}
+      <TabBar tab={tab} project={sp.project} />
+      {reg ? (
+        <>
+          <RegistryHeader r={reg} />
+          {d && project ? <ProjectDetail p={project} d={d} hideHeader /> : <Empty title="No builds measured yet">Its first GPU session, approval or scorecard reports here. Tag sessions with <code>{reg.frame.ledger_tag}</code>.</Empty>}
+          <ProjectFrame p={reg} where="datacenter" />
+        </>
+      ) : !d ? (
         <Empty title="No intelligence published yet">
           Run <code>python publish.py --upload</code> in genovus-studio-intel to publish the latest scorecards, CACS and recipes.
         </Empty>
@@ -308,6 +338,8 @@ export default async function DataCenter({ searchParams }: { searchParams: Promi
           </div>
         </Panel>
       )}
+      </div>
+      </div>
     </ConsoleShell>
   );
 }

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 
 const OUT = process.argv[2] || path.join(os.tmpdir(), 'genovus-verify');
@@ -72,6 +72,6 @@ await go('/console/datacenter?tab=ledger');
 check(await ev(`document.querySelectorAll('table.t tbody tr').length`) >= 10, 'GPU session ledger renders');
 await shot('dc-ledger', 1400);
 
-ws.close(); chrome.kill(); dev.kill();
+ws.close(); chrome.kill(); spawnSync('taskkill', ['/pid', String(dev.pid), '/T', '/F'], { stdio: 'ignore' });
 spawn('powershell', ['-NoProfile', '-Command', `Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`], { stdio: 'ignore' });
 setTimeout(() => process.exit(), 1500);
