@@ -2121,3 +2121,59 @@ button.chip{cursor:pointer}
 @media (max-width:1100px){.dc-layout{grid-template-columns:1fr}.mp-drawer{position:static;max-height:none}.mp-services li{grid-template-columns:1fr}}
 .commission-track li:has(.mp-inline){grid-template-columns:120px minmax(140px,220px) minmax(0,1fr) auto}
 @media (max-width:700px){.commission-track li:has(.mp-inline){grid-template-columns:1fr}}
+
+/* ---------- Data Center Hall tab: the 3D room (deliberately dark in both themes, like the physical hall) ---------- */
+.hall-root{position:relative;height:clamp(560px,calc(100vh - 210px),980px);border-radius:18px;overflow:hidden;border:1px solid rgba(255,255,255,.1);background:#050608;color:#f4f5f7;isolation:isolate;
+  --h-glass:rgba(9,11,15,.8);--h-line:rgba(255,255,255,.12);--h-muted:#8b909a;--h-soft:#c5c8cf;--h-a2:#ffa31a;--h-ok:#3dd691;--h-grad:linear-gradient(90deg,#ff5a20,#ffa31a)}
+.hall-canvas{position:absolute;inset:0}
+.hall-canvas canvas{display:block}
+.hall-root .hall-labels{position:absolute;inset:0}
+.hall-root .rack-tag{font:600 9.5px/1.15 var(--mono);color:#e8ecf2;background:rgba(10,12,16,.82);border:1px solid rgba(255,255,255,.16);border-radius:3px;padding:2px 5px;display:flex;flex-direction:column;align-items:center;white-space:nowrap;letter-spacing:.04em;pointer-events:none}
+.hall-root .rack-tag span{font-weight:500;color:#9aa3ae;font-size:8.5px}
+.hall-root .rack-tag.exp,.hall-root .rack-tag.lit{border-color:rgba(255,163,26,.75);color:var(--h-a2);box-shadow:0 0 14px rgba(255,163,26,.35)}
+.hall-root .rack-tag.exp span,.hall-root .rack-tag.lit span{color:var(--h-a2)}
+.hall-root:not(.walk) .rack-tag span{display:none}
+.hall-root .zone-tag{font:700 10px var(--mono);letter-spacing:.16em;color:#c9d2de;background:rgba(9,11,15,.6);border:1px solid var(--h-line);padding:4px 8px;border-radius:4px;pointer-events:none;white-space:nowrap}
+.hall-root .zone-tag.exp{color:var(--h-a2);border-color:rgba(255,163,26,.6)}
+.hall-top{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;pointer-events:none;z-index:2}
+.hall-top>*{pointer-events:auto}
+.hall-root .seg{display:flex;background:var(--h-glass);border:1px solid var(--h-line);border-radius:10px;padding:3px;backdrop-filter:blur(8px)}
+.hall-root .seg button{font:600 12px var(--body);color:var(--h-soft);background:none;border:0;border-radius:7px;padding:8px 14px;cursor:pointer}
+.hall-root .seg button.on{background:#1b1f27;color:#fff;box-shadow:inset 0 -2px 0 var(--h-a2)}
+.hall-root #exp{font:600 11px var(--mono);color:var(--h-a2);background:var(--h-glass);border:1px solid rgba(255,163,26,.5);border-radius:10px;padding:9px 12px;cursor:pointer}
+.hall-root #stamp{font:500 10px var(--mono);color:var(--h-muted);align-self:center;pointer-events:none}
+.hall-root .kpis{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.hall-root .kpi{background:var(--h-glass);border:1px solid var(--h-line);border-radius:10px;padding:6px 10px;min-width:96px;backdrop-filter:blur(8px)}
+.hall-root .kpi small{display:block;font:600 9px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--h-muted)}
+.hall-root .kpi b{display:block;font:700 16px var(--display);font-variant-numeric:tabular-nums}
+.hall-root .kpi i{font-style:normal;font-size:10px;color:var(--h-muted)}
+.hall-root #card{position:absolute;top:72px;right:12px;bottom:118px;width:min(360px,calc(100% - 24px));overflow:auto;background:var(--h-glass);border:1px solid var(--h-line);border-radius:14px;padding:14px 16px;backdrop-filter:blur(12px);font-size:13px;line-height:1.45;z-index:3}
+.hall-root #card .x{position:sticky;top:0;float:right;background:none;border:1px solid var(--h-line);color:var(--h-soft);border-radius:8px;width:28px;height:28px;cursor:pointer;font-size:16px}
+.hall-root #card .eyebrow{font:600 10px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--h-a2)}
+.hall-root #card h3{font:800 19px/1.15 var(--display);margin:4px 0 10px;text-wrap:balance;color:#fff}
+.hall-root #card h4{font:600 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--h-muted);margin:14px 0 6px}
+.hall-root #card p{margin:6px 0;color:var(--h-soft)}
+.hall-root #card a{color:var(--h-a2);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.hall-root #card code{font:600 11px var(--mono);color:var(--h-a2)}
+.hall-root .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:6px 0}.hall-root .kv dt{color:var(--h-muted);font-size:12px}.hall-root .kv dd{margin:0}
+.hall-root .list{list-style:none;padding:0;margin:0;display:grid;gap:5px}.hall-root .list li{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline}.hall-root .list li span{color:var(--h-muted);font-size:12px;margin-left:auto}
+.hall-root .tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0}.hall-root .tiles div{background:rgba(255,255,255,.04);border:1px solid var(--h-line);border-radius:9px;padding:7px 9px}
+.hall-root .tiles small{display:block;font:600 9px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--h-muted)}.hall-root .tiles b{font:700 16px var(--display);font-variant-numeric:tabular-nums}
+.hall-root .meter{position:relative;height:8px;border-radius:5px;background:rgba(255,255,255,.08);margin:6px 0 10px}.hall-root .meter i{position:absolute;inset:0 auto 0 0;border-radius:5px;background:var(--h-grad)}.hall-root .meter b{position:absolute;top:-3px;width:2px;height:14px;background:#fff}
+.hall-root .note{border-left:2px solid var(--h-a2);padding-left:8px}
+.hall-root .verdict{font:700 12px var(--mono);letter-spacing:.08em;padding:6px 10px;border-radius:8px;display:inline-block}.hall-root .verdict.fit{color:var(--h-ok);border:1px solid rgba(61,214,145,.5)}.hall-root .verdict.grow{color:var(--h-a2);border:1px solid rgba(255,163,26,.6)}
+.hall-root .legend{position:absolute;right:12px;bottom:12px;display:grid;grid-template-columns:repeat(2,auto);gap:4px 12px;background:var(--h-glass);border:1px solid var(--h-line);border-radius:10px;padding:9px 12px;font:500 11px var(--body);color:var(--h-soft);backdrop-filter:blur(8px);z-index:2}
+.hall-root .legend b{grid-column:1/-1;font:600 9.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--h-muted)}
+.hall-root .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.hall-root .legend .soft{grid-column:1/-1;color:var(--h-muted)}
+.hall-root:has(#card:not([hidden])) .legend,.hall-root.walk .legend{display:none}
+.hall-root .askbar{position:absolute;left:12px;right:12px;bottom:12px;display:grid;gap:6px;max-width:760px;z-index:2}
+.hall-root #ask{display:flex;gap:8px}
+.hall-root #q{flex:1;min-width:0;font:500 14px var(--body);color:#fff;background:var(--h-glass);border:1px solid var(--h-line);border-radius:10px;padding:11px 14px;backdrop-filter:blur(8px)}
+.hall-root #q:focus,.hall-root button:focus-visible{outline:2px solid var(--h-a2);outline-offset:1px}
+.hall-root .go{font:700 13px var(--body);color:#0b0c10;background:var(--h-grad);border:0;border-radius:10px;padding:0 18px;cursor:pointer}
+.hall-root .suggest{display:flex;gap:6px;flex-wrap:wrap}.hall-root .suggest button{font:500 11px var(--body);color:var(--h-soft);background:var(--h-glass);border:1px solid var(--h-line);border-radius:99px;padding:4px 10px;cursor:pointer}
+.hall-root .suggest button:hover{color:#fff;border-color:#fff}
+.hall-root #answer{background:var(--h-glass);border:1px solid rgba(255,163,26,.45);border-radius:10px;padding:9px 13px;font-size:13px;color:#fff;backdrop-filter:blur(8px)}
+@media (max-width:900px){.hall-root .kpis,.hall-root .legend,.hall-root .suggest{display:none}.hall-root #card{top:auto;height:48%}}
+.hall-root:has(#card:not([hidden])) .kpis{display:none}

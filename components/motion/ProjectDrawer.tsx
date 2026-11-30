@@ -13,7 +13,8 @@ const GUESS: Record<string, string> = { 'messy-king': 'series', 'mesiah-zion': '
 
 export type BrainProject = { slug: string; title: string; status: string; cacs: number | null; total_usd: number };
 
-export function ProjectDrawer({ projects, brain, current }: { projects: MotionProject[]; brain: BrainProject[]; current?: string }) {
+export function ProjectDrawer({ projects, brain, current, tab }: { projects: MotionProject[]; brain: BrainProject[]; current?: string; tab?: string }) {
+  const view = tab === 'hall' ? 'hall' : 'projects';
   const live = projects.filter((p) => p.status !== 'archived'), archived = projects.filter((p) => p.status === 'archived');
   const unregistered = brain.filter((b) => !projects.some((p) => p.slug === b.slug));
   const cacs = new Map(brain.map((b) => [b.slug, b]));
@@ -21,7 +22,7 @@ export function ProjectDrawer({ projects, brain, current }: { projects: MotionPr
     const pr = progressOf(p), b = cacs.get(p.slug);
     return (
       <li key={p.slug} className={`mp-item${current === p.slug ? ' on' : ''}`}>
-        <Link href={`/console/datacenter?tab=projects&project=${p.slug}`} className="mp-link">
+        <Link href={`/console/datacenter?tab=${view}&project=${p.slug}`} className="mp-link" scroll={false}>
           <span className="mp-title">{p.title}</span>
           <span className="mp-meta"><Chip kind={CHIP[p.status]}>{STATUS_LABEL[p.status]}</Chip><span className="soft">{pr.current}</span></span>
           <span className="mp-bar" aria-label={`${pr.done} of ${pr.total} stages done`}><i style={{ width: `${Math.round(pr.pct * 100)}%` }} /></span>
@@ -54,7 +55,7 @@ export function ProjectDrawer({ projects, brain, current }: { projects: MotionPr
           <ul className="mp-list">
             {unregistered.map((b) => (
               <li key={b.slug} className="mp-item ghost">
-                <Link href={`/console/datacenter?tab=projects&project=${b.slug}`} className="mp-link"><span className="mp-title">{b.title}</span><span className="soft">{b.status} · ${b.total_usd.toFixed(2)}</span></Link>
+                <Link href={`/console/datacenter?tab=${view}&project=${b.slug}`} className="mp-link" scroll={false}><span className="mp-title">{b.title}</span><span className="soft">{b.status} · ${b.total_usd.toFixed(2)}</span></Link>
                 <ActionForm action={motionCreate}>
                   <input type="hidden" name="from" value="import" /><input type="hidden" name="slug" value={b.slug} />
                   <input type="hidden" name="title" value={b.title} /><input type="hidden" name="kind" value={GUESS[b.slug] ?? 'animation'} />

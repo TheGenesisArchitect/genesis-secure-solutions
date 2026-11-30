@@ -26,7 +26,7 @@ for (let i = 0; i < 150 && !(await up()); i++) await sleep(1000);
 
 const CH = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const port = 9498, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'genovus-verify-'));
-const chrome = spawn(CH, ['--headless=new', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(CH, ['--headless=new', '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 let list; for (let i = 0; i < 60; i++) { try { list = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (list.find((x) => x.type === 'page')) break; } catch {} await sleep(250); }
 const ws = new WebSocket(list.find((x) => x.type === 'page').webSocketDebuggerUrl);
 let id = 0; const pend = new Map(); const on = new Map();
@@ -36,6 +36,7 @@ const cdp = (method, params = {}) => new Promise((r) => { const i = ++id; pend.s
 const ev = async (x) => (await cdp('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true })).result?.result?.value;
 await cdp('Page.enable');
 const go = async (u) => { const l = new Promise((r) => on.set('Page.loadEventFired', r)); await cdp('Page.navigate', { url: ORIGIN + u }); await l; await sleep(2000); };
+const waitHall = async () => { for (let i = 0; i < 80; i++) { if (await ev(`document.querySelectorAll('.hall-root .rack-tag').length`) >= 24) return true; await sleep(250); } return false; };
 const shot = async (name, h = 900) => { await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(500); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); };
 await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 const link = must(await db.auth.admin.generateLink({ type: 'magiclink', email }), 'link');
@@ -68,6 +69,23 @@ await go('/console/datacenter?tab=scopes');
 t = await ev('document.body.innerText');
 check(/Built for expansion/.test(t) && /X2-vault-resize/.test(t) && /trailer60/.test(t) && /NEEDS EXPANSION/i.test(t) && /cost . 1\.5/i.test(t), 'scopes tab shows equipment, price, verdicts and the expansion path');
 await shot('dc-scopes', 3200);
+await go('/console/datacenter?tab=hall');
+await waitHall();
+check(await ev(`document.querySelectorAll('.hall-root canvas').length`) >= 1 && await ev(`document.querySelectorAll('.hall-root .rack-tag').length`) === 24, `Hall renders the room (${await ev(`document.querySelectorAll('.hall-root .rack-tag').length`)} racks)`);
+check(await ev(`document.querySelectorAll('.hall-root .zone-tag').length`) >= 6, 'map view labels the zones');
+await shot('dc-hall-map', 1100);
+await ev(`document.querySelector('.hall-root canvas').dataset.mark = 'first'`);
+await ev(`(() => { const a = [...document.querySelectorAll('.mp-drawer a.mp-link')].find((x) => /mesiah-zion/.test(x.getAttribute('href'))); a.click(); return !!a; })()`);
+let lit = 0; for (let i = 0; i < 40; i++) { lit = await ev(`document.querySelectorAll('.hall-root .rack-tag.lit').length`); if (lit > 5 && /mesiah-zion/.test(await ev('location.search'))) break; await sleep(250); }
+check(lit > 5 && /tab=hall&project=mesiah-zion/.test(await ev('location.search')) && await ev(`document.querySelector('.hall-root canvas')?.dataset.mark === 'first'`), `drawer pick lights ${lit} racks in place (no reload of the room)`);
+check(/Mesiah & Zion/.test(await ev(`document.querySelector('.hall-root #card')?.innerText || ''`)) && /CACS/.test(await ev(`document.querySelector('.hall-root #card')?.innerText || ''`)), 'project card opens inside the Hall');
+await shot('dc-hall-project', 1100);
+await ev(`(() => { const q = document.querySelector('.hall-root #q'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(q, 'How full is the vault?'); q.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.hall-root #ask').requestSubmit(); return true; })()`);
+await sleep(600);
+check(/Vault tldgdm1tet/.test(await ev(`document.querySelector('.hall-root #answer')?.innerText || ''`)), 'Ask the Data Center answers from the live summary');
+await ev(`document.querySelector('.hall-root [data-mode=walk]').click()`); await sleep(1800);
+check(await ev(`document.querySelector('.hall-root').classList.contains('walk')`), 'Walk view switches the camera into the aisle');
+await shot('dc-hall-walk', 1100);
 await go('/console/datacenter?tab=ledger');
 check(await ev(`document.querySelectorAll('table.t tbody tr').length`) >= 10, 'GPU session ledger renders');
 await shot('dc-ledger', 1400);

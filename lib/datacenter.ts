@@ -42,6 +42,13 @@ export type Catalog = {
   limits: { concurrent_high_perf_gpus: number; concurrent_other_gpus_assumed: number };
   expansion: { id: string; trigger: string; what: string; standing_usd_month?: number | null; standing_usd_month_per_100gb?: number; note?: string }[];
 };
+export type HallProject = {
+  slug: string; title: string; kind?: string; status: string; started?: string | null; budget_cap_usd?: number | null; sessions: number; gpu_hours: number;
+  gpu_usd: number; other_usd: number; total_usd: number; budget_used?: number | null; clips: number; judged: number; keep_rate: number | null;
+  first_pass_yield: number | null; approved_s: number; cacs: number | null; last_activity?: string | null; deliveries: unknown[];
+  gpu_classes: string[]; recipes: string[]; scorecards: unknown[]; scopes: number[];
+};
+export type HallData = { generated_at: string; projects: HallProject[]; [k: string]: unknown };
 export type DataCenterIntel = {
   version: string; generated_at: string; definitions: Record<string, string>;
   global: ClipStats & {
@@ -51,6 +58,7 @@ export type DataCenterIntel = {
   };
   projects: DCProject[]; recipes: Recipe[]; scorecards: Scorecard[]; trend: DayTrend[]; sessions: Session[]; lessons: Lesson[];
   scopes?: ScopeResult[]; catalog?: Catalog;
+  hall?: HallData;
 };
 
 export const intelConfigured = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
