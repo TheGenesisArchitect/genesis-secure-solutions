@@ -50,6 +50,7 @@ export function consoleNav(role: string | null, counts?: { approvals?: Promise<n
             { href: '/console/carriers', label: 'Carriers & scanner', icon: 'carriers' },
             { href: '/console/growth', label: 'Growth & financials', icon: 'chart' },
             { href: '/console/studio', label: 'Studio', icon: 'studio' },
+            { href: '/console/datacenter', label: 'Data Center', icon: 'chart' },
           ],
         },
         {

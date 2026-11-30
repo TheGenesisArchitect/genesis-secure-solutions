@@ -6,6 +6,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { db } from './supabase/server';
+import { buildFrame, slugify, KINDS, STATUSES, listMotionProjects, type Kind } from './motion-projects';
 import { quoteUpgrade, careName, careRate, monthEnd, daysInMonth, businessToday, easternAt } from './billing';
 
 export type ActionResult = { ok?: string; err?: string; sticky?: boolean; at: number } | null;
@@ -718,4 +719,60 @@ export async function proposePosts(_: ActionResult, f: FormData) {
   revalidatePath('/', 'layout');
   const warn = copyWarnings(copy);
   return done(`${channels.length === 1 ? 'Post' : `${channels.length} posts`} sent to the owner for approval.${warn.length ? ` Check the caption: ${warn.join(' ')}` : ''}`, warn.length > 0);
+}
+
+// ---------- Genovus Motion project registry (shared by the Data Center and Genovus Motion) ----------
+
+/** Create a project from the Data Center or Genovus Motion; the frame is filled in for every service that will need it. */
+export async function motionCreate(_: ActionResult, f: FormData) {
+  const title = str(f, 'title', 120);
+  if (title.length < 2) return fail('Give the project a title.');
+  const kind = (str(f, 'kind', 20) || 'animation') as Kind;
+  if (!(kind in KINDS)) return fail('Pick a project type.');
+  const slug = slugify(str(f, 'slug', 40) || title);
+  const from = str(f, 'from', 12) === 'motion' ? 'motion' : str(f, 'from', 12) === 'import' ? 'import' : 'datacenter';
+  const minutes = Number(str(f, 'runtime_min', 8) || '0'), budget = Number(str(f, 'budget', 12).replace(/[$,\s]/g, '') || '0');
+  const { frame, progress } = buildFrame(slug, kind);
+  const supabase = await db();
+  const { error } = await supabase.rpc('motion_project_create', {
+    p_slug: slug, p_title: title, p_client: str(f, 'client', 120) || null, p_kind: kind, p_logline: str(f, 'logline', 600) || null,
+    p_runtime_s: minutes > 0 ? Math.round(minutes * 60) : null, p_deadline: str(f, 'deadline', 10) || null, p_budget: budget > 0 ? budget : null,
+    p_from: from, p_frame: frame, p_progress: progress,
+  });
+  // made in Genovus Motion means it is going into production now: launch it so the studio lists it straight away
+  const launched = !error && from === 'motion' ? await supabase.rpc('motion_project_set_status', { p_slug: slug, p_status: 'launched' }) : null;
+  revalidatePath('/', 'layout');
+  if (error || launched?.error) return fail((error ?? launched?.error)!.message);
+  return done(`${title} created${from === 'motion' ? ' and launched' : ''}: framed for the Data Center, Genovus Motion, the vault, Sovi's bridge and the review bay.`);
+}
+
+export async function motionSetStatus(_: ActionResult, f: FormData) {
+  const status = str(f, 'status', 12);
+  if (!(STATUSES as readonly string[]).includes(status)) return fail('Unknown status.');
+  const msg = status === 'launched' ? 'Launched: it now shows in Genovus Motion.' : status === 'archived' ? 'Archived. Restore it any time.' : `Moved to ${status}.`;
+  return call('motion_project_set_status', { p_slug: str(f, 'slug', 40), p_status: status }, msg);
+}
+
+/** Progress check: mark a stage (next | in_progress | done) or a gate (open | approved). */
+export async function motionProgress(_: ActionResult, f: FormData) {
+  const key = str(f, 'key', 20), value = str(f, 'value', 12);
+  if (!['next', 'in_progress', 'done', 'open', 'approved'].includes(value)) return fail('Unknown progress value.');
+  const slug = str(f, 'slug', 40), patch: Record<string, string> = { [key]: value };
+  // finishing a stage starts the next one, so the track always shows what is in work
+  if (value === 'done') {
+    const p = (await listMotionProjects()).find((x) => x.slug === slug);
+    const stages = p?.frame?.stages ?? [], i = stages.findIndex((s) => s.key === key), nxt = stages[i + 1];
+    if (nxt && (p?.progress?.[nxt.key] ?? 'next') === 'next') patch[nxt.key] = 'in_progress';
+  }
+  return call('motion_project_update', { p_slug: slug, p_patch: { progress: patch } }, value === 'done' ? 'Stage done; the next one is now in work.' : 'Progress saved.');
+}
+
+/** Organize: move a project up or down within the drawer. */
+export async function motionMove(_: ActionResult, f: FormData) {
+  const slug = str(f, 'slug', 40), dir = str(f, 'dir', 4);
+  const list = (await listMotionProjects()).filter((p) => p.status !== 'archived').map((p) => p.slug);
+  const i = list.indexOf(slug), j = dir === 'up' ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= list.length) return done('Already at the edge.');
+  [list[i], list[j]] = [list[j], list[i]];
+  return call('motion_project_reorder', { p_slugs: list }, 'Order saved.');
 }

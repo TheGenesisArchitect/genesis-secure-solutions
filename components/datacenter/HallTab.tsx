@@ -1,0 +1,65 @@
+'use client';
+// The Data Center Hall: a 3D room (Map + Walk) that knows our projects. The engine and its interactive layer are plain
+// modules (lib/hall); this component gives them a container, mounts them in the browser only, and keeps the lens in
+// step with the page: picking a project in the left drawer lights its racks without reloading the room, and picking
+// one inside the Hall updates the address so the drawer follows.
+import { useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+
+type HallApp = { setLens: (slug: string | null) => void; setMode: (m: 'map' | 'walk') => void; dispose: () => void };
+
+export function HallTab({ data, dataKey, project }: { data: unknown; dataKey: string; project?: string | null }) {
+  const root = useRef<HTMLDivElement>(null);
+  const app = useRef<HallApp | null>(null);
+  const router = useRouter();
+  const first = useRef(project ?? null); first.current = project ?? null;
+  const latest = useRef(data); latest.current = data;
+
+  useEffect(() => {
+    let alive = true;
+    import('@/lib/hall/hall-app.js').then(({ mountHallApp }) => {
+      if (!alive || !root.current) return;
+      app.current = mountHallApp(root.current, latest.current, {
+        project: first.current,
+        onProject: (slug: string | null) => router.replace(slug ? `/console/datacenter?tab=hall&project=${slug}` : '/console/datacenter?tab=hall', { scroll: false }),
+      }) as HallApp;
+    });
+    return () => { alive = false; app.current?.dispose(); app.current = null; };
+    // remount only when the published data or the registry actually changes; lens changes apply below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataKey]);
+
+  useEffect(() => { app.current?.setLens(project ?? null); }, [project]);
+
+  return (
+    <div className="hall-root" ref={root}>
+      <div className="hall-canvas" />
+      <div className="hall-top">
+        <div className="seg" role="group" aria-label="View"><button type="button" data-mode="map" className="on">Map</button><button type="button" data-mode="walk">Walk</button></div>
+        <button type="button" id="exp" data-on="1">Expansion bay: on</button>
+        <span id="stamp" />
+        <div className="kpis" id="kpis" />
+      </div>
+      <aside id="card" hidden />
+      <div className="legend" id="legend">
+        <b>Rack tops</b>
+        <span><i style={{ background: '#ffa31a' }} />GPU</span><span><i style={{ background: '#6aa8ff' }} />Model Vault</span>
+        <span><i style={{ background: '#8fb4e8' }} />Archive</span><span><i style={{ background: '#3dd691' }} />Network</span>
+        <span><i style={{ background: '#b18cff' }} />QC gate</span><span><i style={{ background: '#ff7a45' }} />Review</span>
+        <span><i style={{ background: '#ff5a20' }} />R&amp;D</span><span><i style={{ background: '#6b7280' }} />Legacy</span>
+        <span className="soft">Click any rack · pick a project on the left</span>
+      </div>
+      <div className="askbar">
+        <div className="suggest">
+          <button type="button">What does the Broadway musical need?</button>
+          <button type="button">Mesiah &amp; Zion</button>
+          <button type="button">H200</button>
+          <button type="button">How full is the vault?</button>
+          <button type="button">Expansion</button>
+        </div>
+        <div id="answer" hidden />
+        <form id="ask"><input id="q" autoComplete="off" placeholder="Ask the Data Center about a project, GPU, scope, recipe or cost" aria-label="Ask the Data Center" /><button className="go" type="submit">Ask</button></form>
+      </div>
+    </div>
+  );
+}
