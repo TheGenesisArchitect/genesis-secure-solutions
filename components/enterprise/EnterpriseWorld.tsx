@@ -1,0 +1,380 @@
+'use client';
+// Genovus Enterprise in the FORGED signature (GEN-FORGED-007): one machined chassis, fifteen rooms, a persistent Helix
+// dock. Everything shown is real: Mission Control and Agent Universe read the live mission snapshot, the Engineering
+// Chamber (SWIS) reads component states derived from evidence (orders, commits, production gate checks). Rooms that
+// are not built say so, with the reason. Presentation mode swaps to the separate allowlisted projections.
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Wordmark } from '@/components/Wordmark';
+import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
+import type { MissionState, MOrder } from '@/lib/mission';
+
+const STATE: Record<SwisState, { label: string; hint: string }> = {
+  planned: { label: 'Planned', hint: 'no evidence yet' },
+  building: { label: 'Building', hint: 'fresh lease' },
+  integrated: { label: 'Integrated', hint: 'evidence, no production signal' },
+  validating: { label: 'Validating', hint: 'tests running' },
+  operational: { label: 'Operational', hint: 'deployed, gated, evidence' },
+  blocked: { label: 'Blocked', hint: 'waiting on a decision' },
+  stale: { label: 'Stale', hint: 'evidence too old' },
+  unknown: { label: 'Unknown', hint: 'check did not answer as expected' },
+};
+const RANK: SwisState[] = ['blocked', 'unknown', 'stale', 'building', 'validating', 'planned', 'integrated', 'operational'];
+
+function useSnapshot<T>(url: string, ms: number) {
+  const [data, setData] = useState<T | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [at, setAt] = useState(0);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch(url, { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status === 401 ? 'Signed out' : r.status === 503 ? 'No snapshot yet' : `HTTP ${r.status}`);
+      setData((await r.json()) as T); setErr(null); setAt(Date.now());
+    } catch (e) { setErr((e as Error).message); }
+  }, [url]);
+  useEffect(() => {
+    load();
+    const t = setInterval(() => document.visibilityState === 'visible' && load(), ms);
+    return () => clearInterval(t);
+  }, [load, ms]);
+  return { data, err, at };
+}
+
+const ago = (iso?: string | null, now = Date.now()) => {
+  if (!iso) return '—';
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
+};
+const et = (iso?: string | null) => (iso ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) + ' ET' : '—');
+
+function Lamp({ state, small }: { state: SwisState | string; small?: boolean }) {
+  const s = (STATE as Record<string, { label: string }>)[state] ?? { label: state };
+  return <span className={`fg-lamp ${small ? 'sm' : ''}`} data-s={state}><i aria-hidden />{s.label}</span>;
+}
+
+export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }) {
+  const router = useRouter();
+  const [present, setPresent] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [sel, setSel] = useState<string | null>(null);
+  const [helixMsg, setHelixMsg] = useState<string>('Type a command: open swis · inspect cp.orders · select layer 2 · open data · replay mission. Visual commands only; nothing here acts outside this screen.');
+  useEffect(() => { setPresent(localStorage.getItem('fg.present') === '1'); }, []);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
+  const mission = useSnapshot<MissionState>(`/api/console/mission${present ? '?view=present' : ''}`, 4000);
+  const swis = useSnapshot<Swis>(`/api/console/swis${present ? '?view=present' : ''}`, 30000);
+  const cur = rooms.find((r) => r.id === room) ?? rooms[0];
+  const go = useCallback((id: string) => router.push(`/console/enterprise/${id}`), [router]);
+  const togglePresent = () => setPresent((p) => { localStorage.setItem('fg.present', p ? '0' : '1'); return !p; });
+  const snapAge = mission.data ? (now - Date.parse(mission.data.generated_at)) / 1000 : Infinity;
+  const stale = snapAge > (mission.data?.stale_after_s ?? 900);
+  const live = mission.data && !mission.err && now - mission.at < 15000 && !stale;
+
+  // Helix dock: a deterministic, typed command grammar validated against known ids. Not a model; no side effects.
+  const run = (raw: string) => {
+    const q = raw.trim().toLowerCase();
+    const comp = swis.data?.components ?? [];
+    const m = q.match(/^(open|go|show)\s+(.+)$/) || q.match(/^(inspect|select)\s+(.+)$/) || q.match(/^(replay)\s+(.+)$/);
+    if (!m) { setHelixMsg(`I only take typed commands here (open, inspect, select, replay). For questions, Ask Helix opens the full copilot.`); return; }
+    const [, verb, arg] = m;
+    if (verb === 'open' || verb === 'go' || verb === 'show') {
+      const r = rooms.find((x) => x.id === arg || x.name.toLowerCase() === arg || x.name.toLowerCase().startsWith(arg));
+      if (!r) { setHelixMsg(`No room called "${arg}". Rooms: ${rooms.map((x) => x.id).join(', ')}.`); return; }
+      go(r.id); setHelixMsg(`Opened ${r.name}.`); return;
+    }
+    if (verb === 'inspect' || verb === 'select') {
+      const lm = arg.match(/^layer\s*(\d)$/);
+      if (lm) { const li = Number(lm[1]) - 1; const c = comp.find((x) => x.layer === li); if (c) { go('swis'); setSel(c.id); setHelixMsg(`Selected layer ${lm[1]}: ${swis.data?.layers[li]}.`); } return; }
+      const c = comp.find((x) => x.id === arg || x.name.toLowerCase().includes(arg));
+      if (!c) { setHelixMsg(`No component matches "${arg}". Try an id like cp.orders or a name.`); return; }
+      go('swis'); setSel(c.id); setHelixMsg(`${c.name}: ${STATE[c.state].label}${c.why && !present ? ` (${c.why})` : ''}.`); return;
+    }
+    if (verb === 'replay') { router.push(`/console/mission`); setHelixMsg(`Opening Mission Control: pick the production and press Replay history (labelled as history).`); }
+  };
+
+  const groups = ['Command', 'Creative', 'Experience', 'Systems'] as const;
+  return (
+    <div className={`fg ${present ? 'fg-present' : ''}`} style={{ ['--room' as string]: cur.accent }}>
+      <a className="fg-skip" href="#fg-work">Skip to workspace</a>
+      <header className="fg-top fg-metal">
+        <Link href="/console/enterprise/mission" className="fg-brand" aria-label="Genovus Enterprise home"><Wordmark size={20} /><span className="fg-label">Enterprise · Intelliware</span></Link>
+        <div className="fg-mode">
+          <span className={`fg-lamp ${live ? '' : 'dim'}`} data-s={live ? 'operational' : stale && mission.data ? 'stale' : 'unknown'} role="status" aria-live="polite"><i aria-hidden />{live ? 'Live' : mission.err ?? (stale && mission.data ? `Stale · snapshot ${ago(mission.data.generated_at, now)}` : 'Connecting')}</span>
+          <button type="button" className={`fg-btn ${present ? 'on' : ''}`} aria-pressed={present} onClick={togglePresent}>{present ? 'Presentation · on' : 'Presentation'}</button>
+          {!present ? <Link className="fg-btn ghost" href="/console">Classic console</Link> : null}
+        </div>
+      </header>
+      <div className="fg-shell">
+        <nav className="fg-rail" aria-label="Enterprise rooms">
+          {groups.map((g) => (
+            <div key={g}>
+              <div className="fg-group">{g}</div>
+              {rooms.filter((r) => r.group === g).map((r) => (
+                <Link key={r.id} href={`/console/enterprise/${r.id}`} className="fg-nav" aria-current={r.id === cur.id ? 'page' : undefined} data-kind={r.kind}>
+                  <span className="fg-glyph" aria-hidden>{r.glyph}</span>{r.name}{r.kind === 'none' ? <em className="fg-soon" title="Not built yet"><span className="fg-sr">(not built yet)</span></em> : null}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="fg-mobile">
+          <label className="fg-label" htmlFor="fg-room">Room</label>
+          <select id="fg-room" value={cur.id} onChange={(e) => go(e.target.value)}>{rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+        </div>
+        <main id="fg-work" className="fg-work">
+          <div className="fg-heading">
+            <div><span className="fg-label">Genovus Enterprise / {cur.group}</span><h1>{cur.name}</h1><p>{cur.line}</p></div>
+            <div className="fg-roommark"><span className="fg-label">{cur.character}</span></div>
+          </div>
+          {cur.id === 'mission' ? <MissionRoom m={mission.data} s={swis.data} present={present} now={now} go={go} /> : null}
+          {cur.id === 'swis' ? <SwisRoom s={swis.data} err={swis.err} present={present} sel={sel} setSel={setSel} now={now} /> : null}
+          {cur.id === 'agents' ? <AgentsRoom m={mission.data} now={now} /> : null}
+          {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
+        </main>
+        <aside className="fg-dock" aria-label="Helix">
+          <div className="fg-helixmark"><img src="/brand/genovus/genovus-egg.svg" alt="" width={24} height={31} /><div><b>HELIX</b><span className="fg-label">Intelligence interface</span></div></div>
+          <form className="fg-well fg-pad" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget.elements.namedItem('q') as HTMLInputElement; run(f.value); f.value = ''; }}>
+            <label className="fg-label" htmlFor="fg-q">Typed command</label>
+            <input id="fg-q" name="q" autoComplete="off" placeholder="inspect cp.orders" />
+            <div className="fg-chips">
+              {[['open swis', 'Blueprint'], ['open agents', 'Agents'], ['inspect ex.mission', 'Mission'], ['open client', 'Client rooms']].map(([c, l]) => (
+                <button key={c} type="button" className="fg-btn sm" onClick={() => run(c)}>{l}</button>
+              ))}
+            </div>
+            <p className="fg-response" aria-live="polite">{helixMsg}</p>
+            {!present ? <Link className="fg-btn primary" href="/console/helix/ask">Ask Helix (full copilot) ↗</Link> : null}
+          </form>
+          <div className="fg-context">
+            <span className="fg-label">Workspace context</span>
+            <b>{cur.name}</b>
+            <p>{sel ? `Selected: ${swis.data?.components.find((c) => c.id === sel)?.name ?? sel}` : 'Nothing selected.'}</p>
+          </div>
+          <div className="fg-context">
+            <span className="fg-label">Release contract</span>
+            <p>Operational lights only for parts that are deployed, answer their gate check and have evidence. Everything else says what it is.</p>
+          </div>
+        </aside>
+      </div>
+      <footer className="fg-foot fg-metal"><span>Genovus Intelliware · precision intelligence</span><span>{swis.data ? `SWIS checked ${ago(swis.data.generated_at, now)}` : ''}</span></footer>
+    </div>
+  );
+}
+
+function Instrument({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="fg-instrument">
+      <header><span className="fg-label">{title}</span>{aside ? <span className="fg-label">{aside}</span> : null}</header>
+      <div className="fg-well">{children}</div>
+    </section>
+  );
+}
+
+function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Swis | null; present: boolean; now: number; go: (id: string) => void }) {
+  if (!m) return <div className="fg-state">Loading the live mission state…</div>;
+  const running = m.orders.filter((o) => o.state === 'running');
+  const prods = m.projects.filter((p) => present || p.sample !== false);
+  const counts = s ? RANK.map((k) => [k, s.components.filter((c) => c.state === k).length] as const).filter(([, n]) => n) : [];
+  const decisions = s?.decisions ?? [];   // operator decisions come from the private snapshot, never this public file
+  return (
+    <div className="fg-grid2">
+      <Instrument title="Mission table" aside={`${prods.length} productions`}>
+        <table className="fg-table">
+          <thead><tr><th>Production</th><th>Stage</th><th>Evidence</th><th>Last verified</th></tr></thead>
+          <tbody>
+            {prods.map((p) => (
+              <tr key={p.slug}>
+                <td><b>{p.title}</b><span>{p.client}</span></td>
+                <td>{p.stage ?? '—'}</td>
+                <td className="num">{p.milestones.filter((x) => x.status === 'evidence').length} of {p.milestones.length || '—'}</td>
+                <td className="num">{ago(p.last_verified_at, now)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="fg-row"><Link className="fg-btn" href="/console/mission">Open full Mission Control</Link></div>
+      </Instrument>
+      <Instrument title="Release readiness" aside="SWIS">
+        <div className="fg-pad fg-lamps">{counts.map(([k, n]) => <span key={k}><Lamp state={k} small /> <b className="num">{n}</b></span>)}</div>
+        <div className="fg-row"><button type="button" className="fg-btn" onClick={() => go('swis')}>Open the Engineering Chamber</button></div>
+      </Instrument>
+      <Instrument title="Work in motion" aside={`${running.length} running`}>
+        {running.length ? running.map((o) => <OrderLine key={o.order} o={o} now={now} present={present} />) : <p className="fg-pad">No order is running right now.</p>}
+        <div className="fg-row"><button type="button" className="fg-btn" onClick={() => go('agents')}>Open Agent Universe</button></div>
+      </Instrument>
+      {!present ? (
+        <Instrument title="Decision inbox" aside="operator">
+          {decisions.length ? decisions.map((d) => <div key={d.title} className="fg-line"><Lamp state="blocked" small /><div><b>{d.title}</b><span>{d.why}</span></div></div>) : <p className="fg-pad">No open operator decisions.</p>}
+        </Instrument>
+      ) : (
+        <Instrument title="Capacity" aside="actual">
+          {m.capacity.workers.map((w) => <div key={w.name} className="fg-line"><Lamp state={w.state.startsWith('busy') ? 'building' : 'operational'} small /><div><b>{w.name}</b><span>{w.state}</span></div></div>)}
+        </Instrument>
+      )}
+    </div>
+  );
+}
+
+function OrderLine({ o, now, present }: { o: MOrder; now: number; present: boolean }) {
+  const a = o.attempts[o.attempts.length - 1];
+  return (
+    <div className="fg-line">
+      <Lamp state={o.state === 'running' ? 'building' : o.state === 'completed' ? 'operational' : o.state === 'stale' ? 'stale' : o.state === 'failed' ? 'blocked' : 'planned'} small />
+      <div><b>{present ? o.title : o.title ?? o.order}</b><span>{a ? `${a.worker ?? 'worker'} · claimed ${et(a.claimed_at)} · last heartbeat ${ago(a.last_beat, now)}` : 'queued'}</span></div>
+    </div>
+  );
+}
+
+function Twin({ s, layerSel, filter, exploded, onPick }: { s: Swis; layerSel: number | null; filter: 'all' | 'backend' | 'frontend'; exploded: boolean; onPick: (l: number) => void }) {
+  const layers = s.layers.map((name, i) => {
+    const cs = s.components.filter((c) => c.layer === i);
+    const worst = RANK.find((k) => cs.some((c) => c.state === k)) ?? 'planned';
+    const allOp = cs.length > 0 && cs.every((c) => c.state === 'operational');
+    const side = cs.every((c) => c.side === 'backend') ? 'backend' : cs.every((c) => c.side === 'frontend') ? 'frontend' : 'mixed';
+    return { name, i, cs, worst, allOp, side };
+  });
+  const step = exploded ? 47 : 27, base = exploded ? 300 : 236;
+  const color: Record<string, string> = { operational: '#8ED0B4', building: '#F58C36', integrated: '#8CB7CF', validating: '#F3C476', planned: '#77858D', blocked: '#F0A09A', stale: '#A1AAB4', unknown: '#A1AAB4' };
+  return (
+    <svg viewBox="0 0 400 360" role="img" aria-label={`Digital twin: ${layers.map((l) => `${l.name} ${l.allOp ? 'operational' : l.worst}`).join(', ')}`}>
+      <defs>
+        <linearGradient id="fgm" x2="1" y2="1"><stop stopColor="#b2bec6" /><stop offset=".26" stopColor="#5e6b75" /><stop offset=".48" stopColor="#939da4" /><stop offset="1" stopColor="#34424c" /></linearGradient>
+        <linearGradient id="fgs" x2="1"><stop stopColor="#18242c" /><stop offset=".5" stopColor="#101a21" /><stop offset="1" stopColor="#69757c" /></linearGradient>
+      </defs>
+      <ellipse cx="200" cy="340" rx="158" ry="16" fill="#000" opacity=".45" />
+      {layers.map((l) => {
+        const y = base - l.i * step;
+        const lit = l.allOp || l.cs.some((c) => c.state === 'operational' || c.state === 'integrated');
+        const dim = filter !== 'all' && l.side !== 'mixed' && l.side !== filter;
+        const on = layerSel === l.i;
+        return (
+          <g key={l.i} opacity={dim ? 0.18 : 1} onClick={() => onPick(l.i)} style={{ cursor: 'pointer' }}>
+            <path d={`M40 ${y}L200 ${y - 34}L360 ${y}L200 ${y + 34}Z`} fill={lit ? 'url(#fgm)' : '#1b2b36'} fillOpacity={lit ? 1 : 0.4} stroke={on ? '#FFC58C' : '#899da9'} strokeWidth={on ? 2 : 1} strokeDasharray={lit ? undefined : '5 4'} />
+            <path d={`M40 ${y}v12L200 ${y + 46}L360 ${y + 12}v-12L200 ${y + 34}Z`} fill="url(#fgs)" opacity={lit ? 1 : 0.4} />
+            <path d={`M68 ${y}L200 ${y - 25}L332 ${y}L200 ${y + 25}Z`} fill="#101e28" stroke="#6e8795" opacity={lit ? 1 : 0.45} />
+            <path d={`M50 ${y + 8}L200 ${y + 40}L350 ${y + 8}`} stroke={color[l.allOp ? 'operational' : l.worst]} fill="none" strokeWidth={1.6} opacity={0.9} />
+            <rect x="112" y={y - 10} width="176" height="21" rx="3" fill="#111a21" stroke="#798d99" strokeWidth=".7" />
+            <text x="200" y={y + 4} fill="#E8EDF1" fontSize="11" textAnchor="middle" fontFamily="Inter, system-ui">{String(l.i + 1).padStart(2, '0')} · {l.name}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function SwisRoom({ s, err, present, sel, setSel, now }: { s: Swis | null; err: string | null; present: boolean; sel: string | null; setSel: (id: string | null) => void; now: number }) {
+  const [filter, setFilter] = useState<'all' | 'backend' | 'frontend'>('all');
+  const [exploded, setExploded] = useState(false);
+  const [layerSel, setLayerSel] = useState<number | null>(null);
+  const selC = s?.components.find((c) => c.id === sel) ?? null;
+  useEffect(() => { if (selC) setLayerSel(selC.layer); }, [selC]);
+  const inspectorRef = useRef<HTMLDivElement>(null);
+  const comps = useMemo(() => (s?.components ?? []).filter((c) => (filter === 'all' || c.side === filter) && (layerSel == null || c.layer === layerSel)), [s, filter, layerSel]);
+  if (!s) return <div className="fg-state">{err ?? 'Loading the blueprint…'}</div>;
+  const pick = (id: string) => { setSel(id); requestAnimationFrame(() => inspectorRef.current?.focus()); };
+  return (
+    <>
+      <Instrument title="SWIS / synchronized architecture" aside={`checked ${ago(s.generated_at, now)} · real state`}>
+        <div className="fg-split">
+          <div className="fg-blueprint" aria-label="Master plan">
+            <span className="fg-label">A / Master plan</span>
+            {s.layers.map((name, i) => (
+              <div key={name} className="fg-layer">
+                <button type="button" className="fg-layerbtn" aria-pressed={layerSel === i} onClick={() => setLayerSel(layerSel === i ? null : i)}>{String(i + 1).padStart(2, '0')} · {name}</button>
+                {(layerSel === i || layerSel == null) ? s.components.filter((c) => c.layer === i && (filter === 'all' || c.side === filter)).map((c) => (
+                  <button key={c.id} type="button" className="fg-comp" aria-pressed={sel === c.id} onClick={() => pick(c.id)}>
+                    <Lamp state={c.state} small /><span>{c.name}</span><code>{c.id}</code>
+                  </button>
+                )) : null}
+              </div>
+            ))}
+          </div>
+          <div className="fg-twin">
+            <span className="fg-label">B / Digital twin</span>
+            <Twin s={s} layerSel={layerSel} filter={filter} exploded={exploded} onPick={(l) => setLayerSel(layerSel === l ? null : l)} />
+            <div className="fg-controls">
+              {(['all', 'backend', 'frontend'] as const).map((f) => <button key={f} type="button" className={`fg-btn sm ${filter === f ? 'on' : ''}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'backend' ? 'Backend' : 'Frontend'}</button>)}
+              <button type="button" className={`fg-btn sm ${exploded ? 'on' : ''}`} aria-pressed={exploded} onClick={() => setExploded(!exploded)}>{exploded ? 'Assemble' : 'Explode'}</button>
+            </div>
+            <div className="fg-legend">{RANK.slice().reverse().map((k) => <Lamp key={k} state={k} small />)}</div>
+          </div>
+        </div>
+        <div className="fg-inspector" tabIndex={-1} ref={inspectorRef} aria-live="polite">
+          {selC ? <Inspector c={selC} present={present} now={now} /> : <p>Select a component on the plan to see its state, why it has that state, its gate check and its evidence. {comps.length} shown.</p>}
+        </div>
+      </Instrument>
+    </>
+  );
+}
+
+function Inspector({ c, present, now }: { c: SwisComponent; present: boolean; now: number }) {
+  return (
+    <div className="fg-insp">
+      <div className="fg-insp-head"><div><span className="fg-label">{c.id} · {c.side} · layer {c.layer + 1}</span><h2>{c.name}</h2><p>{c.what}</p></div><Lamp state={c.state} /></div>
+      {!present ? <p className="fg-why"><b>Why:</b> {c.why}</p> : null}
+      <div className="fg-insp-grid">
+        <div>
+          <span className="fg-label">Gate check</span>
+          {c.health ? (
+            <p>{c.health.ok ? 'Answered as expected' : 'Did not answer as expected'}{c.health.proves ? `: ${c.health.proves}` : ''}{!present ? ` · HTTP ${c.health.status ?? '—'} in ${c.health.ms} ms · ${ago(c.health.at, now)}` : ''}</p>
+          ) : c.check ? <p>{c.check}</p> : <p>No production signal for this part.</p>}
+          {!present && c.health?.ok ? <a className="fg-btn sm" href={c.health.url} target="_blank" rel="noreferrer">Open verified route ↗</a> : null}
+        </div>
+        <div>
+          <span className="fg-label">Linked work</span>
+          {c.orders?.length ? c.orders.map((o) => <p key={o.order}><Lamp state={o.state === 'running' ? 'building' : o.state === 'completed' ? 'operational' : 'planned'} small /> {o.order}{!present && o.worker ? ` · ${o.worker} · ${ago(o.last_beat, now)}` : ''}</p>) : <p>None.</p>}
+        </div>
+      </div>
+      {!present ? (
+        <div>
+          <span className="fg-label">Evidence ({c.evidence?.length ?? 0})</span>
+          <ul className="fg-ev">{(c.evidence ?? []).map((e, i) => <li key={i}><span className="fg-lvl" data-l={e.level}>{e.level}</span> {e.title}{e.ref ? <code> {e.ref}</code> : null} <em>{ago(e.at, now)}</em></li>)}</ul>
+        </div>
+      ) : <p className="fg-why">{c.evidence_count ?? 0} evidence records on file.</p>}
+    </div>
+  );
+}
+
+function AgentsRoom({ m, now }: { m: MissionState | null; now: number }) {
+  if (!m) return <div className="fg-state">Loading leases…</div>;
+  const atts = m.orders.flatMap((o) => o.attempts.map((a, i) => ({ o, a, i }))).filter(({ a }) => a.claimed_at);
+  const recent = atts.filter(({ a }) => now - Date.parse(a.claimed_at) < 12 * 3600 * 1000);
+  const t0 = Math.min(...recent.map(({ a }) => Date.parse(a.claimed_at)), now - 3600 * 1000);
+  const t1 = now;
+  const x = (t: number) => ((t - t0) / Math.max(1, t1 - t0)) * 100;
+  const end = (a: (typeof atts)[number]['a']) => (a.ended_at ? Date.parse(a.ended_at) : Math.max(Date.parse(a.last_beat), Date.parse(a.claimed_at)));
+  // overlap: moments when two or more distinct workers held live attempts at once
+  const pts = recent.flatMap(({ a }) => [[Date.parse(a.claimed_at), 1, a.worker], [end(a), -1, a.worker]] as [number, number, string | undefined][]).sort((p, q) => p[0] - q[0]);
+  let live = 0, maxLive = 0, overlapMs = 0, last = 0;
+  for (const [t, d] of pts) { if (live >= 2) overlapMs += t - last; live += d; maxLive = Math.max(maxLive, live); last = t; }
+  const workers = [...new Set(recent.map(({ a }) => a.worker ?? 'worker'))];
+  return (
+    <>
+      <Instrument title="Worker leases" aside={`last ${Math.round((t1 - t0) / 60000)} min · ${workers.length} identities`}>
+        <div className="fg-gantt" role="table" aria-label="Attempts by worker over time">
+          {recent.map(({ o, a, i }) => (
+            <div key={`${o.order}-${i}`} className="fg-gline" role="row">
+              <span role="cell" className="fg-gname"><b>{a.worker ?? 'worker'}</b><em>{o.order} · attempt {i + 1}</em></span>
+              <span role="cell" className="fg-gtrack">
+                <i data-r={a.result ?? (o.state === 'running' && i === o.attempts.length - 1 ? 'running' : 'open')} style={{ left: `${x(Date.parse(a.claimed_at))}%`, width: `${Math.max(0.6, x(end(a)) - x(Date.parse(a.claimed_at)))}%` }} title={`${et(a.claimed_at)} → ${a.ended_at ? et(a.ended_at) : 'running'}`} />
+              </span>
+            </div>
+          ))}
+        </div>
+        <p className="fg-pad">Peak concurrent workers: <b>{maxLive}</b> · time with two or more workers live: <b>{Math.round(overlapMs / 60000)} min</b>. Bars run from claim to completion (or last heartbeat while running). Claimed times are written by each worker into the ledger.</p>
+      </Instrument>
+    </>
+  );
+}
+
+function RouteRoom({ r, href }: { r: Room; href?: string }) {
+  return (
+    <Instrument title={r.kind === 'none' ? 'Not built yet' : 'Room'} aside={r.character}>
+      <div className="fg-pad">
+        <Lamp state={r.kind === 'none' ? 'planned' : 'operational'} />
+        <p className="fg-big">{r.status}</p>
+        <ul className="fg-mods">{r.modules.map((m) => <li key={m}>{m}</li>)}</ul>
+        {href ? (r.kind === 'external' ? <a className="fg-btn primary" href={href} target="_blank" rel="noreferrer">Open {r.name} ↗</a> : <Link className="fg-btn primary" href={href}>Open {r.name}</Link>) : <p>This room appears here when it has a real working surface. Nothing in it is simulated.</p>}
+      </div>
+    </Instrument>
+  );
+}

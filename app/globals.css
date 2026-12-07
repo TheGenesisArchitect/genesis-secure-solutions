@@ -2296,10 +2296,30 @@ button.chip{cursor:pointer}
 .mc-feed li.fresh{animation:mcIn 1.6s var(--ease)}
 @keyframes mcIn{from{background:color-mix(in srgb,var(--accent) 35%,transparent);transform:translateX(-6px)}}
 .mc-when{font:500 11px var(--mono);color:var(--muted)}
-.mc-proj{font-weight:600;color:var(--pc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-proj{font-weight:600;color:color-mix(in srgb,var(--pc) 72%,#fff);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mc-kind{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--soft)}
 .mc-text{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mc-histtag{font:600 9.5px var(--mono);font-style:normal;color:var(--muted);text-transform:uppercase;margin-left:4px}
 .mc-foot{display:grid;gap:4px;font-size:12px}
 @media (max-width:900px){.mc-cols{grid-template-columns:1fr}.mc-feed li{grid-template-columns:56px minmax(0,1fr) auto;grid-template-areas:"w p l" "t t t"}.mc-feed .mc-when{grid-area:w}.mc-feed .mc-proj{grid-area:p}.mc-feed .mc-lvl{grid-area:l}.mc-feed .mc-text{grid-area:t;white-space:normal}.mc-feed .mc-kind{display:none}}
 @media (prefers-reduced-motion:reduce){.mc *{animation:none!important;transition:none!important}}
+/* Mission Control evidence drawer (staff: full envelope; presentation: level, time and showcase words only). */
+.mc-drawer{position:fixed;top:0;right:0;bottom:0;z-index:2147483001;width:min(440px,100vw);overflow:auto;display:grid;gap:12px;align-content:start;padding:16px;background:var(--surface);border-left:1px solid var(--line);box-shadow:-20px 0 50px rgba(0,0,0,.4)}
+.mc-drawer header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.mc-drawer header div{display:grid;gap:4px;min-width:0}
+.mc-drawer header b{font:800 15px var(--display);overflow-wrap:anywhere}
+.mc-drawer dl{display:grid;gap:6px;margin:0}
+.mc-drawer dl div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;padding:6px 0;border-bottom:1px solid var(--line)}
+.mc-drawer dt{font:600 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.mc-drawer dd{margin:0;font-size:13px;overflow-wrap:anywhere}
+.mc-drawer h3{margin:0;font:700 12px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.mc-drawer ul{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+.mc-drawer li{display:grid;gap:2px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--raise)}
+.mc-drawer code{font:500 11px var(--mono);overflow-wrap:anywhere}
+.mc-drawer-detail{margin:0;font-size:12.5px;white-space:pre-wrap}
+.mc-feed li{cursor:pointer}
+.mc-feed li:focus-visible,.mc-ref:focus-visible{outline:2px solid var(--done);outline-offset:1px}
+.mc-ref{all:unset;cursor:pointer;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.mc-ref:hover{color:var(--ink)}
+.mc-live.stale{color:var(--bad)}
+.mc-live.stale i{background:var(--bad)}

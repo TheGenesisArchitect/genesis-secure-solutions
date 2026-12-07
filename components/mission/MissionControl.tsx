@@ -4,10 +4,17 @@
 // Presentation mode switches to a separate allowlisted projection and a full-screen stage (no console chrome), for
 // screen-sharing with a guest. Nothing here invents progress: a milestone shows evidence only when a ledger event
 // proves it, history is labelled as replay, and capacity is what actually exists.
+// Polling is cheap: every 2 s while visible, the page sends the last ETag (304 when nothing changed) and asks only for
+// feed events newer than its cursor (`since`), merging them by id. Unknown numbers (null) render as an em dash.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeedItem, Level, MissionState, MOrder, MProject, Milestone } from '@/lib/mission';
 
-const POLL_MS = 4000;
+const POLL_MS = 2000;
+const STALE_S = 15 * 60;   // fallback when the snapshot does not say (the refresh loop republishes every 5 min)
+const FEED_CAP = 400;
+const dash = (v: number | null | undefined, f: (n: number) => string = (n) => n.toLocaleString()) => (v == null ? '—' : f(v));
+const feedKey = (f: FeedItem) => (f.kind === 'commit' && f.title ? `commit|${f.title}` : f.id ?? `${f.at}|${f.kind}|${f.text}`);
+type Delta = MissionState & { delta?: boolean; reset?: boolean };
 const LEVEL_LABEL: Record<Level, string> = { verified: 'Verified', published: 'Published', billed: 'Metered', reported: 'Reported', logged: 'Logged' };
 const STATUS_LABEL: Record<Milestone['status'], string> = { evidence: 'Evidence', active: 'In work', queued: 'Queued', attention: 'Needs attention', planned: 'Planned', gated: 'Gated' };
 const ORDER_LABEL: Record<string, string> = { queued: 'Queued', running: 'Running', completed: 'Completed', failed: 'Failed', stale: 'Stale', cancelled: 'Cancelled' };
@@ -33,22 +40,45 @@ function useMission(present: boolean) {
   const [err, setErr] = useState<string | null>(null);
   const [seenAt, setSeenAt] = useState<number>(0);
   const fresh = useRef<Set<string>>(new Set());
-  const prev = useRef<Set<string>>(new Set());
+  const held = useRef<MissionState | null>(null);   // the state on screen, for merging deltas
+  const etag = useRef<string | null>(null);
+  const cursor = useRef<number | null>(null);
+  const busy = useRef(false);
   const load = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
     try {
-      const r = await fetch(`/api/console/mission${present ? '?view=present' : ''}`, { cache: 'no-store' });
+      // Cold load (or after a view switch): the full snapshot, no validator. After that: ETag + cursor.
+      const warm = held.current && etag.current && cursor.current != null;
+      const qs = new URLSearchParams();
+      if (present) qs.set('view', 'present');
+      if (warm) qs.set('since', String(cursor.current));
+      const r = await fetch(`/api/console/mission${qs.size ? `?${qs}` : ''}`, { cache: 'no-store', headers: warm ? { 'if-none-match': etag.current! } : {} });
+      if (r.status === 304 && held.current) { setErr(null); setSeenAt(Date.now()); return; }
       if (!r.ok) throw new Error(r.status === 401 ? 'Signed out' : r.status === 503 ? 'No snapshot published yet' : `HTTP ${r.status}`);
-      const d = (await r.json()) as MissionState;
-      const keys = new Set(d.feed.map((f) => f.id ?? `${f.at}|${f.kind}|${f.text}`));
-      fresh.current = prev.current.size ? new Set([...keys].filter((k) => !prev.current.has(k))) : new Set();
-      prev.current = keys;
-      setData(d); setErr(null); setSeenAt(Date.now());
+      const d = (await r.json()) as Delta;
+      const prev = held.current;
+      let next: MissionState = d;
+      if (d.delta && prev) {
+        const seen = new Set(d.feed.map(feedKey));
+        const merged = [...d.feed, ...prev.feed.filter((f) => !seen.has(feedKey(f)))];
+        merged.sort((a, b) => b.at.localeCompare(a.at) || (b.seq ?? 0) - (a.seq ?? 0));
+        next = { ...d, feed: merged.slice(0, FEED_CAP), refs_index: prev.refs_index };
+      }
+      const before = new Set(prev?.feed.map(feedKey) ?? []);
+      fresh.current = prev ? new Set(next.feed.map(feedKey).filter((k) => !before.has(k))) : new Set();
+      held.current = next;
+      etag.current = r.headers.get('etag');
+      cursor.current = typeof d.cursor === 'number' ? d.cursor : null;   // the server's cursor, not the max seq we happened to get
+      setData(next); setErr(null); setSeenAt(Date.now());
     } catch (e) {
       setErr((e as Error).message);   // keep the last good state on screen; show the connection problem
+    } finally {
+      busy.current = false;
     }
   }, [present]);
   useEffect(() => {
-    prev.current = new Set();
+    held.current = null; etag.current = null; cursor.current = null;   // a view switch starts cold
     load();
     const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, POLL_MS);
     const onVis = () => document.visibilityState === 'visible' && load();
@@ -61,26 +91,30 @@ function useMission(present: boolean) {
 export function MissionControl() {
   const [present, setPresent] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
+  const [ev, setEv] = useState<FeedItem | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const { data, err, seenAt, fresh } = useMission(present);
   useEffect(() => { setPresent(localStorage.getItem('mc.present') === '1'); }, []);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);   // 5 s: 'ago' labels only; a 1 s tick re-rendered everything (ENT-MC-003)
   const toggle = useCallback(() => setPresent((p) => { localStorage.setItem('mc.present', p ? '0' : '1'); return !p; }), []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest('input,textarea,select')) return;
       if (e.key === 'p' && !e.metaKey && !e.ctrlKey) toggle();
-      if (e.key === 'Escape') setSel(null);
+      if (e.key === 'Escape') { if (ev) setEv(null); else setSel(null); }
       const n = Number(e.key);
       if (data && n >= 1 && n <= data.projects.length) setSel(data.projects[n - 1].slug);
     };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [toggle, data]);
+  }, [toggle, data, ev]);
 
+  useEffect(() => { setEv(null); }, [present]);
   const projects = useMemo(() => (data?.projects ?? []).filter((p) => present || p.sample !== false || p.events > 20), [data, present]);
   const active = projects.find((p) => p.slug === sel) ?? null;
-  const live = data ? now - seenAt < POLL_MS * 3 && !err : false;
+  const age = data ? (now - Date.parse(data.generated_at)) / 1000 : 0;
+  const stale = data ? age > (data.stale_after_s ?? STALE_S) : false;
+  const live = data ? now - seenAt < POLL_MS * 3 && !err && !stale : false;
 
   return (
     <div className={`mc ${present ? 'mc-present' : ''}`} data-present={present ? '1' : '0'}>
@@ -91,8 +125,8 @@ export function MissionControl() {
           <p className="soft">Every production, one live room. Built from real receipts, commits, versions and GPU sessions.</p>
         </div>
         <div className="mc-status">
-          <span className={`mc-live ${live ? 'on' : ''}`} role="status" aria-live="polite">
-            <i />{live ? 'Live' : err ? err : 'Connecting'}{data ? <em> · snapshot {ago(data.generated_at, now)}</em> : null}
+          <span className={`mc-live ${live ? 'on' : ''} ${stale ? 'stale' : ''}`} role="status" aria-live="polite" data-stale={stale ? '1' : '0'}>
+            <i />{err ? err : stale ? 'Stale' : live ? 'Live' : 'Connecting'}{data ? <em> · snapshot {ago(data.generated_at, now)}</em> : null}
           </span>
           <button type="button" className={`btn ${present ? 'primary' : ''}`} onClick={toggle} aria-pressed={present} title="Presentation mode (P)">
             {present ? 'Presentation mode · on' : 'Presentation mode'}
@@ -107,19 +141,21 @@ export function MissionControl() {
           <Totals data={data} projects={projects} present={present} />
           <Capacity data={data} />
           <section className="mc-grid" aria-label="Productions">
+            {!projects.length ? <p className="mc-empty">No productions in this view yet. They appear as soon as a record exists for them.</p> : null}
             {projects.map((p, i) => (
               <ProjectCard key={p.slug} p={p} n={i + 1} on={sel === p.slug} onPick={() => setSel(sel === p.slug ? null : p.slug)}
                 orders={data.orders.filter((o) => o.project === p.slug)} now={now} />
             ))}
           </section>
-          {active ? <Chamber p={active} data={data} present={present} now={now} onClose={() => setSel(null)} /> : null}
+          {active ? <Chamber p={active} data={data} present={present} now={now} onClose={() => { const k = sel; setSel(null); requestAnimationFrame(() => (document.querySelector(`.mc-card[data-slug="${k}"]`) as HTMLElement | null)?.focus()); }} onEvidence={setEv} /> : null}
           <div className="mc-cols">
             <Orders orders={data.orders} projects={data.projects} now={now} present={present} />
-            <Feed feed={data.feed} projects={data.projects} fresh={fresh} present={present} filter={sel} now={now} />
+            <Feed feed={data.feed} projects={data.projects} fresh={fresh} present={present} filter={sel} now={now} onPick={setEv} />
           </div>
+          {ev ? <Evidence item={ev} present={present} projects={data.projects} onClose={() => setEv(null)} /> : null}
           <footer className="mc-foot soft">
             <span>Evidence levels: <b>Verified</b> hashes or commits checked · <b>Published</b> in a client room · <b>Metered</b> billed GPU time · <b>Reported</b> stated in a receipt · <b>Logged</b> engineering log (a claim, not proof).</span>
-            <span>History is replayed from its real timestamps and marked as history. Keys: P presentation · 1–{projects.length} open a project · Esc close.</span>
+            <span>History is replayed from its real timestamps and marked as history. Keys: P presentation{projects.length ? ` · 1–${projects.length} open a project` : ''} · Esc close.</span>
           </footer>
         </>
       )}
@@ -131,14 +167,15 @@ function Totals({ data, projects, present }: { data: MissionState; projects: MPr
   const events = projects.reduce((a, p) => a + p.events, 0);
   const verified = projects.reduce((a, p) => a + (p.levels.verified ?? 0) + (p.levels.published ?? 0), 0);
   const versions = projects.reduce((a, p) => a + p.versions, 0);
-  const gpu = projects.reduce((a, p) => a + (p.gpu_minutes ?? 0), 0);
+  const known = projects.filter((p) => p.gpu_minutes != null);
+  const gpu = known.length ? known.reduce((a, p) => a + (p.gpu_minutes ?? 0), 0) : null;   // null: no metered session recorded
   const running = data.orders.filter((o) => o.state === 'running').length;
   const tiles = [
     { k: 'Productions', v: projects.length },
     { k: 'Recorded events', v: events.toLocaleString() },
     { k: 'Verified or published', v: verified.toLocaleString() },
     { k: 'Versions delivered to rooms', v: versions },
-    { k: 'GPU minutes metered', v: Math.round(gpu).toLocaleString() },
+    { k: 'GPU minutes metered', v: dash(gpu, (n) => Math.round(n).toLocaleString()) },
     { k: 'Orders running now', v: running },
   ];
   return (
@@ -179,7 +216,7 @@ function ProjectCard({ p, n, on, onPick, orders, now }: { p: MProject; n: number
   const done = p.milestones.filter((m) => m.status === 'evidence').length;
   const live = orders.filter((o) => o.state === 'running' || o.state === 'queued' || o.state === 'stale');
   return (
-    <button type="button" className={`mc-card ${on ? 'on' : ''}`} onClick={onPick} aria-expanded={on} style={{ ['--pc' as string]: p.accent ?? 'var(--accent)' }}>
+    <button type="button" data-slug={p.slug} className={`mc-card ${on ? 'on' : ''}`} onClick={onPick} aria-expanded={on} style={{ ['--pc' as string]: p.accent ?? 'var(--accent)' }}>
       <header>
         <span className="mc-n">{n}</span>
         <div><b>{p.title}</b><span className="soft">{p.client} · {p.kind}</span></div>
@@ -200,7 +237,7 @@ function ProjectCard({ p, n, on, onPick, orders, now }: { p: MProject; n: number
   );
 }
 
-function Chamber({ p, data, present, now, onClose }: { p: MProject; data: MissionState; present: boolean; now: number; onClose: () => void }) {
+function Chamber({ p, data, present, now, onClose, onEvidence }: { p: MProject; data: MissionState; present: boolean; now: number; onClose: () => void; onEvidence: (f: FeedItem) => void }) {
   const feed = data.feed.filter((f) => f.project === p.slug);
   const [replay, setReplay] = useState<number | null>(null);
   const hist = useMemo(() => [...feed].filter((f) => f.kind !== 'order.heartbeat').sort((a, b) => a.at.localeCompare(b.at)), [feed]);
@@ -246,7 +283,13 @@ function Chamber({ p, data, present, now, onClose }: { p: MProject; data: Missio
             </p>
             {!present && m.approval ? <p className="mc-appr">Approval: {m.approval}</p> : null}
             {!present && m.refs?.length ? (
-              <ul>{m.refs.map((r) => <li key={r.id}><span data-l={r.level}>{LEVEL_LABEL[r.level]}</span> {r.title}</li>)}</ul>
+              <ul>{m.refs.map((r) => (
+                <li key={r.id}>
+                  <button type="button" className="mc-ref" data-id={r.id} onClick={() => onEvidence({ id: r.id, seq: r.seq, project: p.slug, kind: 'ref', level: r.level, title: r.title, at: r.at })}>
+                    <span data-l={r.level}>{LEVEL_LABEL[r.level]}</span> {r.title}
+                  </button>
+                </li>
+              ))}</ul>
             ) : null}
           </article>
         ))}
@@ -281,7 +324,7 @@ function Orders({ orders, projects, now, present }: { orders: MOrder[]; projects
   );
 }
 
-function Feed({ feed, projects, fresh, present, filter, now }: { feed: FeedItem[]; projects: MProject[]; fresh: Set<string>; present: boolean; filter: string | null; now: number }) {
+function Feed({ feed, projects, fresh, present, filter, now, onPick }: { feed: FeedItem[]; projects: MProject[]; fresh: Set<string>; present: boolean; filter: string | null; now: number; onPick: (f: FeedItem) => void }) {
   const [lvl, setLvl] = useState<Level | 'all'>('all');
   const name = (s: string) => projects.find((p) => p.slug === s)?.title ?? s;
   const accent = (s: string) => projects.find((p) => p.slug === s)?.accent ?? 'var(--accent)';
@@ -292,15 +335,17 @@ function Feed({ feed, projects, fresh, present, filter, now }: { feed: FeedItem[
         <h2>Live activity{filter ? ` · ${name(filter)}` : ''}</h2>
         <div className="mc-filter" role="group" aria-label="Evidence level">
           {(['all', 'verified', 'published', 'billed', 'reported', 'logged'] as const).filter((l) => !present || l !== 'logged').map((l) => (
-            <button key={l} type="button" className={lvl === l ? 'on' : ''} onClick={() => setLvl(l)}>{l === 'all' ? 'All' : LEVEL_LABEL[l]}</button>
+            <button key={l} type="button" aria-pressed={lvl === l} className={lvl === l ? 'on' : ''} onClick={() => setLvl(l)}>{l === 'all' ? 'All' : LEVEL_LABEL[l]}</button>
           ))}
         </div>
       </header>
+      {!rows.length ? <p className="soft">No activity matches this filter yet.</p> : null}
       <ol>
         {rows.map((f, i) => {
-          const key = f.id ?? `${f.at}|${f.kind}|${f.text}`;
+          const key = feedKey(f);
           return (
-            <li key={key + i} className={fresh.has(key) ? 'fresh' : ''} style={{ ['--pc' as string]: accent(f.project) }}>
+            <li key={key + i} className={fresh.has(key) ? 'fresh' : ''} style={{ ['--pc' as string]: accent(f.project) }} data-id={f.id}
+              role="button" tabIndex={0} aria-label="Open evidence" onClick={() => onPick(f)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(f); } }}>
               <span className="mc-when" title={et(f.at)}>{ago(f.at, now)}</span>
               <span className="mc-proj">{name(f.project)}</span>
               <span className="mc-kind">{KIND_LABEL[f.kind] ?? f.kind}</span>
@@ -311,5 +356,54 @@ function Feed({ feed, projects, fresh, present, filter, now }: { feed: FeedItem[
         })}
       </ol>
     </section>
+  );
+}
+
+// Evidence drawer. Staff: the event's full envelope fetched from the API (level, source, times, artifacts and hashes,
+// actor, order and attempt). Presentation: only what the projection already holds (level, time, showcase words).
+function Evidence({ item, present, projects, onClose }: { item: FeedItem; present: boolean; projects: MProject[]; onClose: () => void }) {
+  const [full, setFull] = useState<FeedItem | null>(present ? item : null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (present || !item.id) { setFull(item); return; }
+    let live = true;
+    setFull(null); setErr(null);
+    fetch(`/api/console/mission?evidence=${encodeURIComponent(item.id)}`, { cache: 'no-store' })
+      .then(async (r) => { if (!r.ok) throw new Error(r.status === 404 ? 'This record is no longer in the snapshot' : `HTTP ${r.status}`); return (await r.json()).event as FeedItem; })
+      .then((e) => { if (live) setFull(e); })
+      .catch((e: Error) => { if (live) { setErr(e.message); setFull(item); } });
+    return () => { live = false; };
+  }, [item, present]);
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  const e = full ?? item;
+  const name = projects.find((p) => p.slug === e.project)?.title ?? e.project;
+  const v = (x: unknown) => (x == null || x === '' ? '—' : String(x));
+  const rows: [string, unknown][] = present
+    ? [['Evidence level', LEVEL_LABEL[e.level]], ['Time', et(e.at)], ['Record', e.text]]
+    : [
+        ['Evidence level', LEVEL_LABEL[e.level]], ['Event', e.kind], ['Mode', e.mode], ['Source', e.source],
+        ['Source time', e.source_at ? `${et(e.source_at)} · ${e.source_at}` : null], ['Observed', e.observed_at ? `${et(e.observed_at)} · ${e.observed_at}` : null],
+        ['Agent', e.agent ?? e.actor], ['Project', name], ['Order', e.order], ['Attempt', e.attempt], ['State', e.state],
+        ['Authorization', e.authorization], ['Cost basis', e.cost_basis ? `${dash(e.cost_basis.minutes)} min · ${dash(e.cost_basis.usd, (n) => `$${n.toFixed(2)}`)}${e.cost_basis.gpu ? ` · ${e.cost_basis.gpu}` : ''}` : null],
+        ['Event id', e.id], ['Cursor', e.seq], ['Schema', e.schema],
+      ];
+  return (
+    <aside className="mc-drawer" role="dialog" aria-modal="false" aria-label="Evidence" data-loaded={full ? '1' : '0'}>
+      <header>
+        <div><span className="eyebrow">Evidence</span><b>{present ? e.text ?? '—' : e.title ?? '—'}</b></div>
+        <button ref={ref} type="button" className="btn" onClick={onClose} aria-label="Close evidence">Close</button>
+      </header>
+      {err ? <p className="mc-warn">{err}</p> : null}
+      {!full ? <p className="soft">Loading the record…</p> : null}
+      <dl>{rows.map(([k, x]) => <div key={k} data-k={k}><dt>{k}</dt><dd>{v(x)}</dd></div>)}</dl>
+      {!present && e.artifacts?.length ? (
+        <>
+          <h3>Artifacts</h3>
+          <ul>{e.artifacts.map((a, i) => <li key={a.ref + i}><code>{a.ref}</code>{a.hash ? <code className="soft">{a.hash}</code> : null}</li>)}</ul>
+        </>
+      ) : null}
+      {!present && e.detail ? <p className="soft mc-drawer-detail">{e.detail}</p> : null}
+    </aside>
   );
 }

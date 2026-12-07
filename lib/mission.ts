@@ -2,24 +2,35 @@
 // The snapshots are built outside this public repository from the studio's real records (receipts, commits, room
 // versions, GPU sessions, order events). Two separate files: `state` (staff) and `showcase` (presentation projection
 // built from an allowlist, so a screen-share can never reveal costs, notes, paths or unreleased media).
+// Contract 2 (ENT-MC-001 v1.1 section 2): every feed event carries the `mc.event/1` envelope (immutable id, monotonic
+// `seq` cursor, live/replay mode, source vs observed time, order/attempt/agent, artifacts). Unknown actuals are null.
 import { get } from '@vercel/blob';
 
 export type Level = 'verified' | 'published' | 'billed' | 'reported' | 'logged';
 export type Milestone = {
   id?: string; label: string; status: 'evidence' | 'active' | 'queued' | 'attention' | 'planned' | 'gated'; gate?: string | null;
   approval?: string | null; orders?: string[]; evidence_count: number; levels: Partial<Record<Level, number>>; first_at?: string | null;
-  last_at: string | null; refs?: { id: string; title: string; at: string; level: Level }[];
+  last_at: string | null; refs?: { id: string; seq?: number; title: string; at: string; level: Level }[];
 };
 export type MProject = {
   slug: string; title: string; client: string; kind: string; accent?: string; stage: string | null; sample?: boolean; events: number;
   levels: Partial<Record<Level, number>>; last_verified_at: string | null; last_verified?: string | null; last_activity_at?: string | null;
-  versions: number; latest_version?: string | null; gpu_minutes: number; gpu_usd?: number; milestones: Milestone[]; open_orders?: string[];
+  versions: number; latest_version?: string | null; gpu_minutes: number | null; gpu_usd?: number | null; gpu_sessions?: number;
+  milestones: Milestone[]; open_orders?: string[];
 };
 export type Attempt = { attempt?: string; worker?: string; claimed_at: string; last_beat: string; beats: number; ended_at?: string; result?: string; note?: string; host?: string; evidence?: Record<string, unknown> };
 export type MOrder = { order: string; project: string; title?: string; showcase?: string; state: string; lane?: string; depends?: string[]; queued_at?: string; attempts: Attempt[]; stale_for_s?: number };
-export type FeedItem = { id?: string; project: string; kind: string; level: Level; title?: string; text?: string; detail?: string; actor?: string; at: string; replay?: boolean; order?: string | null; state?: string | null; evidence?: Record<string, unknown> };
+export type Artifact = { ref: string; hash: string | null; bytes?: number | null };
+export type CostBasis = { basis: string; gpu?: string | null; minutes: number | null; usd: number | null };
+export type FeedItem = {
+  schema?: string; id?: string; seq?: number; mode?: 'live' | 'replay' | 'demo'; tenant?: string; project: string; kind: string; level: Level;
+  title?: string; text?: string; detail?: string; agent?: string | null; actor?: string; at: string; source_at?: string | null; observed_at?: string | null;
+  replay?: boolean; order?: string | null; attempt?: string | null; state?: string | null; source?: string | null; component?: string | null;
+  authorization?: string | null; artifacts?: Artifact[]; cost_basis?: CostBasis | null; evidence?: Record<string, unknown>;
+};
 export type Worker = { id?: string; name: string; kind: string; state: string; current?: string | null; last_session_at?: string | null };
 export type MissionState = {
+  contract_version?: number; event_schema?: string; cursor?: number; stale_after_s?: number; refs_index?: Record<string, FeedItem>;
   generated_at: string; mode?: 'presentation'; ledger_events?: number; levels?: Partial<Record<Level, number>>; sources?: Record<string, number>;
   projects: MProject[]; orders: MOrder[]; feed: FeedItem[]; capacity: { workers: Worker[]; parallel_note: string; reviewer?: string; authority?: string };
   totals?: { events: number; verified: number; versions: number };
@@ -27,13 +38,32 @@ export type MissionState = {
 
 export const missionConfigured = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 
+// Per-instance cache keyed by the Blob's own ETag: a poll that finds the snapshot unchanged costs one conditional
+// request to Blob (304, no body) instead of downloading and parsing the whole file again.
+type Cached = { blobEtag: string; data: MissionState };
+const cache: Partial<Record<'staff' | 'present', Cached>> = {};
+
 export async function loadMission(view: 'staff' | 'present'): Promise<MissionState | null> {
   if (!missionConfigured()) return null;
+  const hit = cache[view];
   try {
-    const res = await get(view === 'present' ? 'missioncontrol/showcase.json' : 'missioncontrol/state.json', { access: 'private', useCache: false });
+    const res = await get(view === 'present' ? 'missioncontrol/showcase.json' : 'missioncontrol/state.json',
+      { access: 'private', useCache: false, ...(hit ? { ifNoneMatch: hit.blobEtag } : {}) });
+    if (res?.statusCode === 304 && hit) return hit.data;
     if (!res || res.statusCode !== 200 || !res.stream) return null;
-    return JSON.parse(await new Response(res.stream).text()) as MissionState;
+    const data = JSON.parse(await new Response(res.stream).text()) as MissionState;
+    cache[view] = { blobEtag: res.blob.etag, data };
+    return data;
   } catch {
-    return null;
+    return hit?.data ?? null;
   }
+}
+
+/** The validator the console sends back as If-None-Match: one value per view and snapshot. */
+export const missionEtag = (view: 'staff' | 'present', d: MissionState) => `"mc-${view}-${d.generated_at}"`;
+/** Compare an If-None-Match header with our validator, ignoring weak prefixes and quoting a proxy may add. */
+export function etagMatches(header: string | null, etag: string) {
+  if (!header) return false;
+  const bare = (t: string) => t.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
+  return header.split(',').some((t) => t.trim() === '*' || bare(t) === bare(etag));
 }
