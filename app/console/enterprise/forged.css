@@ -110,3 +110,35 @@
   .fg-split{grid-template-columns:1fr}.fg-blueprint{border-right:0;border-bottom:1px solid #38576a;max-height:none}.fg-insp-grid{grid-template-columns:1fr}
   .fg-gline{grid-template-columns:1fr}.fg-table th:nth-child(2),.fg-table td:nth-child(2){display:none}.fg-foot{flex-wrap:wrap}.fg-mode .fg-btn.ghost{display:none}}
 @media (prefers-reduced-motion:reduce){.fg *,.fg *::before,.fg *::after{animation:none!important;transition:none!important}}
+
+/* One Helix and no overlapping popups on FORGED pages (GEN-FORGED-007 F05; Sovi v1.2 note): the dock opens the
+   existing Helix drawer, so its floating launcher, the minimized pill and the What's-new toast are hidden here. */
+body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge, body:has(.fg) .whats-new { display: none !important; }
+
+/* Sound Suite · Sonic Forge */
+.sf-inst{display:grid;gap:14px}
+.sf-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sf-select{min-height:40px;background:#111a22;border:1px solid #536572;border-radius:4px;color:var(--text);padding:6px 10px;text-transform:capitalize}
+.sf-row input[type=range]{width:180px;accent-color:var(--room)}
+.sf-val{font-size:12px;color:var(--muted);min-width:42px}
+.sf-keys{display:flex;gap:3px;height:120px;user-select:none;touch-action:manipulation}
+.sf-key{flex:1;border:1px solid #4a565e;border-radius:0 0 4px 4px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:8px;cursor:pointer;font:600 10px var(--mono,ui-monospace)}
+.sf-key.w{background:linear-gradient(#e8edf1,#c7ced3);color:#272f35}
+.sf-key.b{background:linear-gradient(#272f35,#090c10);color:#a7b4bf;height:72%;flex:.7}
+.sf-key:active{filter:brightness(.8);box-shadow:inset 0 0 0 2px var(--amber)}
+.sf-panic{border-color:#8a4a44}
+.sf-meter{width:140px;height:10px;border:1px solid #3d4a54;border-radius:2px;background:#0a1117;overflow:hidden}
+.sf-meter i{display:block;height:100%;background:linear-gradient(90deg,#8ed0b4,#f3c476 80%,#f0a09a);transition:width 60ms linear}
+.sf-note{font-size:12px}
+.sf-map{display:flex;gap:2px;padding:10px;min-height:76px}
+.sf-sec{min-width:44px;border:1px solid #3d4a54;border-radius:3px;background:#1a2733;color:#d7e6ee;font:500 11px var(--body,Inter);padding:6px;text-align:left;cursor:pointer;overflow:hidden}
+.sf-sec[data-light=night]{background:#101722}
+.sf-sec[aria-pressed=true]{border-color:var(--focus);background:#2a2219;color:#ffe0bf}
+.sf-sec span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sf-detail{display:grid;gap:12px;border-top:1px solid #26323b}
+.sf-dhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.sf-dhead h2{font:500 20px var(--display,Archivo);margin:4px 0}
+.sf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.sf-grid p{font-size:13px;margin:4px 0}
+@media (max-width:760px){.sf-keys{height:90px}.sf-grid{grid-template-columns:1fr}.sf-map{overflow-x:auto}.sf-sec{min-width:70px}}
+.fg-work .fg-line > .fg-btn{margin-left:auto;justify-self:end;align-self:center}

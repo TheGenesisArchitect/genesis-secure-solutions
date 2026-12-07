@@ -7,6 +7,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Wordmark } from '@/components/Wordmark';
+import { helixAsk } from '@/components/HelixDrawer';
+import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
 import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
 import type { MissionState, MOrder } from '@/lib/mission';
 
@@ -63,6 +65,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
   const mission = useSnapshot<MissionState>(`/api/console/mission${present ? '?view=present' : ''}`, 4000);
   const swis = useSnapshot<Swis>(`/api/console/swis${present ? '?view=present' : ''}`, 30000);
+  const sonic = useSnapshot<SonicForgeData>(`/api/console/sonicforge${present ? '?view=present' : ''}`, 60000);
   const cur = rooms.find((r) => r.id === room) ?? rooms[0];
   const go = useCallback((id: string) => router.push(`/console/enterprise/${id}`), [router]);
   const togglePresent = () => setPresent((p) => { localStorage.setItem('fg.present', p ? '0' : '1'); return !p; });
@@ -75,7 +78,11 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
     const q = raw.trim().toLowerCase();
     const comp = swis.data?.components ?? [];
     const m = q.match(/^(open|go|show)\s+(.+)$/) || q.match(/^(inspect|select)\s+(.+)$/) || q.match(/^(replay)\s+(.+)$/);
-    if (!m) { setHelixMsg(`I only take typed commands here (open, inspect, select, replay). For questions, Ask Helix opens the full copilot.`); return; }
+    if (!m) {   // not a typed command: it is a question for the one Helix (the full copilot opens with it, same brief everywhere)
+      if (raw.trim().length < 3) { setHelixMsg('Type a command (open, inspect, select, replay) or ask Helix a question.'); return; }
+      helixAsk({ question: raw.trim(), context: `the Genovus Enterprise ${cur.name} room` });
+      setHelixMsg(`Asked Helix: "${raw.trim()}". The answer opens in the Helix panel.`); return;
+    }
     const [, verb, arg] = m;
     if (verb === 'open' || verb === 'go' || verb === 'show') {
       const r = rooms.find((x) => x.id === arg || x.name.toLowerCase() === arg || x.name.toLowerCase().startsWith(arg));
@@ -129,6 +136,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
           {cur.id === 'mission' ? <MissionRoom m={mission.data} s={swis.data} present={present} now={now} go={go} /> : null}
           {cur.id === 'swis' ? <SwisRoom s={swis.data} err={swis.err} present={present} sel={sel} setSel={setSel} now={now} /> : null}
           {cur.id === 'agents' ? <AgentsRoom m={mission.data} now={now} /> : null}
+          {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>
         <aside className="fg-dock" aria-label="Helix">
@@ -142,7 +150,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
               ))}
             </div>
             <p className="fg-response" aria-live="polite">{helixMsg}</p>
-            {!present ? <Link className="fg-btn primary" href="/console/helix/ask">Ask Helix (full copilot) ↗</Link> : null}
+            {!present ? <button type="button" className="fg-btn primary" onClick={() => window.dispatchEvent(new CustomEvent('genovus:helix-dock', { detail: { state: 'open' } }))}>Open Helix (chat + voice)</button> : null}
           </form>
           <div className="fg-context">
             <span className="fg-label">Workspace context</span>
