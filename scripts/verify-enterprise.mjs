@@ -45,6 +45,7 @@ const link = must(await db.auth.admin.generateLink({ type: 'magiclink', email })
 await go(`/auth/continue?t=${encodeURIComponent(link.properties.hashed_token)}&next=${encodeURIComponent('/console/enterprise')}`);
 await ev(`(() => { const b = [...document.querySelectorAll('button')].find((x) => /Continue/.test(x.textContent)); b && b.click(); return !!b; })()`);
 for (let i = 0; i < 40 && !(await ev('location.pathname')).startsWith('/console'); i++) await sleep(250);
+if (REMOTE) { console.log(`  signed in at: ${await ev('location.href')} | ${(await ev('document.body.innerText')).slice(0, 200).replace(/s+/g, ' ')}`); if (process.env.FG_PROBE) { ws.close(); chrome.kill(); process.exit(); } }
 
 const shotW = async (name, w, h) => { await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(600); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); };
 const waitFor = async (js) => { for (let i = 0; i < 60; i++) { if (await ev(js)) return true; await sleep(250); } return false; };
