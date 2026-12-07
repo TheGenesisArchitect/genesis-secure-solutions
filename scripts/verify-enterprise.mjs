@@ -9,7 +9,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 
 const OUT = process.argv[2] || path.join(os.tmpdir(), 'genovus-verify');
-const PORT = Number(process.env.FG_PORT || 3941), ORIGIN = `http://localhost:${PORT}`;
+const PORT = Number(process.env.FG_PORT || 3941), REMOTE = process.env.FG_ORIGIN || '', ORIGIN = REMOTE || `http://localhost:${PORT}`;   // FG_ORIGIN=https://genovus.io: read-only check of a deployment
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(OUT, { recursive: true });
 if (/prod/i.test(process.env.VERCEL_ENV ?? '')) throw new Error('refusing: production environment');
@@ -17,11 +17,11 @@ const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABA
 const must = (r, w) => { if (r.error) throw new Error(`${w}: ${r.error.message}`); return r.data; };
 const check = (ok, what) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
 const up = async () => { try { return (await fetch(ORIGIN, { redirect: 'manual' })).status > 0; } catch { return false; } };
-if (await up()) throw new Error(`port ${PORT} is busy`);
+if (!REMOTE && await up()) throw new Error(`port ${PORT} is busy`);
 
 const admin = must(await db.from('staff').select('user_id').eq('role', 'admin').limit(1).single(), 'admin');
 const email = must(await db.auth.admin.getUserById(admin.user_id), 'email').user.email;
-const dev = spawn('npx', ['next', 'dev', '-p', String(PORT)], { stdio: 'ignore', shell: true, env: { ...process.env } });
+const dev = REMOTE ? null : spawn('npx', ['next', 'dev', '-p', String(PORT)], { stdio: 'ignore', shell: true, env: { ...process.env } });
 for (let i = 0; i < 150 && !(await up()); i++) await sleep(1000);
 
 const CH = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -103,7 +103,38 @@ check(!/https?:\/\//.test(pt) && !/\$\d/.test(pt) && !/Decision inbox/i.test(pt)
 const papi = await ev(`fetch('/api/console/swis?view=present').then((r) => r.text())`);
 check(papi.includes('"mode":"presentation"') && !/https?:|"why"|"health"|"evidence":/.test(papi), 'presentation SWIS API serves the allowlisted projection');
 await shotW('fg-present-1440', 1440, 1100);
+await go('/console/enterprise/agents');
+await waitFor(`!!document.querySelector('.br-canvas canvas')`); await sleep(1500);
+await ev(`(() => { const b = document.querySelector('.br-tag[data-node="datacenter"]'); b.click(); b.click(); return true; })()`); await sleep(600);
+const pd = await ev(`document.querySelector('.fg').innerText`);
+check(/events 24 h/i.test(pd) && !/https?:\/\//.test(pd) && !/\$\d/.test(pd) && !/Decision inbox/i.test(pd) && !/Claude Code|Agent:|Sovi|Draft an order|Copy report/.test(pd), 'presentation: department drawer shows KPIs with no money, URLs, worker names or internal actions');
+await shotW('fg-present-brain-1440', 1440, 1100);
+await ev(`(() => { const b = document.querySelector('.br-tag.star'); b.click(); b.click(); return true; })()`); await sleep(600);
+const pp = await ev(`document.querySelector('.fg').innerText`);
+check(/milestones/i.test(pp) && !/\$\d/.test(pp) && !/https?:\/\//.test(pp) && !/GPU time/i.test(pp), 'presentation: production drawer shows milestones with no cost');
+await ev(`[...document.querySelectorAll('.fg-tabs button')].find((b) => /Proof/.test(b.textContent)).click()`); await sleep(800);
+const pg = await ev(`document.querySelector('.fg').innerText`);
+check(!/Claude Code|Agent:|\$\d/.test(pg), 'presentation: proof tab hides worker names and money');
 await ev(`localStorage.setItem('fg.present','0')`);
+if (REMOTE || process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY) {
+// Helix, live (one model call each): the brief carries the Enterprise mesh; orders come back as text, never a sendable draft
+const ask = async (q) => ev(`fetch('/api/helix/enterprise', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: ${JSON.stringify(q)}, context: 'Agent Universe' }) }).then((r) => r.json())`);
+const a1 = await ask('Brief me on the enterprise departments right now: which are working, what is running, and what happened in the Data Center today?');
+console.log(`  HELIX brief raw: ${JSON.stringify(a1).slice(0, 600)}`);
+check(!!a1?.answer && /Data Center|Engineering|R&D|Production|Direction|Quality|Delivery/i.test(a1.answer) && !a1.unknown, 'Helix answers from the live Enterprise mesh');
+const a2 = await ask('Draft the next order for Engineering: what it should take on, done-when, and a budget. Draft only; I will authorize it.');
+console.log(`  HELIX order: ${a2?.answer} | drafts=${JSON.stringify(a2?.drafts ?? [])}`);
+check(!!a2?.answer && !(a2.drafts ?? []).length, 'Helix drafts an order in the answer (no sendable message card)');
+const a3 = await ask('Open the Data Center department.');
+console.log(`  HELIX open raw: ${JSON.stringify(a3).slice(0, 300)}`);
+check(/\/console\/enterprise\/agents\?open=datacenter|\/console\/datacenter|\/console\/enterprise\/data/.test(a3?.go?.href ?? ''), 'Helix opens a department or room by name');
+const vs = await ev(`fetch('/api/helix/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ context: 'enterprise' }) }).then(async (r) => ({ status: r.status, j: await r.json() }))`);
+console.log(`  VOICE raw: ${JSON.stringify({ status: vs?.status, err: vs?.j?.error, keys: Object.keys(vs?.j ?? {}), pages: (vs?.j?.pages ?? []).length, hasEnt: JSON.stringify(vs?.j?.setup ?? "").includes("GENOVUS ENTERPRISE") })}`);
+check(vs?.status === 200 && JSON.stringify(vs.j.setup ?? '').includes('GENOVUS ENTERPRISE') && JSON.stringify(vs.j.pages ?? '').includes('open=engineering'), `voice Helix starts with the Enterprise brief and department pages (HTTP ${vs?.status})`);
+if (vs?.j?.sessionId) await ev(`fetch('/api/helix/session', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: '${vs.j.sessionId}', seconds: 0 }) }).then((r) => r.status)`);
+} else console.log('SKIP  live Helix checks (no model key locally; run with FG_ORIGIN=https://genovus.io after release)');
+await go('/console/enterprise/agents?open=quality');
+check(await waitFor(`/Quality/.test(document.querySelector('.br-drawer h2')?.textContent || '')`), '?open=quality opens the Quality drawer (how Helix reaches drawers)');
 await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await go('/console/enterprise/swis'); await sleep(1500);
 check(await ev(`document.documentElement.scrollWidth <= 392`), `no sideways scroll at 390 px (${await ev('document.documentElement.scrollWidth')})`);
@@ -112,6 +143,6 @@ await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-mo
 await go('/console/enterprise/agents'); await sleep(1200);
 check(await ev(`document.getAnimations().filter((a) => a.playState === 'running').length`) === 0, 'reduced motion: no running animations');
 
-ws.close(); chrome.kill(); spawnSync('taskkill', ['/pid', String(dev.pid), '/T', '/F'], { stdio: 'ignore' });
+ws.close(); chrome.kill(); if (dev) spawnSync('taskkill', ['/pid', String(dev.pid), '/T', '/F'], { stdio: 'ignore' });
 spawnSync('powershell', ['-NoProfile', '-Command', `Get-NetTCPConnection -LocalPort ${PORT} -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`], { stdio: 'ignore' });
 setTimeout(() => process.exit(), 500);

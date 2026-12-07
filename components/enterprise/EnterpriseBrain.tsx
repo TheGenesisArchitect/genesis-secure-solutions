@@ -7,6 +7,7 @@
 // (data-helix-item / data-helix-facts), so he sees what the person sees.
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { helixAsk } from '@/components/HelixDrawer';
 import { DEPARTMENTS, computeBrain, deptById, deptFacts, orderDept, type Brain, type DeptId, type DeptStat, type Handoff, type ProjectNode } from '@/lib/brain';
 import type { MissionState, MOrder } from '@/lib/mission';
@@ -70,6 +71,10 @@ export function EnterpriseBrain({ m, present, now, roomHref }: { m: MissionState
     const pending = sessionStorage.getItem('brain.open'); if (pending) { sessionStorage.removeItem('brain.open'); openNode(pending); }
     return () => window.removeEventListener('genovus:brain-open', on);
   }, [openNode]);
+  // ?open=<department|production|helix>: how Helix (text, voice, Ctrl+K) opens a drawer from anywhere
+  const params = useSearchParams();
+  const want = params.get('open');
+  useEffect(() => { if (want) openNode(want); }, [want, openNode]);
 
   // Push the current world into the scene; fire pulses for handoffs that arrived since the last snapshot (live only).
   useEffect(() => {

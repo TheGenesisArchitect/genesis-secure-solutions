@@ -139,6 +139,6 @@ export function brainBriefLines(m: MissionState | null, swis: { generated_at: st
     lines.push(`- Engineering Chamber (SWIS, checked ${ago(swis.generated_at, now)}): ${swis.components.length - not.length} of ${swis.components.length} parts operational. Not operational: ${not.map((c) => `${c.name} [${c.id}] ${c.state}${c.why ? ` (${c.why.slice(0, 80)})` : ''}`).join('; ') || 'none'}.`);
     lines.push(`- Decisions waiting on the operator: ${(swis.decisions ?? []).map((d) => `${d.title} (${d.why})`).join('; ') || 'none'}.`);
   }
-  lines.push('- Delegation: you can open any Enterprise room and explain anything on it. You do not start work yourself: when asked to delegate, write the order as a DRAFT (department, what, done-when, budget) for the operator to authorize; Claude Code picks up authorized orders.');
+  lines.push('- Delegation: you can open any Enterprise room and explain anything on it. You do not start work yourself: when asked to delegate, write the order in your answer text as a DRAFT ORDER (department, what, done-when, budget) for the operator to authorize; never put an order in drafts (drafts are only messages to people). Claude Code picks up authorized orders. To show the details of a department, open the page "Agent Universe · <name> department".');
   return lines;
 }

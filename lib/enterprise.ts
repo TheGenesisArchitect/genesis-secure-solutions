@@ -2,6 +2,7 @@
 // actual, permission-filtered destination in this application (or an approved external room), or to an explicit
 // "not built yet" state with the reason. Nothing here is a placeholder pretending to work.
 import { get } from '@vercel/blob';
+import { DEPARTMENTS } from '@/lib/brain';
 
 export type RoomGroup = 'Command' | 'Creative' | 'Experience' | 'Systems';
 export type Room = {
@@ -29,7 +30,12 @@ export const ROOMS: Room[] = [
 ];
 export const roomById = (id?: string) => ROOMS.find((r) => r.id === id);
 /** Every Enterprise room as a page Helix may open (text, voice and Ctrl+K share this list). */
-export const enterprisePages = () => ROOMS.filter((r) => r.kind !== 'none').map((r) => ({ label: `Enterprise · ${r.name}`, href: `/console/enterprise/${r.id}` }));
+export const enterprisePages = () => [
+  ...ROOMS.filter((r) => r.kind !== 'none').map((r) => ({ label: `Enterprise · ${r.name}`, href: `/console/enterprise/${r.id}` })),
+  // each department's drawer in the Agent Universe, and the Helix core
+  ...DEPARTMENTS.map((d) => ({ label: `Agent Universe · ${d.name} department`, href: `/console/enterprise/agents?open=${d.id}` })),
+  { label: 'Agent Universe · Helix core', href: '/console/enterprise/agents?open=helix' },
+];
 
 export type SwisState = 'planned' | 'building' | 'integrated' | 'validating' | 'operational' | 'blocked' | 'stale' | 'unknown';
 export type SwisComponent = {
