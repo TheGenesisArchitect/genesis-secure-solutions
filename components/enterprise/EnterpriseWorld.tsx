@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
+import { EnterpriseBrain, brainNodeFor } from '@/components/enterprise/EnterpriseBrain';
 import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
 import type { MissionState, MOrder } from '@/lib/mission';
 
@@ -60,7 +61,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   const [present, setPresent] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [sel, setSel] = useState<string | null>(null);
-  const [helixMsg, setHelixMsg] = useState<string>('Type a command: open swis · inspect cp.orders · select layer 2 · open data · replay mission. Visual commands only; nothing here acts outside this screen.');
+  const [helixMsg, setHelixMsg] = useState<string>('Helix is connected to every room, department, production and order. Type a command (open engineering · inspect cp.orders · open raven) or ask anything: he answers from the live enterprise.');
   useEffect(() => { setPresent(localStorage.getItem('fg.present') === '1'); }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
   const mission = useSnapshot<MissionState>(`/api/console/mission${present ? '?view=present' : ''}`, 4000);
@@ -86,7 +87,9 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
     const [, verb, arg] = m;
     if (verb === 'open' || verb === 'go' || verb === 'show') {
       const r = rooms.find((x) => x.id === arg || x.name.toLowerCase() === arg || x.name.toLowerCase().startsWith(arg));
-      if (!r) { setHelixMsg(`No room called "${arg}". Rooms: ${rooms.map((x) => x.id).join(', ')}.`); return; }
+      const node = (cur.id === 'agents' || !r) ? brainNodeFor(arg, mission.data) : null;   // in the Agent Universe, names mean departments first
+      if (node) { sessionStorage.setItem('brain.open', node); go('agents'); window.dispatchEvent(new CustomEvent('genovus:brain-open', { detail: node })); setHelixMsg(`Opened ${arg} in the Agent Universe.`); return; }
+      if (!r) { setHelixMsg(`No room, department or production called "${arg}". Rooms: ${rooms.map((x) => x.id).join(', ')}.`); return; }
       go(r.id); setHelixMsg(`Opened ${r.name}.`); return;
     }
     if (verb === 'inspect' || verb === 'select') {
@@ -99,6 +102,11 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
     if (verb === 'replay') { router.push(`/console/mission`); setHelixMsg(`Opening Mission Control: pick the production and press Replay history (labelled as history).`); }
   };
 
+  const roomHref = useCallback((id: string) => {
+    const r = rooms.find((x) => x.id === id);
+    if (!r) return undefined;
+    return r.kind === 'here' ? `/console/enterprise/${r.id}` : r.kind === 'route' ? r.href : r.kind === 'external' && !present ? swis.data?.links?.[r.id] : undefined;
+  }, [rooms, present, swis.data]);
   const groups = ['Command', 'Creative', 'Experience', 'Systems'] as const;
   return (
     <div className={`fg ${present ? 'fg-present' : ''}`} style={{ ['--room' as string]: cur.accent }}>
@@ -135,7 +143,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
           </div>
           {cur.id === 'mission' ? <MissionRoom m={mission.data} s={swis.data} present={present} now={now} go={go} /> : null}
           {cur.id === 'swis' ? <SwisRoom s={swis.data} err={swis.err} present={present} sel={sel} setSel={setSel} now={now} /> : null}
-          {cur.id === 'agents' ? <AgentsRoom m={mission.data} now={now} /> : null}
+          {cur.id === 'agents' ? <AgentsUniverse m={mission.data} now={now} present={present} roomHref={roomHref} /> : null}
           {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>
@@ -145,7 +153,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
             <label className="fg-label" htmlFor="fg-q">Typed command</label>
             <input id="fg-q" name="q" autoComplete="off" placeholder="inspect cp.orders" />
             <div className="fg-chips">
-              {[['open swis', 'Blueprint'], ['open agents', 'Agents'], ['inspect ex.mission', 'Mission'], ['open client', 'Client rooms']].map(([c, l]) => (
+              {[['open agents', 'Agent Universe'], ['open swis', 'Engineering'], ['open helix', 'Helix core'], ['open client', 'Client rooms']].map(([c, l]) => (
                 <button key={c} type="button" className="fg-btn sm" onClick={() => run(c)}>{l}</button>
               ))}
             </div>
@@ -190,7 +198,7 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
           <thead><tr><th>Production</th><th>Stage</th><th>Evidence</th><th>Last verified</th></tr></thead>
           <tbody>
             {prods.map((p) => (
-              <tr key={p.slug}>
+              <tr key={p.slug} data-helix-item={p.title} data-helix-facts={`${p.client}; stage ${p.stage ?? 'n/a'}; ${p.milestones.filter((x) => x.status === 'evidence').length}/${p.milestones.length} milestones with evidence; last verified ${ago(p.last_verified_at, now)}`}>
                 <td><b>{p.title}</b><span>{p.client}</span></td>
                 <td>{p.stage ?? '—'}</td>
                 <td className="num">{p.milestones.filter((x) => x.status === 'evidence').length} of {p.milestones.length || '—'}</td>
@@ -289,7 +297,7 @@ function SwisRoom({ s, err, present, sel, setSel, now }: { s: Swis | null; err: 
               <div key={name} className="fg-layer">
                 <button type="button" className="fg-layerbtn" aria-pressed={layerSel === i} onClick={() => setLayerSel(layerSel === i ? null : i)}>{String(i + 1).padStart(2, '0')} · {name}</button>
                 {(layerSel === i || layerSel == null) ? s.components.filter((c) => c.layer === i && (filter === 'all' || c.side === filter)).map((c) => (
-                  <button key={c.id} type="button" className="fg-comp" aria-pressed={sel === c.id} onClick={() => pick(c.id)}>
+                  <button key={c.id} type="button" className="fg-comp" aria-pressed={sel === c.id} onClick={() => pick(c.id)} data-helix-item={`${c.name} (${c.id})`} data-helix-facts={`${STATE[c.state].label}${c.why && !present ? `: ${c.why}` : ''}`}>
                     <Lamp state={c.state} small /><span>{c.name}</span><code>{c.id}</code>
                   </button>
                 )) : null}
@@ -339,6 +347,19 @@ function Inspector({ c, present, now }: { c: SwisComponent; present: boolean; no
         </div>
       ) : <p className="fg-why">{c.evidence_count ?? 0} evidence records on file.</p>}
     </div>
+  );
+}
+
+function AgentsUniverse({ m, now, present, roomHref }: { m: MissionState | null; now: number; present: boolean; roomHref: (r: string) => string | undefined }) {
+  const [tab, setTab] = useState<'mind' | 'proof'>('mind');
+  return (
+    <>
+      <div className="fg-tabs" role="tablist" aria-label="Agent Universe views">
+        <button type="button" role="tab" aria-selected={tab === 'mind'} className={`fg-btn sm ${tab === 'mind' ? 'on' : ''}`} onClick={() => setTab('mind')}>The mind</button>
+        <button type="button" role="tab" aria-selected={tab === 'proof'} className={`fg-btn sm ${tab === 'proof' ? 'on' : ''}`} onClick={() => setTab('proof')}>Proof · worker leases</button>
+      </div>
+      {tab === 'mind' ? <EnterpriseBrain m={m} present={present} now={now} roomHref={roomHref} /> : <AgentsRoom m={m} now={now} />}
+    </>
   );
 }
 

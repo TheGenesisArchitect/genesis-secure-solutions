@@ -13,6 +13,9 @@ import { HOUSE_SLUG } from '@/lib/phone-line';
 import { blockersFor } from '@/lib/blockers';
 import { guideText } from '@/data/consult-guide';
 import { topObjections } from '@/lib/sales-kpis';
+import { loadMission } from '@/lib/mission';
+import { loadSwis } from '@/lib/enterprise';
+import { brainBriefLines } from '@/lib/brain';
 
 export const canSeeMoney = (role: string | undefined) => role === 'admin' || role === 'account_lead';
 export const DEPARTMENTS: [string, string][] = [['sales', 'Sales'], ['pipeline', 'Pipeline'], ['clients', 'Clients & delivery'], ['finance', 'Finance'], ['studio', 'Studio'], ['operations', 'Operations'], ['general', 'General']];
@@ -118,6 +121,7 @@ export async function enterpriseBrief(db: SupabaseClient, opts: { money: boolean
     '',
     ...(await allDesks().then((ds) => Promise.all(ds.map((d) => uneditBriefLines(db, d).then((l) => [...l, ''])))).then((x) => x.flat()).catch(() => ['UNEDIT STUDIO & NEWSROOM', '- could not be read just now.'])),
     '',
+    ...(await Promise.all([loadMission('staff'), loadSwis('staff')]).then(([m, sw]) => [...brainBriefLines(m, sw), '']).catch(() => ['GENOVUS ENTERPRISE', '- could not be read just now.', ''])),
     'SPEND METERS (this month)',
     `- Google Places (scanner + radar): ${$(Number(places.data ?? 0))}. Agency partner radar runs: ${(radar.data ?? []).length} costing ${$((radar.data ?? []).reduce((a, r) => a + Number(r.cost_cents), 0))}.`,
   ];

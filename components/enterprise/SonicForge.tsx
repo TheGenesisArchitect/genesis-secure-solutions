@@ -192,7 +192,7 @@ export function SonicForgeRoom({ data, err, present }: { data: SonicForgeData | 
             <div key={a.id} className="fg-line">
               <span className={`fg-lamp sm`} data-s={a.status === 'rendered' ? 'operational' : a.status === 'queued' ? 'planned' : 'blocked'}><i aria-hidden />{a.status}</span>
               <div><b>{a.track} · {a.take}</b><span>{a.engine}{a.duration_s ? ` · ${fmt(a.duration_s)}` : ''}{a.lufs != null ? ` · ${a.lufs} LUFS, ${a.true_peak} dBTP` : ''}{a.note ? ` · ${a.note}` : ''}</span></div>
-              {a.listen ? <a className="fg-btn sm" href={a.listen} target="_blank" rel="noreferrer">Listen ↗</a> : null}
+              {a.listen?.startsWith('/api/') ? <audio className="sf-audio" controls preload="none" src={a.listen} aria-label={`${a.track}, ${a.take}`} /> : a.listen ? <a className="fg-btn sm" href={a.listen} target="_blank" rel="noreferrer">Listen ↗</a> : null}
             </div>
           ))}
           {!data?.auditions?.length ? <p className="fg-pad">No auditions yet.</p> : null}

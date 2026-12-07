@@ -28,6 +28,8 @@ export const ROOMS: Room[] = [
   { id: 'governance', name: 'Governance', group: 'Systems', character: 'Secure verification vault', accent: '#D2B38F', glyph: '▧', line: 'Protect trust and creative authority.', kind: 'route', href: '/console/audit', status: 'Audit log', modules: ['Access policy', 'Approval history', 'Audit evidence'] },
 ];
 export const roomById = (id?: string) => ROOMS.find((r) => r.id === id);
+/** Every Enterprise room as a page Helix may open (text, voice and Ctrl+K share this list). */
+export const enterprisePages = () => ROOMS.filter((r) => r.kind !== 'none').map((r) => ({ label: `Enterprise · ${r.name}`, href: `/console/enterprise/${r.id}` }));
 
 export type SwisState = 'planned' | 'building' | 'integrated' | 'validating' | 'operational' | 'blocked' | 'stale' | 'unknown';
 export type SwisComponent = {

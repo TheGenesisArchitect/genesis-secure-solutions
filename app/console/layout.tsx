@@ -3,6 +3,7 @@
 import { getViewer } from '@/lib/session';
 import { HelixThreadProvider } from '@/components/HelixHost';
 import { EnterpriseHelixDrawer } from '@/components/EnterpriseHelix';
+import { enterprisePages } from '@/lib/enterprise';
 import { consoleNav } from '@/components/ConsoleShell';
 import { navPages } from '@/lib/agency-nav';
 
@@ -11,7 +12,7 @@ export default async function ConsoleLayout({ children }: LayoutProps<'/console'
   return (
     <HelixThreadProvider surface={v?.staff ? 'enterprise' : undefined}>
       {children}
-      {v?.staff ? <EnterpriseHelixDrawer pages={[...navPages(consoleNav(v.staff.role)), { label: 'Helix knows', href: '/console/helix/knows' }]} /> : null}
+      {v?.staff ? <EnterpriseHelixDrawer pages={[...navPages(consoleNav(v.staff.role)), { label: 'Helix knows', href: '/console/helix/knows' }, ...enterprisePages()]} /> : null}
     </HelixThreadProvider>
   );
 }
