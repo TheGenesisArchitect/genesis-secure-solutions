@@ -10,6 +10,7 @@ import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
 import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
+import { ProductionCatalog } from '@/components/enterprise/ProductionCatalog';
 import { EnterpriseBrain, brainNodeFor } from '@/components/enterprise/EnterpriseBrain';
 import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
 import type { MissionState, MOrder } from '@/lib/mission';
@@ -206,6 +207,8 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
   const counts = s ? RANK.map((k) => [k, s.components.filter((c) => c.state === k).length] as const).filter(([, n]) => n) : [];
   const decisions = s?.decisions ?? [];   // operator decisions come from the private snapshot, never this public file
   return (
+    <>
+    <ProductionCatalog m={m} present={present} now={now} links={present ? undefined : s?.links} />
     <div className="fg-grid2">
       <Instrument title="Mission table" aside={`${prods.length} productions`}>
         <table className="fg-table">
@@ -241,6 +244,7 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
         </Instrument>
       )}
     </div>
+    </>
   );
 }
 
