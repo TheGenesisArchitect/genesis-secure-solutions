@@ -56,6 +56,8 @@ body:has(.fg-full),body:has(.fg-present){overflow:hidden}
 .fg-lamp[data-s=integrated] i{background:#8CB7CF;border-color:#cfe6f2}
 .fg-lamp[data-s=validating] i{background:var(--warning)}
 .fg-lamp[data-s=blocked] i{background:var(--failure);border-color:#ffd0cb}
+.fg-lamp[data-s=failed] i{background:#e5484d;border-color:#ffb3b5;box-shadow:0 0 6px #e5484d99}
+.fg-lamp[data-s=rolled_back] i{background:transparent;border:2px solid var(--failure)}
 .fg-lamp[data-s=planned] i{background:transparent;border-style:dashed}
 .fg-lamp[data-s=stale] i,.fg-lamp[data-s=unknown] i{background:var(--unknown)}
 .fg-lamp.dim{color:var(--muted)}

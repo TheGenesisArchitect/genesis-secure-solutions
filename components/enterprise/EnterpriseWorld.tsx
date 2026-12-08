@@ -22,10 +22,12 @@ const STATE: Record<SwisState, { label: string; hint: string }> = {
   validating: { label: 'Validating', hint: 'tests running' },
   operational: { label: 'Operational', hint: 'deployed, gated, evidence' },
   blocked: { label: 'Blocked', hint: 'waiting on a decision' },
+  failed: { label: 'Failed', hint: 'latest linked attempt failed' },
+  rolled_back: { label: 'Rolled back', hint: 'recorded rollback' },
   stale: { label: 'Stale', hint: 'evidence too old' },
   unknown: { label: 'Unknown', hint: 'check did not answer as expected' },
 };
-const RANK: SwisState[] = ['blocked', 'unknown', 'stale', 'building', 'validating', 'planned', 'integrated', 'operational'];
+const RANK: SwisState[] = ['failed', 'rolled_back', 'blocked', 'unknown', 'stale', 'building', 'validating', 'planned', 'integrated', 'operational'];
 
 // url null = don't fetch yet (presentation mode not known). When the url changes (staff <-> presentation) the old data is
 // cleared at once and any response still in flight for the old url is dropped, so a staff snapshot can never land on a

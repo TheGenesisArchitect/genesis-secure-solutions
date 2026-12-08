@@ -92,8 +92,14 @@ export function EnterpriseBrain({ m, present, now, roomHref }: { m: MissionState
     });
     const top = Math.max(0, ...brain.handoffs.map((h) => h.seq));
     if (lastSeq.current == null) {
-      // first paint: the handoffs of the last 20 minutes, in order, so a live enterprise is visibly alive
-      brain.handoffs.filter((h) => Date.parse(h.at) > recentCut && !(m.feed.find((f) => f.seq === h.seq)?.replay)).slice(-12).forEach((h, i) => api.current?.pulse(h.from, h.to, i * 0.5));
+      // first paint: the handoffs of the last 20 minutes, in order, so a live enterprise is visibly alive. These already
+      // happened, so they are labelled as recent history (GEN-BRAIN-012 B03), never shown as if live.
+      const recent = brain.handoffs.filter((h) => Date.parse(h.at) > recentCut && !(m.feed.find((f) => f.seq === h.seq)?.replay)).slice(-12);
+      recent.forEach((h, i) => api.current?.pulse(h.from, h.to, i * 0.5));
+      if (recent.length) {
+        setReplaying({ at: recent[recent.length - 1].at, title: `${recent.length} handoff${recent.length === 1 ? '' : 's'} from the last 20 minutes, already recorded`, label: 'recent' });
+        setTimeout(() => setReplaying((r) => (r?.label === 'recent' ? null : r)), recent.length * 500 + 2500);
+      }
     } else if (top > lastSeq.current) {
       brain.handoffs.filter((h) => h.seq > lastSeq.current!).slice(-12).forEach((h, i) => api.current?.pulse(h.from, h.to, i * 0.4));
     }
@@ -149,7 +155,7 @@ export function EnterpriseBrain({ m, present, now, roomHref }: { m: MissionState
         <div className="br-hud tl">
           <span className="fg-label">The Intellectual Mesh</span>
           <b>{active} of {DEPARTMENTS.length} departments working now</b>
-          <span>{h24} handoffs in 24 h · {brain.handoffs.length} recorded</span>
+          <span title="A handoff is inferred when consecutive recorded events on the same production come from different departments within 6 hours.">{h24} inferred handoffs in 24 h · {brain.handoffs.length} in the record</span>
         </div>
         <div className="br-hud tr">
           {replaying ? (

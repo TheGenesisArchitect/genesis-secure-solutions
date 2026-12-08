@@ -37,7 +37,7 @@ export const enterprisePages = () => [
   { label: 'Agent Universe · Helix core', href: '/console/enterprise/agents?open=helix' },
 ];
 
-export type SwisState = 'planned' | 'building' | 'integrated' | 'validating' | 'operational' | 'blocked' | 'stale' | 'unknown';
+export type SwisState = 'planned' | 'building' | 'integrated' | 'validating' | 'operational' | 'blocked' | 'failed' | 'rolled_back' | 'stale' | 'unknown';
 export type SwisComponent = {
   id: string; layer: number; side: 'backend' | 'frontend'; name: string; what: string; state: SwisState; why?: string; check?: string | null;
   evidence_count?: number; health?: { url: string; status: number | null; ok: boolean; ms: number; at: string; proves?: string } | null;
