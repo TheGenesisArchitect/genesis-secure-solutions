@@ -62,7 +62,10 @@ check(/Decision inbox/i.test(await ev('document.body.innerText')), 'decision inb
 await shotW('fg-mission-1440', 1440, 1100);
 await go('/console/enterprise/swis');
 check(await waitFor(`document.querySelectorAll('.fg-comp').length >= 15`), `SWIS blueprint lists components (${await ev(`document.querySelectorAll('.fg-comp').length`)})`);
-check(await ev(`document.querySelectorAll('.fg-twin svg g').length`) === 6, 'digital twin draws 6 layers');
+check(await ev(`document.querySelectorAll('.fg-twin svg > g').length`) === 6, 'digital twin draws 6 layers');
+check(await ev(`document.querySelectorAll('.fg-twin .fg-tw-c').length === document.querySelectorAll('.fg-comp').length`), 'digital twin draws one block per component');
+await ev(`document.querySelector('.fg-twin .fg-tw-c[data-comp="cp.orders"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`); await sleep(400);
+check(await ev(`/cp\.orders/.test(document.querySelector('.fg-inspector')?.innerText || '') && document.querySelector('.fg-tw-c[data-comp="cp.orders"]').getAttribute('aria-pressed') === 'true'`), 'twin block selects the component in the inspector (and stays lit)');
 const states = await ev(`[...document.querySelectorAll('.fg-comp .fg-lamp')].map((x) => x.dataset.s)`);
 check(states.includes('operational') && states.every((x) => ['planned','building','integrated','validating','operational','blocked','failed','rolled_back','stale','unknown'].includes(x)), `component states are real labels (${[...new Set(states)].join(', ')})`);
 check(await ev(`[...document.querySelectorAll('.fg-comp .fg-lamp')].every((x) => x.textContent.trim().length > 0)`), 'every state lamp has a text label (not colour only)');

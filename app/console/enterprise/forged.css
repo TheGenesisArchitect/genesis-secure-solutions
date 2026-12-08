@@ -243,3 +243,6 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 .cat-dhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .cat-dhead h2{font:500 22px var(--display,Archivo);margin:4px 0 0;color:#f2f5f7}
 @media (max-width:520px){.cat-grid{grid-template-columns:1fr 1fr;gap:10px}.cat-meta{padding:10px}.cat-meta b{font-size:13px}}
+
+/* Twin component blocks (SWIS): focusable, state-coloured, selection mirrors the blueprint list */
+.fg-tw-c{cursor:pointer;outline:none}.fg-tw-c:hover path:first-of-type{stroke:#fff}.fg-tw-c:focus-visible path:first-of-type{stroke:#FFC58C;stroke-width:2.4}

@@ -270,7 +270,10 @@ function OrderLine({ o, now, present }: { o: MOrder; now: number; present: boole
   );
 }
 
-function Twin({ s, layerSel, filter, exploded, onPick }: { s: Swis; layerSel: number | null; filter: 'all' | 'backend' | 'frontend'; exploded: boolean; onPick: (l: number) => void }) {
+// Digital twin: one plate per layer and, on each plate's front half, one block per component in its real state.
+// Blocks are buttons (click / Enter / Space select the component; the inspector and the blueprint list follow), and the
+// selected component lights up here when picked from the list, so selection runs both ways (GEN-SWIS-005 twin parity).
+function Twin({ s, layerSel, filter, exploded, onPick, sel, onSelect }: { s: Swis; layerSel: number | null; filter: 'all' | 'backend' | 'frontend'; exploded: boolean; onPick: (l: number) => void; sel?: string | null; onSelect?: (id: string) => void }) {
   const layers = s.layers.map((name, i) => {
     const cs = s.components.filter((c) => c.layer === i);
     const worst = RANK.find((k) => cs.some((c) => c.state === k)) ?? 'planned';
@@ -279,7 +282,7 @@ function Twin({ s, layerSel, filter, exploded, onPick }: { s: Swis; layerSel: nu
     return { name, i, cs, worst, allOp, side };
   });
   const step = exploded ? 47 : 27, base = exploded ? 300 : 236;
-  const color: Record<string, string> = { operational: '#8ED0B4', building: '#F58C36', integrated: '#8CB7CF', validating: '#F3C476', planned: '#77858D', blocked: '#F0A09A', stale: '#A1AAB4', unknown: '#A1AAB4' };
+  const color: Record<string, string> = { operational: '#8ED0B4', building: '#F58C36', integrated: '#8CB7CF', validating: '#F3C476', planned: '#77858D', blocked: '#F0A09A', failed: '#E5484D', rolled_back: '#F0A09A', stale: '#A1AAB4', unknown: '#A1AAB4' };
   return (
     <svg viewBox="0 0 400 360" role="img" aria-label={`Digital twin: ${layers.map((l) => `${l.name} ${l.allOp ? 'operational' : l.worst}`).join(', ')}`}>
       <defs>
@@ -300,6 +303,21 @@ function Twin({ s, layerSel, filter, exploded, onPick }: { s: Swis; layerSel: nu
             <path d={`M50 ${y + 8}L200 ${y + 40}L350 ${y + 8}`} stroke={color[l.allOp ? 'operational' : l.worst]} fill="none" strokeWidth={1.6} opacity={0.9} />
             <rect x="112" y={y - 10} width="176" height="21" rx="3" fill="#111a21" stroke="#798d99" strokeWidth=".7" />
             <text x="200" y={y + 4} fill="#E8EDF1" fontSize="11" textAnchor="middle" fontFamily="Inter, system-ui">{String(l.i + 1).padStart(2, '0')} · {l.name}</text>
+            {l.cs.map((c, k) => {
+              const n = l.cs.length, gap = Math.min(30, 140 / Math.max(1, n - 1)), cx = 200 + (k - (n - 1) / 2) * (n > 1 ? gap : 0), cy = y + 19;
+              const hot = sel === c.id, col = color[c.state] ?? '#A1AAB4', solid = c.state !== 'planned';
+              const act = (e: React.SyntheticEvent) => { e.stopPropagation(); onSelect?.(c.id); };
+              return (
+                <g key={c.id} className="fg-tw-c" data-comp={c.id} data-s={c.state} role="button" tabIndex={dim ? -1 : 0} aria-pressed={hot}
+                  aria-label={`${c.name} (${c.id}): ${STATE[c.state]?.label ?? c.state}`} onClick={act}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(e); } }}>
+                  <title>{`${c.name} · ${STATE[c.state]?.label ?? c.state}`}</title>
+                  <path d={`M${cx - 9} ${cy}l9 -4.5l9 4.5v5l-9 4.5l-9 -4.5z`} fill={solid ? col : '#0d161d'} fillOpacity={solid ? 0.85 : 1} stroke={hot ? '#FFC58C' : col} strokeWidth={hot ? 2 : 1} strokeDasharray={solid ? undefined : '2 2'} />
+                  <path d={`M${cx - 9} ${cy}l9 4.5l9 -4.5M${cx} ${cy + 4.5}v5`} stroke="#0008" fill="none" strokeWidth=".8" />
+                  {hot ? <circle cx={cx} cy={cy - 9} r="2.4" fill="#FFC58C" /> : null}
+                </g>
+              );
+            })}
           </g>
         );
       })}
@@ -336,7 +354,7 @@ function SwisRoom({ s, err, present, sel, setSel, now }: { s: Swis | null; err: 
           </div>
           <div className="fg-twin">
             <span className="fg-label">B / Digital twin</span>
-            <Twin s={s} layerSel={layerSel} filter={filter} exploded={exploded} onPick={(l) => setLayerSel(layerSel === l ? null : l)} />
+            <Twin s={s} layerSel={layerSel} filter={filter} exploded={exploded} onPick={(l) => setLayerSel(layerSel === l ? null : l)} sel={sel} onSelect={(id) => setSel(sel === id ? null : id)} />
             <div className="fg-controls">
               {(['all', 'backend', 'frontend'] as const).map((f) => <button key={f} type="button" className={`fg-btn sm ${filter === f ? 'on' : ''}`} aria-pressed={filter === f} onClick={() => setFilter(f)}>{f === 'all' ? 'All' : f === 'backend' ? 'Backend' : 'Frontend'}</button>)}
               <button type="button" className={`fg-btn sm ${exploded ? 'on' : ''}`} aria-pressed={exploded} onClick={() => setExploded(!exploded)}>{exploded ? 'Assemble' : 'Explode'}</button>
