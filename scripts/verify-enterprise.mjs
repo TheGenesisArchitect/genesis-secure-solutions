@@ -112,7 +112,10 @@ check(/SYNTHETIC FIXTURE/.test(await ev('document.body.innerText')), 'Editorial 
   const f0 = await fr(); await key('ArrowRight'); await key('ArrowRight', true); await sleep(150); const f1 = await fr();
   await key('End'); await sleep(150); const f2 = await fr(); const tc = await ev(`document.querySelector('.ed-tc').textContent`);
   check(f0 === 0 && f1 === 11 && f2 === 217 && tc === '01:00:09:01', `Editorial transport: frame keys and timecode are exact (${f0} → ${f1} → ${f2}, ${tc})`);
-  await key('Home'); await key('l'); await sleep(1100); await key('k'); await sleep(150); const fp = await fr();
+  await key('Home'); await sleep(150); await key('l'); await sleep(300);
+  const pState = await ev(`document.querySelector('.ed-readout')?.innerText.replace(/\s+/g, ' ').slice(0, 120)`); const f300 = await fr();
+  await sleep(800); await key('k'); await sleep(150); const fp = await fr();
+  console.log(`      transport diag: after L+300ms frame ${f300}, readout "${String(pState || '').replace(/\s+/g, ' ')}", visibility ${await ev('document.visibilityState')}`);
   // requestAnimationFrame does not run in a hidden/occluded window, so playback can only be measured when the page is visible
   const rafOk = await ev(`new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { if (++n >= 3) r(true); else if (performance.now() - t0 > 600) r(false); else requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => r(false), 700); })`);
   if (!rafOk) console.log('SKIP  Editorial transport playback (animation frames paused: verify window hidden or occluded)');
@@ -128,7 +131,7 @@ const pgProject = async (acct, proj) => {
   await ev(`document.querySelector('.pg-card[data-project="${proj}"]').click()`); await sleep(250);
 };
 await go('/console/enterprise/client');
-check(await waitFor(`document.querySelectorAll('.pg [role=tree] [role=treeitem]').length >= 8`) && /Project Grid · synthetic fixture · no client data · invoices are drafts/.test(await ev('document.body.innerText')), 'Client Studio: Project Grid tree renders, labelled synthetic fixture / no client data / invoices are drafts');
+check(await waitFor(`document.querySelectorAll('.pg [role=tree] [role=treeitem]').length >= 8`) && /Project Grid · synthetic fixture · no client data · invoices are drafts/i.test(await ev('document.body.innerText')), 'Client Studio: Project Grid tree renders, labelled synthetic fixture / no client data / invoices are drafts');
 check(await ev(`[...document.querySelectorAll('.pg [role=treeitem][aria-level="2"] > .pg-row')].every((r) => /\\d+f · \\d+v · .+ · .+ago/.test(r.querySelector('.pg-meta').textContent))`), 'every tree node shows counts, storage and freshness');
 await pgProject('acct-northwind', 'prj-low-tide');
 check((await pgNames(2)).includes('Source Vault') && (await pgNames(2)).includes('Commercial & Billing'), 'switcher: Northwind Pictures / Low Tide loads its own tree');
@@ -198,7 +201,7 @@ check(!/Claude Code|Agent:|\$\d/.test(pg), 'presentation: proof tab hides worker
 await go('/console/enterprise/client'); await waitFor(`document.querySelectorAll('.pg [role=treeitem]').length >= 8`);
 await pgProject('acct-northwind', 'prj-low-tide'); await pgOpen('Commercial & Billing');
 const pgp = await ev(`document.querySelector('.pg')?.innerText || ''`);
-check(await ev(`!!document.querySelector('.pg-watermark') && !document.querySelector('[data-internal]')`) && !/Internal cost|margin|Legacy locator/i.test(pgp) && /synthetic fixture/.test(pgp), 'presentation: Project Grid keeps the draft invoice, hides internal cost, margin and legacy locators');
+check(await ev(`!!document.querySelector('.pg-watermark') && !document.querySelector('[data-internal]')`) && !/Internal cost|margin|Legacy locator/i.test(pgp) && /synthetic fixture/i.test(pgp), 'presentation: Project Grid keeps the draft invoice, hides internal cost, margin and legacy locators');
 await shotW('fg-present-client-1440', 1440, 1300);
 await ev(`localStorage.setItem('fg.present','0')`);
 if (REMOTE || process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY) {

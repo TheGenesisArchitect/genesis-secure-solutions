@@ -345,3 +345,5 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 @container (max-width:1100px){.pg-cockpit{grid-template-columns:var(--pg-tree,250px) minmax(0,1fr)}.pg-insp{grid-column:1/-1}}
 @media (max-width:760px){.pg-cockpit{grid-template-columns:1fr}.pg-resize{display:none}
   .pg-tree{display:none}.pg-treeselect{display:grid}.pg-act{grid-template-columns:1fr}.pg-notes li{grid-template-columns:1fr}}
+
+.pg-live{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
