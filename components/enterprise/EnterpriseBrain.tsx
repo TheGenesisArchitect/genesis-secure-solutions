@@ -42,8 +42,12 @@ export function EnterpriseBrain({ m, present, now, roomHref }: { m: MissionState
   const lastSeq = useRef<number | null>(null);
   const lastTap = useRef<{ id: string; t: number }>({ id: '', t: 0 });
 
-  // Mount the scene once (three.js loads on demand, so the rest of Enterprise never pays for it).
+  // Mount the scene once the stage exists (three.js loads on demand, so the rest of Enterprise never pays for it).
+  // The stage is only rendered after the mission snapshot arrives, so on a cold load this effect must wait for it:
+  // keyed on hasStage, it mounts when the stage appears (it used to run once with no stage and never retry).
+  const hasStage = !!brain;
   useEffect(() => {
+    if (!hasStage) return;
     let alive = true;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     import('@/lib/brain/brain-scene.js').then(({ mountBrain }) => {
@@ -53,9 +57,9 @@ export function EnterpriseBrain({ m, present, now, roomHref }: { m: MissionState
         setReady(true);
       } catch { setFailed(true); }
     }).catch(() => setFailed(true));
-    return () => { alive = false; api.current?.dispose(); api.current = null; };
+    return () => { alive = false; api.current?.dispose(); api.current = null; setReady(false); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [hasStage]);
 
   const openNode = useCallback((id: string) => {
     if (id === 'helix') setOpen({ kind: 'helix' });
