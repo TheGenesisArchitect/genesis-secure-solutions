@@ -182,23 +182,34 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
   // The voice session starts listening when the drawer first opens, unless a button opened it with a question.
   const [autoVoice, setAutoVoice] = useState(true);
   const dockRef = useRef<Dock>('closed');
+  // Enterprise presentation mode (screen-share): the drawer, pill and Ctrl+J stand down so no staff thread can appear;
+  // the FORGED dock answers from the presentation projections instead (EnterpriseWorld sends genovus:present).
+  const [presenting, setPresenting] = useState(false);
+  const presentingRef = useRef(false);
+  useEffect(() => {
+    const on = (e: Event) => { const v = !!(e as CustomEvent<boolean>).detail; presentingRef.current = v; setPresenting(v); if (v) setDock((s) => (s === 'open' ? 'min' : s)); };
+    window.addEventListener('genovus:present', on);
+    return () => window.removeEventListener('genovus:present', on);
+  }, []);
   useEffect(() => { dockRef.current = dock; }, [dock]);
   useEffect(() => { if (dock === 'open') setSeen(turns.length); }, [dock, turns.length]);
   // On the full Ask Helix page the drawer opens wide (no new voice session; a running one carries on).
   useEffect(() => { if (full && dockRef.current !== 'open') { if (dockRef.current === 'closed') setAutoVoice(false); setDock('open'); } }, [full]);
   useEffect(() => {
     const onAsk = (e: Event) => {
+      if (presentingRef.current) return;
       const d = (e as CustomEvent<Omit<HelixAsk, 'n'>>).detail ?? {};
       if (d.question && dockRef.current === 'closed') setAutoVoice(false);
       setAsk((a) => ({ ...d, n: a.n + 1, path: window.location.pathname }));
       setDock('open');
     };
     const onKey = (e: KeyboardEvent) => {
+      if (presentingRef.current) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); setDock((s) => (s === 'open' ? 'min' : 'open')); }
       if (e.key === 'Escape') setDock((s) => (s === 'open' ? 'min' : s));
     };
     // Helix pointing at something on the page minimizes itself so the page shows (voice keeps going).
-    const onDock = (e: Event) => { const st = (e as CustomEvent<{ state?: Dock }>).detail?.state; if (st === 'min') setDock((s) => (s === 'open' ? 'min' : s)); if (st === 'open') setDock('open'); };
+    const onDock = (e: Event) => { if (presentingRef.current) return; const st = (e as CustomEvent<{ state?: Dock }>).detail?.state; if (st === 'min') setDock((s) => (s === 'open' ? 'min' : s)); if (st === 'open') setDock('open'); };
     window.addEventListener(HELIX_EVT, onAsk);
     window.addEventListener('keydown', onKey);
     window.addEventListener('genovus:helix-dock', onDock);
@@ -221,7 +232,7 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
     : stale && !resumeShown && resume
       ? { head: 'Pick up where you left off', text: `${resume.title}${resume.lastPage ? ` · ${resume.lastPage}` : ''}`, go: () => { markResumed(); setDock('open'); }, dismiss: markResumed }
       : null;
-  if (hidden) return null; // the full Ask Helix page shows the same thread
+  if (hidden || presenting) return null; // the full Ask Helix page shows the same thread
   return (
     <>
       {dock === 'closed' ? (

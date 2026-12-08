@@ -61,8 +61,11 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   const [present, setPresent] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [sel, setSel] = useState<string | null>(null);
-  const [helixMsg, setHelixMsg] = useState<string>('Helix is connected to every room, department, production and order. Type a command (open engineering · inspect cp.orders · open raven) or ask anything: he answers from the live enterprise.');
+  const [helixMsg, setHelixMsg] = useState<string>('Helix is connected to every room, department, production and order. Type a command (open engineering · inspect cp.orders · open agents) or ask anything: he answers from the live enterprise.');
   useEffect(() => { setPresent(localStorage.getItem('fg.present') === '1'); }, []);
+  // The one global Helix drawer stands down while presentation mode is on (HelixHost listens): no staff thread on a shared screen.
+  useEffect(() => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: present })); }, [present]);
+  useEffect(() => () => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: false })); }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
   const mission = useSnapshot<MissionState>(`/api/console/mission${present ? '?view=present' : ''}`, 4000);
   const swis = useSnapshot<Swis>(`/api/console/swis${present ? '?view=present' : ''}`, 30000);
@@ -81,7 +84,16 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
     const m = q.match(/^(open|go|show)\s+(.+)$/) || q.match(/^(inspect|select)\s+(.+)$/) || q.match(/^(replay)\s+(.+)$/);
     if (!m) {   // not a typed command: it is a question for the one Helix (the full copilot opens with it, same brief everywhere)
       if (raw.trim().length < 3) { setHelixMsg('Type a command (open, inspect, select, replay) or ask Helix a question.'); return; }
-      helixAsk({ question: raw.trim(), context: `the Genovus Enterprise ${cur.name} room` });
+      const picked = sel ? comp.find((x) => x.id === sel) : undefined;
+      const where = picked ? `${picked.name} (${picked.id}, ${STATE[picked.state].label})` : undefined;
+      if (present) {   // presentation mode: answered here from the presentation projections only (no staff brief, nothing saved)
+        setHelixMsg('Helix is thinking…');
+        void fetch('/api/helix/enterprise/present', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: raw.trim(), room: cur.name, selected: where }) })
+          .then((x) => x.json()).then((j: { answer?: string; error?: string }) => setHelixMsg(j.answer ?? j.error ?? 'Helix couldn’t answer just now.'))
+          .catch(() => setHelixMsg('Helix couldn’t answer just now.'));
+        return;
+      }
+      helixAsk({ question: raw.trim(), context: `the Genovus Enterprise ${cur.name} room${where ? `; selected component: ${where}` : ''}` });
       setHelixMsg(`Asked Helix: "${raw.trim()}". The answer opens in the Helix panel.`); return;
     }
     const [, verb, arg] = m;

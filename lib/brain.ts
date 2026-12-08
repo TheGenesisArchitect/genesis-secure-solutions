@@ -17,7 +17,7 @@ export type Dept = {
 };
 
 export const DEPARTMENTS: Dept[] = [
-  { id: 'direction', name: 'Direction', who: 'Operator · Sovi (director)', color: '#F2B36B', owns: 'Direction, reviews and the decisions only a person makes.', room: 'mission', roomLabel: 'Mission Control', ask: 'What is waiting on direction right now, and what should I decide first?' },
+  { id: 'direction', name: 'Direction', who: 'Operator · creative director', color: '#F2B36B', owns: 'Direction, reviews and the decisions only a person makes.', room: 'mission', roomLabel: 'Mission Control', ask: 'What is waiting on direction right now, and what should I decide first?' },
   { id: 'engineering', name: 'Engineering', who: 'Claude Code workers', color: '#7FB8E0', owns: 'The platform itself: builds, integrations, releases and their evidence.', room: 'swis', roomLabel: 'Engineering Chamber', ask: 'What did Engineering ship, what is it building, and what is blocked?' },
   { id: 'rnd', name: 'R&D Lab', who: 'Sonic Forge · technique research', color: '#B89BE8', owns: 'New instruments and techniques before they become recipes.', room: 'sound', roomLabel: 'Sound Suite', ask: 'Where is R&D on the Sonic Forge work, and what is next?' },
   { id: 'production', name: 'Production', who: 'Cuts, beat maps, client builds', color: '#9FB3E8', owns: 'Turning direction into cuts, scores and client-ready versions.', room: 'motion', roomLabel: 'Motion Studio', ask: 'What is Production working on for each client, and what is late?' },

@@ -83,7 +83,18 @@ class Forge {
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
-export function SonicForgeRoom({ data, err, present }: { data: SonicForgeData | null; err: string | null; present: boolean }) {
+/** The Sound Suite is built around one client film, so it is not shown while the console is screen-shared (presentation mode). */
+export function SonicForgeRoom(props: { data: SonicForgeData | null; err: string | null; present: boolean }) {
+  if (props.present) return (
+    <div className="fg-well fg-pad" role="status">
+      <span className="fg-label">Presentation mode</span>
+      <p style={{ margin: '8px 0 0' }}>The Sound Suite works on a client&rsquo;s film (score map, motifs, auditions), so it stays private while the console is shared. It runs FORGE-001, Genovus&rsquo; own synthesis instrument, a score map built from the film&rsquo;s stems, and a measured audition library.</p>
+    </div>
+  );
+  return <SonicForgeRoomInner {...props} />;
+}
+
+function SonicForgeRoomInner({ data, err, present }: { data: SonicForgeData | null; err: string | null; present: boolean }) {
   const forge = useRef<Forge | null>(null);
   const [patch, setPatch] = useState('steel_bell');
   const [mix, setMix] = useState<number | null>(null);
