@@ -122,7 +122,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   }, [rooms, present, swis.data]);
   const groups = ['Command', 'Creative', 'Experience', 'Systems'] as const;
   return (
-    <div className={`fg ${present ? 'fg-present' : ''}`} style={{ ['--room' as string]: cur.accent }}>
+    <div className={`fg ${present ? 'fg-present' : 'fg-full'}`} style={{ ['--room' as string]: cur.accent }}>
       <a className="fg-skip" href="#fg-work">Skip to workspace</a>
       <header className="fg-top fg-metal">
         <Link href="/console/enterprise/mission" className="fg-brand" aria-label="Genovus Enterprise home"><Wordmark size={20} /><span className="fg-label">Enterprise · Intelliware</span></Link>
