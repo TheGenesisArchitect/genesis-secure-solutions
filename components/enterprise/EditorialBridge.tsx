@@ -63,7 +63,7 @@ export function EditorialBridge({ present }: { present: boolean }) {
       // frames elapsed = floor(ms * num * speed / (den * 1000)); recomputed from the origin each tick.
       const n = Math.floor(((now - t0) * RATE.num * play.speed) / (RATE.den * 1000));
       const next = f0 + play.dir * n;
-      if (next >= LAST || next <= 0) { goto(next); setPlay(null); return; }
+      if (play.dir === 1 ? next >= LAST : next <= 0) { goto(next); setPlay(null); return; }
       if (next !== frameRef.current) goto(next);
       raf = requestAnimationFrame(tick);
     };

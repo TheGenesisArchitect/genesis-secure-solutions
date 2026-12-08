@@ -244,8 +244,8 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 
 /* Editorial Bridge transport (GEN-EDITORIAL-RELEASE-002 G1): playhead, readout, key legend over the synthetic cut */
 .ed-strip{cursor:ew-resize;touch-action:none;user-select:none}
-.ed-strip:focus{outline:none}
-.ed-strip:focus-visible{outline:2px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 5px color-mix(in srgb,var(--focus) 25%,transparent)}
+/* ring on :focus (not only :focus-visible): a click focuses the strip and arms the keys, so mouse users must see it too */
+.ed-strip:focus{outline:2px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 5px color-mix(in srgb,var(--focus) 25%,transparent)}
 .ed-playhead{position:absolute;top:-3px;bottom:-3px;border-left:2px solid var(--focus);background:color-mix(in srgb,var(--focus) 22%,transparent);pointer-events:none;z-index:2;
   transition:left 42ms linear;box-shadow:0 0 8px color-mix(in srgb,var(--focus) 60%,transparent)}
 .ed-playhead::before{content:"";position:absolute;top:-4px;left:-6px;border:5px solid transparent;border-top:6px solid var(--focus)}
