@@ -295,6 +295,12 @@ export const GRID_ACCOUNTS: GridAccount[] = [
           deposit_applied_cents: 0, tax_cents: 0, internal: { direct_cost_cents: 112_000, contingency_cents: 11_200, note: 'Estimate only · no provider charges reconciled' } },
         team: TEAM('Harbor Insurance Agency', 'Agency owner (Harbor)', 'Office manager (Harbor)'),
         envelope: ENVELOPE(8, 4),
+        activity: [
+          { at: ago(3), who: 'Editor (Genovus)', what: 'Posted December posts week 2 for review', node: 'harbor.review.review-versions', visibleTo: SR },
+          { at: ago(9), who: 'Reviewer · agency owner', what: 'Approved Homepage hero video v1.1', node: 'harbor.review.approvals', visibleTo: SR, decision: true },
+          { at: ago(24), who: 'Producer (Genovus)', what: 'Lead report refreshed (synthetic)', node: 'harbor.growth.reporting', visibleTo: S },
+          { at: ago(30), who: 'Producer (Genovus)', what: 'December social invoice drafted (not issued)', node: 'harbor.billing.invoice-drafts', visibleTo: SB },
+        ],
         workstreams: (pid) => [
           section(pid, 'website', 'Website', { visibility: 'staff; approved previews via review', visibleTo: S }, [['Pages', S, 14, 40, 60, 30], ['Forms & tracking', S, 3, 6, 1, 70], ['SEO', S, 5, 9, 1, 100]]),
           section(pid, 'social', 'Social', { visibility: 'staff; approved posts via review', visibleTo: S }, [['Content calendar', S, 1, 12, 0, 3], ['Post drafts', S, 24, 31, 900, 3], ['Published log', S, 18, 18, 0, 26]]),
@@ -309,7 +315,7 @@ export const GRID_ACCOUNTS: GridAccount[] = [
 export const canSee = (n: GridNode, role: GridRole) => n.visibleTo.includes(role);
 
 /** Permission-filtered projection of a tree. Roll-ups are computed over what the role can see (no leakage via totals). */
-export type ViewNode = GridNode & { children?: ViewNode[]; total: { files: number; versions: number; bytes: number; fresh: string } };
+export type ViewNode = Omit<GridNode, 'children'> & { children?: ViewNode[]; total: { files: number; versions: number; bytes: number; fresh: string } };
 export function projectView(nodes: GridNode[], role: GridRole): ViewNode[] {
   return nodes.filter((n) => canSee(n, role)).map((n) => {
     const kids = n.children ? projectView(n.children, role) : undefined;

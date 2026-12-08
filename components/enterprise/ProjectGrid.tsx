@@ -13,9 +13,9 @@ import {
 const ROLES: GridRole[] = ['staff', 'reviewer', 'billing'];
 const STAGES: GridProject['stage'][] = ['intake', 'development', 'production', 'review', 'delivery'];
 const ROLE_RULE: Record<GridRole, string> = {
-  staff: 'Everything in the project, including staff-only workbench, sources, receipts and the internal cost ledger.',
+  staff: 'Everything in the project, including staff-only workbench, sources, receipts and the staff cost ledger.',
   reviewer: 'Only the Collaboration Sandbox: approved review versions, time-pinned feedback and approvals. No sources, money or internal notes.',
-  billing: 'Only commission terms, milestones and invoices. No raw assets, review media, internal notes or internal cost.',
+  billing: 'Only commission terms, milestones and invoices. No raw assets, review media, internal notes or the staff cost ledger.',
 };
 
 type Row = { n: ViewNode; level: number; parent: string | null; pos: number; size: number };
@@ -251,7 +251,7 @@ function countIds(n: ViewNode): string[] { return [n.id, ...(n.children ?? []).f
 function Canvas({ p, n, role, showInternal, ver, setVer, select }: { p: GridProject; n: ViewNode; role: GridRole; showInternal: boolean; ver: number; setVer: (i: number) => void; select: (id: string) => void }) {
   if (n.view === 'review') {
     const v = p.reviews[Math.min(ver, p.reviews.length - 1)];
-    const notes = v.notes.filter((x) => !x.internal || role === 'staff');
+    const notes = v.notes.filter((x) => !x.internal || showInternal);
     return (
       <div className="pg-review">
         <div className="pg-versions" role="group" aria-label="Review versions">

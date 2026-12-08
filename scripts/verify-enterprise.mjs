@@ -118,6 +118,54 @@ check(/SYNTHETIC FIXTURE/.test(await ev('document.body.innerText')), 'Editorial 
   if (!rafOk) console.log('SKIP  Editorial transport playback (animation frames paused: verify window hidden or occluded)');
   else check(fp >= 18 && fp <= 30, `Editorial transport: L plays at ~23.976 fps and K stops (${fp} frames in ~1.1 s)`);
 }
+// Client Studio = Project Grid over the SYNTHETIC fixture (GEN-PROJECT-GRID-016 P0-B): tree, keyboard, View as (G03/G04)
+const pgItem = (label) => `[...document.querySelectorAll('.pg [role=treeitem]')].find((x) => x.querySelector(':scope > .pg-row .pg-name')?.textContent === ${JSON.stringify(label)})`;
+const pgNames = (level) => ev(`[...document.querySelectorAll('.pg [role=treeitem]${level ? `[aria-level="${level}"]` : ''}')].map((x) => x.querySelector(':scope > .pg-row .pg-name').textContent)`);
+const pgOpen = async (label) => { await ev(`${pgItem(label)}?.querySelector(':scope > .pg-row').click()`); await sleep(250); };
+const pgAs = async (role) => { await ev(`document.querySelector('.pg-roles button[data-role="${role}"]').click()`); await sleep(250); };
+const pgProject = async (acct, proj) => {
+  await ev(`(() => { const s = document.querySelector('#pg-acct'); Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, '${acct}'); s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`); await sleep(250);
+  await ev(`document.querySelector('.pg-card[data-project="${proj}"]').click()`); await sleep(250);
+};
+await go('/console/enterprise/client');
+check(await waitFor(`document.querySelectorAll('.pg [role=tree] [role=treeitem]').length >= 8`) && /Project Grid · synthetic fixture · no client data · invoices are drafts/.test(await ev('document.body.innerText')), 'Client Studio: Project Grid tree renders, labelled synthetic fixture / no client data / invoices are drafts');
+check(await ev(`[...document.querySelectorAll('.pg [role=treeitem][aria-level="2"] > .pg-row')].every((r) => /\\d+f · \\d+v · .+ · .+ago/.test(r.querySelector('.pg-meta').textContent))`), 'every tree node shows counts, storage and freshness');
+await pgProject('acct-northwind', 'prj-low-tide');
+check((await pgNames(2)).includes('Source Vault') && (await pgNames(2)).includes('Commercial & Billing'), 'switcher: Northwind Pictures / Low Tide loads its own tree');
+{
+  const key = (label, k) => ev(`${pgItem(label)}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true }))`);
+  await ev(`${pgItem('Source Vault')}.focus()`); await key('Source Vault', 'ArrowRight'); await sleep(250);
+  const exp = await ev(`${pgItem('Source Vault')}.getAttribute('aria-expanded')`);
+  const kids = (await pgNames(3)).includes('Originals immutable');
+  await key('Source Vault', 'ArrowDown'); await sleep(250);
+  const down = await ev(`document.activeElement?.querySelector(':scope > .pg-row .pg-name')?.textContent`);
+  await key(down, 'End'); await sleep(250);
+  const end = await ev(`document.activeElement?.querySelector(':scope > .pg-row .pg-name')?.textContent`);
+  await key(end, 'Home'); await sleep(250);
+  const home = await ev(`document.activeElement?.querySelector(':scope > .pg-row .pg-name')?.textContent`);
+  check(exp === 'true' && kids && down === 'Client intake' && end === 'Commercial & Billing' && home === 'Low Tide', `Project Grid tree: ArrowRight expands (aria-expanded=${exp}), ArrowDown/End/Home move focus (${down} → ${end} → ${home})`);
+  await key('Low Tide', 'ArrowDown'); await key('Commission & Scope', 'Enter'); await sleep(250);
+  check(/Commission & Scope/.test(await ev(`document.querySelector('.pg-insp')?.innerText || ''`)), 'Enter selects the focused node into the Inspector');
+}
+await pgAs('billing');
+{
+  const top = await pgNames(2);
+  await pgOpen('Commercial & Billing');
+  const t = await ev(`document.querySelector('.pg')?.innerText || ''`);
+  check(!top.includes('Source Vault') && !top.includes('Production Workbench') && !top.includes('Collaboration Sandbox') && top.includes('Commercial & Billing'), `View as Billing: Source Vault, Workbench and review media hidden (${top.join(', ')})`);
+  check(await ev(`document.querySelector('.pg-watermark')?.textContent`) === 'DRAFT · not issued' && /DRAFT-NW-0002/.test(t) && !(await ev(`!!document.querySelector('[data-internal]')`)), 'View as Billing: the draft invoice shows with its DRAFT · not issued watermark and no internal cost');
+  check(await ev(`(() => { const s = Number(document.querySelector('.pg-invtable tfoot [data-cents]').dataset.cents); const lines = [...document.querySelectorAll('.pg-invtable tbody tr td:last-child')].map((d) => Math.round(Number(d.textContent.replace(/[$,]/g, '')) * 100)); return Number.isInteger(s) && s === lines.reduce((a, b) => a + b, 0); })()`), 'draft invoice totals are integer cents and add up');
+}
+await pgAs('reviewer');
+{
+  const top = await pgNames(2);
+  await pgOpen('Collaboration Sandbox');
+  const t = await ev(`document.querySelector('.pg')?.innerText || ''`);
+  check(top.length === 1 && top[0] === 'Collaboration Sandbox' && await ev(`document.querySelectorAll('.pg-ver').length`) >= 1 && !/DRAFT-NW|internal, staff only|Internal cost/.test(t), `View as Client reviewer: only review versions (${top.join(', ')}), no invoices or internal notes`);
+}
+await pgAs('staff'); await pgOpen('Commercial & Billing');
+check(await ev(`!!document.querySelector('.pg-watermark') && !!document.querySelector('[data-internal]')`), 'View as Staff: invoice draft plus the internal cost ledger (staff only, not presenting)');
+await shotW('fg-client-grid-1440', 1440, 1300);
 await go('/console/enterprise/audience');
 check(await waitFor(`/Not built/i.test(document.body.innerText)`) && !(await ev(`!!document.querySelector('.fg-work input[type=range]')`)), `unbuilt room says so and shows no fake controls${(await ev(`/Not built/i.test(document.body.innerText)`)) ? '' : ` [page: ${String(await ev(`location.pathname + ' · ' + (document.querySelector('#fg-work')?.innerText ?? document.body.innerText).slice(0, 160)`)).replace(/\s+/g, ' ')}]`}`);
 await go('/console/enterprise/swis');
@@ -147,6 +195,11 @@ check(/milestones/i.test(pp) && !/\$\d/.test(pp) && !/https?:\/\//.test(pp) && !
 await ev(`[...document.querySelectorAll('.fg-tabs button')].find((b) => /Proof/.test(b.textContent)).click()`); await sleep(800);
 const pg = await ev(`document.querySelector('.fg').innerText`);
 check(!/Claude Code|Agent:|\$\d/.test(pg), 'presentation: proof tab hides worker names and money');
+await go('/console/enterprise/client'); await waitFor(`document.querySelectorAll('.pg [role=treeitem]').length >= 8`);
+await pgProject('acct-northwind', 'prj-low-tide'); await pgOpen('Commercial & Billing');
+const pgp = await ev(`document.querySelector('.pg')?.innerText || ''`);
+check(await ev(`!!document.querySelector('.pg-watermark') && !document.querySelector('[data-internal]')`) && !/Internal cost|margin|Legacy locator/i.test(pgp) && /synthetic fixture/.test(pgp), 'presentation: Project Grid keeps the draft invoice, hides internal cost, margin and legacy locators');
+await shotW('fg-present-client-1440', 1440, 1300);
 await ev(`localStorage.setItem('fg.present','0')`);
 if (REMOTE || process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY) {
 // Helix, live (one model call each): the brief carries the Enterprise mesh; orders come back as text, never a sendable draft
@@ -171,6 +224,9 @@ await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, devic
 await go('/console/enterprise/swis'); await sleep(1500);
 check(await ev(`document.documentElement.scrollWidth <= 392`), `no sideways scroll at 390 px (${await ev('document.documentElement.scrollWidth')})`);
 fs.writeFileSync(path.join(OUT, 'fg-swis-390.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+await go('/console/enterprise/client'); await sleep(800);
+check(await ev(`document.documentElement.scrollWidth <= 392 && getComputedStyle(document.querySelector('.pg-tree')).display === 'none' && getComputedStyle(document.querySelector('.pg-treeselect')).display !== 'none'`), `Project Grid at 390 px: tree collapses to a select, no sideways scroll (${await ev('document.documentElement.scrollWidth')})`);
+fs.writeFileSync(path.join(OUT, 'fg-client-390.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await go('/console/enterprise/agents'); await sleep(1200);
 check(await ev(`document.getAnimations().filter((a) => a.playState === 'running').length`) === 0, 'reduced motion: no running animations');
