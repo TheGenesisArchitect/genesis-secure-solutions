@@ -66,7 +66,8 @@ check(await ev(`document.querySelectorAll('.fg-twin svg > g').length`) === 6, 'd
 check(await ev(`document.querySelectorAll('.fg-twin .fg-tw-c').length === document.querySelectorAll('.fg-comp').length`), 'digital twin draws one block per component');
 await ev(`document.querySelector('.fg-twin .fg-tw-c[data-comp="cp.orders"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`); await sleep(400);
 check(await ev(`/cp\.orders/i.test(document.querySelector('.fg-inspector')?.innerText || '') && document.querySelector('.fg-tw-c[data-comp="cp.orders"]').getAttribute('aria-pressed') === 'true'`), 'twin block selects the component in the inspector (and stays lit)');
-await ev(`document.querySelector('.fg-twin .fg-tw-c[data-comp="cp.orders"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`); await sleep(300);   // deselect: the list shows every layer again
+await ev(`document.querySelector('.fg-twin .fg-tw-c[data-comp="cp.orders"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`); await sleep(300);   // deselect
+await ev(`document.querySelector('.fg-layerbtn[aria-pressed="true"]')?.click()`); await sleep(300);   // collapse the layer the twin opened, so every component is listed again
 const states = await ev(`[...document.querySelectorAll('.fg-comp .fg-lamp')].map((x) => x.dataset.s)`);
 check(states.includes('operational') && states.every((x) => ['planned','building','integrated','validating','operational','blocked','failed','rolled_back','stale','unknown'].includes(x)), `component states are real labels (${[...new Set(states)].join(', ')})`);
 check(await ev(`[...document.querySelectorAll('.fg-comp .fg-lamp')].every((x) => x.textContent.trim().length > 0)`), 'every state lamp has a text label (not colour only)');
@@ -112,7 +113,10 @@ check(/SYNTHETIC FIXTURE/.test(await ev('document.body.innerText')), 'Editorial 
   await key('End'); await sleep(150); const f2 = await fr(); const tc = await ev(`document.querySelector('.ed-tc').textContent`);
   check(f0 === 0 && f1 === 11 && f2 === 217 && tc === '01:00:09:01', `Editorial transport: frame keys and timecode are exact (${f0} → ${f1} → ${f2}, ${tc})`);
   await key('Home'); await key('l'); await sleep(1100); await key('k'); await sleep(150); const fp = await fr();
-  check(fp >= 18 && fp <= 30, `Editorial transport: L plays at ~23.976 fps and K stops (${fp} frames in ~1.1 s)`);
+  // requestAnimationFrame does not run in a hidden/occluded window, so playback can only be measured when the page is visible
+  const rafOk = await ev(`new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { if (++n >= 3) r(true); else if (performance.now() - t0 > 600) r(false); else requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(() => r(false), 700); })`);
+  if (!rafOk) console.log('SKIP  Editorial transport playback (animation frames paused: verify window hidden or occluded)');
+  else check(fp >= 18 && fp <= 30, `Editorial transport: L plays at ~23.976 fps and K stops (${fp} frames in ~1.1 s)`);
 }
 await go('/console/enterprise/audience');
 check(await waitFor(`/Not built/i.test(document.body.innerText)`) && !(await ev(`!!document.querySelector('.fg-work input[type=range]')`)), `unbuilt room says so and shows no fake controls${(await ev(`/Not built/i.test(document.body.innerText)`)) ? '' : ` [page: ${String(await ev(`location.pathname + ' · ' + (document.querySelector('#fg-work')?.innerText ?? document.body.innerText).slice(0, 160)`)).replace(/\s+/g, ' ')}]`}`);
