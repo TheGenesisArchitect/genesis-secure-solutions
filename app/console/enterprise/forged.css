@@ -246,3 +246,23 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 
 /* Twin component blocks (SWIS): focusable, state-coloured, selection mirrors the blueprint list */
 .fg-tw-c{cursor:pointer;outline:none}.fg-tw-c:hover path:first-of-type{stroke:#fff}.fg-tw-c:focus-visible path:first-of-type{stroke:#FFC58C;stroke-width:2.4}
+/* Editorial Bridge transport (GEN-EDITORIAL-RELEASE-002 G1): playhead, readout, key legend over the synthetic cut */
+.ed-strip{cursor:ew-resize;touch-action:none;user-select:none}
+/* ring on :focus (not only :focus-visible): a click focuses the strip and arms the keys, so mouse users must see it too */
+.ed-strip:focus{outline:2px solid var(--focus);outline-offset:3px;box-shadow:0 0 0 5px color-mix(in srgb,var(--focus) 25%,transparent)}
+.ed-playhead{position:absolute;top:-3px;bottom:-3px;border-left:2px solid var(--focus);background:color-mix(in srgb,var(--focus) 22%,transparent);pointer-events:none;z-index:2;
+  transition:left 42ms linear;box-shadow:0 0 8px color-mix(in srgb,var(--focus) 60%,transparent)}
+.ed-playhead::before{content:"";position:absolute;top:-4px;left:-6px;border:5px solid transparent;border-top:6px solid var(--focus)}
+.ed-tx-note{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;font-size:12px;color:var(--muted)}
+.ed-tx-note .fg-label{color:var(--warning)}
+.ed-readout{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;font:12px var(--mono,ui-monospace,monospace);color:#cfe0ea}
+.ed-tc{font-size:18px;font-weight:600;letter-spacing:.04em;color:#f3f6f8;font-variant-numeric:tabular-nums}
+.ed-readout .num{font-variant-numeric:tabular-nums;color:var(--muted)}
+.ed-state{padding:1px 6px;border:1px solid #3a4650;border-radius:3px;color:var(--muted)}
+.ed-state[data-on=y]{border-color:var(--focus);color:var(--focus)}
+.ed-offline{color:var(--failure);text-transform:uppercase;letter-spacing:.06em}
+.ed-band{color:#93B9DB}
+.ed-keys{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11px;color:var(--muted)}
+.ed-keys kbd{display:inline-block;min-width:16px;margin-right:3px;padding:0 4px;border:1px solid #3a4650;border-bottom-width:2px;border-radius:3px;background:#0f1a22;
+  font:600 10px/16px var(--mono,ui-monospace,monospace);color:#dfe6ea;text-align:center}
+@media (prefers-reduced-motion:reduce){.ed-playhead{transition:none}}

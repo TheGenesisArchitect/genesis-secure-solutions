@@ -73,3 +73,49 @@ export type EditorialFixture = {
 
 // JSON module inference does not narrow literals (synthetic: true, Decision unions), so assert the shape once here.
 export const EDITORIAL_FIXTURE = raw as unknown as EditorialFixture;
+
+// ---- Transport helpers (GEN-EDITORIAL-RELEASE-002 G1). Integer frame math only: frames are integers, TC is derived by
+// integer division at the NOMINAL (non-drop) TC rate, and the real playback rate is kept as an exact num/den pair.
+
+/** Parse a rate like "24000/1001" into integers. Falls back to nominal/1. */
+export function parseRate(rate: string, nominal: number): { num: number; den: number } {
+  const m = /^(\d+)\/(\d+)$/.exec(rate.trim());
+  return m ? { num: Number(m[1]), den: Number(m[2]) } : { num: nominal, den: 1 };
+}
+
+/** Non-drop timecode HH:MM:SS:FF from an absolute integer frame count at an integer nominal fps. */
+export function framesToTc(frame: number, fps: number): string {
+  const f = Math.trunc(frame);
+  const sign = f < 0 ? '-' : '';
+  const a = Math.abs(f);
+  const ff = a % fps;
+  const totalS = (a - ff) / fps;
+  const ss = totalS % 60;
+  const mm = ((totalS - ss) / 60) % 60;
+  const hh = (totalS - ss - mm * 60) / 3600;
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${sign}${p(hh)}:${p(mm)}:${p(ss)}:${p(ff)}`;
+}
+
+/** Event whose half-open record range [rec_in, rec_out) contains rec (timeline-relative frame). */
+export function clipAt(clips: EdClip[], rec: number): EdClip | null {
+  return clips.find((c) => rec >= c.rec_in && rec < c.rec_out) ?? null;
+}
+
+/** Source frame shown by a clip at a record frame: src_in + (rec - rec_in) * speed. Valid outside the clip's record
+ *  range too (handles used inside a dissolve). Speed in the fixture is an integer multiplier (1 or 2). */
+export function sourceFrameAt(c: EdClip, rec: number): number {
+  return c.src_in + (rec - c.rec_in) * Math.round(c.speed);
+}
+
+/** Transition whose half-open band [in, out) contains rec, with the outgoing (A) and incoming (B) events at its cut. */
+export function transitionAt(clips: EdClip[], transitions: EdTransition[], rec: number): { t: EdTransition; a: EdClip | null; b: EdClip | null } | null {
+  const t = transitions.find((x) => rec >= x.in && rec < x.out);
+  if (!t) return null;
+  return { t, a: clips.find((c) => c.rec_out === t.at) ?? null, b: clips.find((c) => c.rec_in === t.at) ?? null };
+}
+
+/** Sorted, de-duplicated edit points (every event rec_in plus the timeline end). */
+export function editPoints(clips: EdClip[], total: number): number[] {
+  return [...new Set([...clips.map((c) => c.rec_in), total])].sort((x, y) => x - y);
+}

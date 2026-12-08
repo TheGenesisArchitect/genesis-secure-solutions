@@ -3,8 +3,8 @@
 // genovus-editorial-bridge: intake manifest, scene/take bins, the cut as a strip, version-pinned continuity issues,
 // the measured OTIO/FCP7 XML/CMX EDL round trip and the slice requests that would go to a DIT. Premiere stays
 // authoritative; nothing here has been imported into Premiere. Styling reuses FORGED classes plus inline styles.
-import { useState, type CSSProperties } from 'react';
-import { EDITORIAL_FIXTURE as F, type Decision, type EdIssue } from '@/lib/editorial-fixture';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { EDITORIAL_FIXTURE as F, clipAt, editPoints, framesToTc, parseRate, sourceFrameAt, transitionAt, type Decision, type EdIssue } from '@/lib/editorial-fixture';
 
 const DECISION_LAMP: Record<Decision, string> = { keep: 'operational', 'must-fix': 'blocked', 'editor-fix': 'validating', 'Genovus-fix': 'integrated' };
 const DECISION_COPY: Record<Decision, string> = {
@@ -14,6 +14,18 @@ const FORMAT_NAME: Record<string, string> = { otio_json: 'OTIO (native JSON)', f
 const pct = (f: number) => `${(f / F.timeline.total_frames) * 100}%`;
 const detected = (i: EdIssue) => i.origin.startsWith('detected');
 const mono: CSSProperties = { fontFamily: 'var(--mono, ui-monospace, monospace)', fontSize: 12 };
+
+// Transport (GEN-EDITORIAL-RELEASE-002 G1) over the SYNTHETIC cut. No media is decoded or played: the playhead walks
+// integer record frames at the real rate and reads clip/source positions from the cut list. Frame is always an integer
+// in [0, total - 1]; playback recomputes frame from a fixed origin each tick (no accumulated float drift).
+type Play = { dir: 1 | -1; speed: 1 | 2 | 4 } | null;
+const RATE = parseRate(F.timeline.rate, F.timeline.nominal_tc_fps);
+const TC_FPS = F.timeline.nominal_tc_fps;
+const LAST = F.timeline.total_frames - 1;
+const EDITS = editPoints(F.timeline.clips, F.timeline.total_frames);
+const clamp = (n: number) => Math.min(LAST, Math.max(0, n));
+const srcLabel = (n: number) => `${framesToTc(n, TC_FPS)} (frame ${n})`;
+const TRANSPORT_HELP = 'Cut transport over the synthetic fixture, no media is played. L plays forward and J plays in reverse; press again to double speed up to 4x. K or Space stops; Space also starts forward play. Left and Right step one frame, with Shift ten frames. Home and End jump to the first and last frame. Up and Down jump to the previous and next edit point. Click or drag to scrub.';
 
 export function EditorialBridge({ present }: { present: boolean }) {
   const [sel, setSel] = useState<string | null>(null);
@@ -26,6 +38,75 @@ export function EditorialBridge({ present }: { present: boolean }) {
   const full = (h: string | null | undefined) => (present || !h ? undefined : h);
   const tl = F.timeline;
   const pairs = new Map(F.intake.proxy_map.pairs.map((p) => [p.media_id, p]));
+
+  // ---- transport state
+  const [frame, setFrame] = useState(0);
+  const [play, setPlay] = useState<Play>(null);
+  const frameRef = useRef(0);
+  const inIssue = useRef<string | null>(null);
+  const dragging = useRef(false);
+  const goto = useCallback((n: number) => {
+    const f = clamp(Math.trunc(n));
+    frameRef.current = f;
+    setFrame(f);
+    // Highlight an issue once per entry into its [in, out) record range (the live region below announces it).
+    const hit = F.continuity.issues.find((i) => f >= i.record.in && f < i.record.out)?.id ?? null;
+    if (hit !== inIssue.current) { inIssue.current = hit; if (hit) setSel(hit); }
+  }, []);
+  useEffect(() => {
+    if (!play) return;
+    const f0 = frameRef.current;
+    let t0: number | null = null;
+    let raf = 0;
+    const tick = (now: number) => {
+      if (t0 === null) t0 = now;
+      // frames elapsed = floor(ms * num * speed / (den * 1000)); recomputed from the origin each tick.
+      const n = Math.floor(((now - t0) * RATE.num * play.speed) / (RATE.den * 1000));
+      const next = f0 + play.dir * n;
+      if (play.dir === 1 ? next >= LAST : next <= 0) { goto(next); setPlay(null); return; }
+      if (next !== frameRef.current) goto(next);
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [play, goto]);
+  const shuttle = (dir: 1 | -1) => setPlay((p) => (p && p.dir === dir ? { dir, speed: p.speed === 1 ? 2 : 4 } : { dir, speed: 1 }));
+  const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const f = frameRef.current;
+    const step = (d: number) => { setPlay(null); goto(f + d); };
+    switch (e.key) {
+      case 'l': case 'L': if (f < LAST) shuttle(1); break;
+      case 'j': case 'J': if (f > 0) shuttle(-1); break;
+      case 'k': case 'K': setPlay(null); break;
+      case ' ': if (play) setPlay(null); else { if (f >= LAST) goto(0); setPlay({ dir: 1, speed: 1 }); } break;
+      case 'ArrowRight': step(e.shiftKey ? 10 : 1); break;
+      case 'ArrowLeft': step(e.shiftKey ? -10 : -1); break;
+      case 'Home': step(-f); break;
+      case 'End': step(LAST - f); break;
+      case 'ArrowUp': step((EDITS.filter((x) => x < f).pop() ?? 0) - f); break;
+      case 'ArrowDown': step((EDITS.find((x) => x > f) ?? LAST) - f); break;
+      default: return;
+    }
+    e.preventDefault();
+  };
+  const scrub = (e: PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (r.width > 0) goto(Math.floor(((e.clientX - r.left) / r.width) * tl.total_frames));
+  };
+  const onDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    dragging.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.focus();
+    setPlay(null);
+    scrub(e);
+  };
+  const onMove = (e: PointerEvent<HTMLDivElement>) => { if (dragging.current) scrub(e); };
+  const onUp = (e: PointerEvent<HTMLDivElement>) => { dragging.current = false; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); };
+  const pc = clipAt(tl.clips, frame);
+  const band = transitionAt(tl.clips, tl.transitions, frame);
+  const playCopy = play ? `${play.dir === 1 ? 'Forward' : 'Reverse'} ${play.speed}x` : 'Stopped';
 
   return (
     <>
@@ -41,7 +122,10 @@ export function EditorialBridge({ present }: { present: boolean }) {
           <span className="fg-label">pinned to {F.version_pin.cut} · sha {hash(F.version_pin.otio_sha256)}</span></header>
         <div className="fg-well fg-pad" style={{ display: 'grid', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', ...mono, color: 'var(--muted)' }}><span>{tl.record_start_tc}</span><span>record TC · [in, out)</span><span>{tl.end_tc}</span></div>
-          <div role="group" aria-label={`Timeline strip of ${tl.clips.length} clips; issue markers below are buttons`} style={{ position: 'relative', height: 62, background: '#0a1117', border: '1px solid #1f2b33', borderRadius: 3 }}>
+          <p className="ed-tx-note"><span className="fg-label">Transport over synthetic fixture · no media is played</span> playhead walks record frames of the cut list at {tl.rate} fps</p>
+          <div role="application" tabIndex={0} aria-label={TRANSPORT_HELP} aria-describedby="ed-tx-readout" className="ed-strip"
+            onKeyDown={onKey} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+            style={{ position: 'relative', height: 62, background: '#0a1117', border: '1px solid #1f2b33', borderRadius: 3 }}>
             {tl.clips.map((c) => (
               <div key={c.event} title={`${c.event} · ${c.name} · ${c.rec_tc_in}–${c.rec_tc_out}`}
                 style={{ position: 'absolute', top: 4, bottom: 4, left: pct(c.rec_in), width: pct(c.dur), padding: '3px 4px', overflow: 'hidden',
@@ -54,7 +138,32 @@ export function EditorialBridge({ present }: { present: boolean }) {
             {tl.transitions.map((t) => (
               <div key={t.at} aria-hidden title={`${t.name} [${t.in}, ${t.out})`} style={{ position: 'absolute', top: 0, bottom: 0, left: pct(t.in), width: pct(t.out - t.in), background: 'linear-gradient(90deg,transparent,#93B9DB55,transparent)', pointerEvents: 'none' }} />
             ))}
+            <div aria-hidden className="ed-playhead" style={{ left: pct(frame), width: `max(2px, ${pct(1)})` }} />
           </div>
+          <div id="ed-tx-readout" className="ed-readout">
+            <span className="ed-tc" title="record timecode, non-drop">{framesToTc(tl.record_start_frame + frame, TC_FPS)}</span>
+            <span className="num">rec frame {frame} / {LAST}</span>
+            <span className="ed-state" data-on={play ? 'y' : 'n'}>{playCopy}</span>
+            {pc ? (
+              <span>Event {pc.event} · {pc.name}{pc.speed !== 1 ? ` · ${pc.speed}x speed` : ''} ·{' '}
+                {pc.offline ? <b className="ed-offline">media offline</b> : null}
+                {pc.offline ? ` cut list says source ${srcLabel(sourceFrameAt(pc, frame))}` : `source ${srcLabel(sourceFrameAt(pc, frame))}`}
+                {' '}(offset {frame - pc.rec_in}{pc.speed !== 1 ? ` × ${pc.speed}` : ''})</span>
+            ) : null}
+            {band ? (
+              <span className="ed-band">{band.t.name} frame {frame - band.t.in + 1} of {band.t.out - band.t.in}:
+                {band.a ? ` A event ${band.a.event} source ${srcLabel(sourceFrameAt(band.a, frame))}` : ''}
+                {band.b ? ` · B event ${band.b.event} source ${srcLabel(sourceFrameAt(band.b, frame))}` : ''}</span>
+            ) : null}
+          </div>
+          <ul className="ed-keys" aria-label="Transport keys (focus the strip first)">
+            <li><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> reverse / stop / forward, again = 2x, 4x</li>
+            <li><kbd>Space</kbd> play / stop</li>
+            <li><kbd>←</kbd><kbd>→</kbd> 1 frame, <kbd>Shift</kbd> 10</li>
+            <li><kbd>↑</kbd><kbd>↓</kbd> prev / next edit</li>
+            <li><kbd>Home</kbd><kbd>End</kbd> first / last frame</li>
+            <li>click or drag to scrub</li>
+          </ul>
           <div role="group" aria-label="Continuity issue markers" style={{ position: 'relative', height: 30 }}>
             {issues.map((i, k) => (
               <button key={i.id} type="button" aria-pressed={sel === i.id} onClick={() => pick(i.id)}
