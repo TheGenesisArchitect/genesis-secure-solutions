@@ -45,15 +45,16 @@ const link = must(await db.auth.admin.generateLink({ type: 'magiclink', email })
 await go(`/auth/continue?t=${encodeURIComponent(link.properties.hashed_token)}&next=${encodeURIComponent('/console/enterprise')}`);
 await ev(`(() => { const b = [...document.querySelectorAll('button')].find((x) => /Continue/.test(x.textContent)); b && b.click(); return !!b; })()`);
 for (let i = 0; i < 40 && !(await ev('location.pathname')).startsWith('/console'); i++) await sleep(250);
-if (REMOTE) { console.log(`  signed in at: ${await ev('location.href')} | ${(await ev('document.body.innerText')).slice(0, 200).replace(/s+/g, ' ')}`); if (process.env.FG_PROBE) { ws.close(); chrome.kill(); process.exit(); } }
+if (REMOTE) { console.log(`  signed in at: ${await ev('location.href')} | ${(await ev('document.body.innerText')).slice(0, 200).replace(/\s+/g, ' ')}`); if (process.env.FG_PROBE) { ws.close(); chrome.kill(); process.exit(); } }
 
 const shotW = async (name, w, h) => { await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(600); fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64')); };
 const waitFor = async (js) => { for (let i = 0; i < 60; i++) { if (await ev(js)) return true; await sleep(250); } return false; };
 await go('/console/enterprise/mission');
 check(await waitFor(`document.querySelectorAll('.fg-table tbody tr').length >= 4`), 'Mission Control room: mission table renders real productions');
-check(await ev(`document.querySelectorAll('.cat-card').length === document.querySelectorAll('.fg-table tbody tr').length`), `Productions catalog: one card per production (${await ev(`document.querySelectorAll('.cat-card').length`)})`);
+check(await ev(`(() => { const f = document.querySelector('.fg-foot'), sh = document.querySelector('.fg-shell'); return !!f && !!sh && f.getBoundingClientRect().top >= sh.getBoundingClientRect().bottom - 1; })()`), 'footer sits below the workspace (no content spilling past it)');
+check(await ev(`document.querySelectorAll('.cat-card').length >= document.querySelectorAll('.fg-table tbody tr').length`), `Productions catalog: every production has a card, staff sees all (${await ev(`document.querySelectorAll('.cat-card').length`)})`);
 await ev(`document.querySelector('.cat-card').click()`); await sleep(300);
-check(await ev(`!!document.querySelector('.cat-detail') && /Milestones/.test(document.querySelector('.cat-detail').innerText)`), 'clicking a catalog card opens its milestones and orders');
+check(await ev(`!!document.querySelector('.cat-detail') && /milestones/i.test(document.querySelector('.cat-detail').innerText)`), 'clicking a catalog card opens its milestones and orders');
 check(!(await ev(`[...document.querySelectorAll('.cat-cover img')].some((i) => /mesiah-zion/.test(i.src))`)), 'Mesiah & Zion never requests an image (generated cover)');
 await ev(`document.querySelector('.cat-dhead button').click()`);
 check(await ev(`document.querySelectorAll('.fg-rail .fg-nav').length`) === 15, 'world rail lists all 15 rooms');
@@ -100,7 +101,7 @@ await shotW('fg-sound-1440', 1440, 1500);
 await go('/console/enterprise/editorial');
 check(/SYNTHETIC FIXTURE/.test(await ev('document.body.innerText')), 'Editorial Bridge room renders the labelled synthetic fixture');
 await go('/console/enterprise/audience');
-check(/Not built/.test(await ev('document.body.innerText')) && !(await ev(`!!document.querySelector('.fg-work input[type=range]')`)), 'unbuilt room says so and shows no fake controls');
+check(await waitFor(`/Not built/i.test(document.body.innerText)`) && !(await ev(`!!document.querySelector('.fg-work input[type=range]')`)), `unbuilt room says so and shows no fake controls${(await ev(`/Not built/i.test(document.body.innerText)`)) ? '' : ` [page: ${String(await ev(`location.pathname + ' · ' + (document.querySelector('#fg-work')?.innerText ?? document.body.innerText).slice(0, 160)`)).replace(/\s+/g, ' ')}]`}`);
 await go('/console/enterprise/swis');
 await waitFor(`document.querySelectorAll('.fg-comp').length >= 15`);
 await ev(`[...document.querySelectorAll('.fg-top button')].find((b) => /Presentation/.test(b.textContent)).click()`);

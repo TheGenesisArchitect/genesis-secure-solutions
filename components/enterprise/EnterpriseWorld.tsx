@@ -27,22 +27,29 @@ const STATE: Record<SwisState, { label: string; hint: string }> = {
 };
 const RANK: SwisState[] = ['blocked', 'unknown', 'stale', 'building', 'validating', 'planned', 'integrated', 'operational'];
 
-function useSnapshot<T>(url: string, ms: number) {
+// url null = don't fetch yet (presentation mode not known). When the url changes (staff <-> presentation) the old data is
+// cleared at once and any response still in flight for the old url is dropped, so a staff snapshot can never land on a
+// presentation screen (it used to: the old data stayed up, and a slow staff response could overwrite the projection).
+function useSnapshot<T>(url: string | null, ms: number) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [at, setAt] = useState(0);
-  const load = useCallback(async () => {
-    try {
-      const r = await fetch(url, { cache: 'no-store' });
-      if (!r.ok) throw new Error(r.status === 401 ? 'Signed out' : r.status === 503 ? 'No snapshot yet' : `HTTP ${r.status}`);
-      setData((await r.json()) as T); setErr(null); setAt(Date.now());
-    } catch (e) { setErr((e as Error).message); }
-  }, [url]);
   useEffect(() => {
+    setData(null); setErr(null); setAt(0);
+    if (!url) return;
+    let alive = true;
+    const load = async () => {
+      try {
+        const r = await fetch(url, { cache: 'no-store' });
+        if (!r.ok) throw new Error(r.status === 401 ? 'Signed out' : r.status === 503 ? 'No snapshot yet' : `HTTP ${r.status}`);
+        const j = (await r.json()) as T;
+        if (alive) { setData(j); setErr(null); setAt(Date.now()); }
+      } catch (e) { if (alive) setErr((e as Error).message); }
+    };
     load();
     const t = setInterval(() => document.visibilityState === 'visible' && load(), ms);
-    return () => clearInterval(t);
-  }, [load, ms]);
+    return () => { alive = false; clearInterval(t); };
+  }, [url, ms]);
   return { data, err, at };
 }
 
@@ -60,7 +67,10 @@ function Lamp({ state, small }: { state: SwisState | string; small?: boolean }) 
 
 export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }) {
   const router = useRouter();
-  const [present, setPresent] = useState(false);
+  // null until read from storage: nothing is fetched or shown before we know whether the screen is being presented.
+  const [presentState, setPresent] = useState<boolean | null>(null);
+  const present = presentState !== false;   // unknown counts as presenting (fail closed)
+  const known = presentState !== null;
   const [now, setNow] = useState(() => Date.now());
   const [sel, setSel] = useState<string | null>(null);
   const [helixMsg, setHelixMsg] = useState<string>('Helix is connected to every room, department, production and order. Type a command (open engineering · inspect cp.orders · open agents) or ask anything: he answers from the live enterprise.');
@@ -69,9 +79,9 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   useEffect(() => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: present })); }, [present]);
   useEffect(() => () => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: false })); }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
-  const mission = useSnapshot<MissionState>(`/api/console/mission${present ? '?view=present' : ''}`, 4000);
-  const swis = useSnapshot<Swis>(`/api/console/swis${present ? '?view=present' : ''}`, 30000);
-  const sonic = useSnapshot<SonicForgeData>(`/api/console/sonicforge${present ? '?view=present' : ''}`, 60000);
+  const mission = useSnapshot<MissionState>(known ? `/api/console/mission${present ? '?view=present' : ''}` : null, 4000);
+  const swis = useSnapshot<Swis>(known ? `/api/console/swis${present ? '?view=present' : ''}` : null, 30000);
+  const sonic = useSnapshot<SonicForgeData>(known ? `/api/console/sonicforge${present ? '?view=present' : ''}` : null, 60000);
   const cur = rooms.find((r) => r.id === room) ?? rooms[0];
   const go = useCallback((id: string) => router.push(`/console/enterprise/${id}`), [router]);
   const togglePresent = () => setPresent((p) => { localStorage.setItem('fg.present', p ? '0' : '1'); return !p; });

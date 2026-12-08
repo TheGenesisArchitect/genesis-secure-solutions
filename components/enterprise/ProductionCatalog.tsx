@@ -26,7 +26,8 @@ function Cover({ p, present }: { p: MProject; present: boolean }) {
 }
 
 export function ProductionCatalog({ m, present, now, links }: { m: MissionState; present: boolean; now: number; links?: Record<string, string> }) {
-  const prods = m.projects.filter((p) => present || p.sample !== false);
+  // Staff sees every production; the presentation projection already carries only the operator-approved samples.
+  const prods = m.projects;
   const [openSlug, setOpenSlug] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const opened = prods.find((p) => p.slug === openSlug) ?? null;
