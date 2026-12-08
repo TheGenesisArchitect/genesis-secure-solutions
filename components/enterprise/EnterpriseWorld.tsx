@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
+import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
 import { EnterpriseBrain, brainNodeFor } from '@/components/enterprise/EnterpriseBrain';
 import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
 import type { MissionState, MOrder } from '@/lib/mission';
@@ -157,6 +158,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
           {cur.id === 'swis' ? <SwisRoom s={swis.data} err={swis.err} present={present} sel={sel} setSel={setSel} now={now} /> : null}
           {cur.id === 'agents' ? <AgentsUniverse m={mission.data} now={now} present={present} roomHref={roomHref} /> : null}
           {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
+          {cur.id === 'editorial' ? <EditorialBridge present={present} /> : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>
         <aside className="fg-dock" aria-label="Helix">

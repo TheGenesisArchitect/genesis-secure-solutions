@@ -1,0 +1,1438 @@
+{
+ "schema": "genovus.editorial.room-fixture/v1",
+ "synthetic": true,
+ "source": {
+  "repo": "genovus-editorial-bridge",
+  "commit": "035ef6e",
+  "run": "run_20261208T143600Z",
+  "artifacts_sha256": {
+   "bins.json": "13410cb7250ac148607959f398d3ccb8398fa698aa8c853924cbffb9fdbd9e49",
+   "continuity_issues.json": "e9bd5575f456fe9020e2c0e3510f8dc4056388de4dbbe31078599f046849df37",
+   "cut_v001.otio": "07f11f7bc4479dd9dbe0cf4798fe3e0a5061ec195df51cf47e6aca474b2dc376",
+   "cut_v001_issues.edl": "66a9d58a2db22eda832b97b876b5d07cda3f1fb9eb62959e050fe24467eb42a3",
+   "cut_v001_issues.otio": "44eb7a6757aec77235436190f0d378de62768846659c8c8908673c34a1b75d4b",
+   "cut_v001_issues.xml": "34ac68710408fa93082f3806e60be6aee79f7955740514e5abba544a75c0400f",
+   "intake_manifest.json": "f52e75f0fb8f6f83b5450766a8cc09e3151ab0f523c770fa70e2df823da80ad3",
+   "roundtrip_loss_report.json": "49d294aad6a2ba41f26f32a27f4884b15b73e26c7bcf1feeac32abb9bca93990",
+   "slice_requests.json": "f59653fadcec1a3c495fe8de07c618b0379f2906696a3bfd6e45d657f83c4af6"
+  }
+ },
+ "version_pin": {
+  "cut": "cut_v001.otio",
+  "cut_version": "v001",
+  "otio_sha256": "07f11f7bc4479dd9dbe0cf4798fe3e0a5061ec195df51cf47e6aca474b2dc376"
+ },
+ "timeline": {
+  "name": "SYNTHETIC_FIXTURE_CUT",
+  "label": "SYNTHETIC editor cut - stands in for a Premiere delivery",
+  "rate": "24000/1001",
+  "nominal_tc_fps": 24,
+  "record_start_frame": 86400,
+  "record_start_tc": "01:00:00:00",
+  "total_frames": 218,
+  "end_tc": "01:00:09:02",
+  "clips": [
+   {
+    "event": 1,
+    "name": "A001C002_SC01_TK02",
+    "media_id": "gm_2d3d09c087fc0e61",
+    "reel": "A001",
+    "offline": false,
+    "src_in": 86652,
+    "src_tc_in": "01:00:10:12",
+    "dur": 48,
+    "rec_in": 0,
+    "rec_out": 48,
+    "rec_tc_in": "01:00:00:00",
+    "rec_tc_out": "01:00:02:00",
+    "speed": 1.0,
+    "effects": [],
+    "markers": [
+     "EDITOR: hold on slate for pace"
+    ]
+   },
+   {
+    "event": 2,
+    "name": "A001C003_SC02_TK01",
+    "media_id": "gm_02bb6b5dd28cf608",
+    "reel": "A001",
+    "offline": false,
+    "src_in": 86920,
+    "src_tc_in": "01:00:21:16",
+    "dur": 2,
+    "rec_in": 48,
+    "rec_out": 50,
+    "rec_tc_in": "01:00:02:00",
+    "rec_tc_out": "01:00:02:02",
+    "speed": 1.0,
+    "effects": [],
+    "markers": []
+   },
+   {
+    "event": 3,
+    "name": "A002C001_SC02_TK02",
+    "media_id": "gm_326d0b7e5801c935",
+    "reel": "A002",
+    "offline": false,
+    "src_in": 172810,
+    "src_tc_in": "02:00:00:10",
+    "dur": 48,
+    "rec_in": 50,
+    "rec_out": 98,
+    "rec_tc_in": "01:00:02:02",
+    "rec_tc_out": "01:00:04:02",
+    "speed": 1.0,
+    "effects": [],
+    "markers": []
+   },
+   {
+    "event": 4,
+    "name": "A002C002_SC03_TK01",
+    "media_id": "gm_ff809116f6721219",
+    "reel": "A002",
+    "offline": false,
+    "src_in": 173060,
+    "src_tc_in": "02:00:10:20",
+    "dur": 36,
+    "rec_in": 98,
+    "rec_out": 134,
+    "rec_tc_in": "01:00:04:02",
+    "rec_tc_out": "01:00:05:14",
+    "speed": 2.0,
+    "effects": [
+     "LinearTimeWarp x2"
+    ],
+    "markers": []
+   },
+   {
+    "event": 5,
+    "name": "A002C001_SC02_TK02",
+    "media_id": "gm_326d0b7e5801c935",
+    "reel": "A002",
+    "offline": false,
+    "src_in": 172850,
+    "src_tc_in": "02:00:02:02",
+    "dur": 24,
+    "rec_in": 134,
+    "rec_out": 158,
+    "rec_tc_in": "01:00:05:14",
+    "rec_tc_out": "01:00:06:14",
+    "speed": 1.0,
+    "effects": [],
+    "markers": []
+   },
+   {
+    "event": 6,
+    "name": "A002C009_SC03_TK02",
+    "media_id": null,
+    "reel": "A002",
+    "offline": true,
+    "src_in": 173520,
+    "src_tc_in": "02:00:30:00",
+    "dur": 24,
+    "rec_in": 158,
+    "rec_out": 182,
+    "rec_tc_in": "01:00:06:14",
+    "rec_tc_out": "01:00:07:14",
+    "speed": 1.0,
+    "effects": [],
+    "markers": []
+   },
+   {
+    "event": 7,
+    "name": "A002C003_SC03_TK03",
+    "media_id": "gm_3d88776b900560c0",
+    "reel": "A002",
+    "offline": false,
+    "src_in": 173280,
+    "src_tc_in": "02:00:20:00",
+    "dur": 36,
+    "rec_in": 182,
+    "rec_out": 218,
+    "rec_tc_in": "01:00:07:14",
+    "rec_tc_out": "01:00:09:02",
+    "speed": 1.0,
+    "effects": [
+     "Lumetri Color"
+    ],
+    "markers": []
+   }
+  ],
+  "transitions": [
+   {
+    "name": "Cross Dissolve",
+    "at": 98,
+    "in": 92,
+    "out": 104
+   }
+  ],
+  "markers": [
+   {
+    "name": "EDITOR: music cue in",
+    "in": 50,
+    "out": 51,
+    "color": "GREEN",
+    "tc_in": "01:00:02:02"
+   },
+   {
+    "name": "GENOVUS CI-001 flash_frame",
+    "in": 48,
+    "out": 50,
+    "color": "RED",
+    "tc_in": "01:00:02:00"
+   },
+   {
+    "name": "GENOVUS CI-002 source_reuse",
+    "in": 134,
+    "out": 142,
+    "color": "RED",
+    "tc_in": "01:00:05:14"
+   },
+   {
+    "name": "GENOVUS CI-003 offline_media",
+    "in": 158,
+    "out": 182,
+    "color": "RED",
+    "tc_in": "01:00:06:14"
+   },
+   {
+    "name": "GENOVUS CI-004 prop_continuity",
+    "in": 98,
+    "out": 134,
+    "color": "RED",
+    "tc_in": "01:00:04:02"
+   },
+   {
+    "name": "GENOVUS CI-005 grade_continuity",
+    "in": 182,
+    "out": 218,
+    "color": "RED",
+    "tc_in": "01:00:07:14"
+   }
+  ]
+ },
+ "intake": {
+  "label": "SYNTHETIC FIXTURE - generated test media, not a client delivery",
+  "generated_at": "2026-12-08T14:36:02+00:00",
+  "media": [
+   {
+    "media_id": "gm_4b5d14bbd1ec5227",
+    "reel": "A001",
+    "filename": "A001C001_SC01_TK01.mov",
+    "size_bytes": 4987951,
+    "sha256": "4b5d14bbd1ec52276310f66819314e61a45bb213f29eeb5a317fa352e60d2cc6",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     },
+     "frames": 96
+    },
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "fps": 23.976024,
+     "nominal_tc_fps": 24,
+     "start_tc": "01:00:00:00",
+     "start_frame": 86400
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "policy": "read-only: never write, rename, move or re-encode in place",
+    "slate": {
+     "scene": "01",
+     "take": "01",
+     "source": "filename"
+    },
+    "proxy": {
+     "filename": "A001C001_SC01_TK01_PROXY.mp4",
+     "sha256": "8daec2a841e774de75bd4a1607d571b7fe79016f662b7dbc35ce2a27f93b707f",
+     "width": 960,
+     "height": 540,
+     "codec": "h264",
+     "audio_tracks": 1
+    }
+   },
+   {
+    "media_id": "gm_2d3d09c087fc0e61",
+    "reel": "A001",
+    "filename": "A001C002_SC01_TK02.mov",
+    "size_bytes": 4990663,
+    "sha256": "2d3d09c087fc0e61947788a31ec85450f5ec3b0910f9f3760ac8bb7548b4894a",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     },
+     "frames": 96
+    },
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "fps": 23.976024,
+     "nominal_tc_fps": 24,
+     "start_tc": "01:00:10:00",
+     "start_frame": 86640
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "policy": "read-only: never write, rename, move or re-encode in place",
+    "slate": {
+     "scene": "01",
+     "take": "02",
+     "source": "filename"
+    },
+    "proxy": {
+     "filename": "A001C002_SC01_TK02_PROXY.mp4",
+     "sha256": "36280be639b2715dbd7e0b8a38a9cfd1a4c9e750c8833eac52bb6f934cad10dd",
+     "width": 960,
+     "height": 540,
+     "codec": "h264",
+     "audio_tracks": 1
+    }
+   },
+   {
+    "media_id": "gm_02bb6b5dd28cf608",
+    "reel": "A001",
+    "filename": "A001C003_SC02_TK01.mov",
+    "size_bytes": 1789647,
+    "sha256": "02bb6b5dd28cf608e7b6b19cd1727f14f618e24f3a3c247afb814cdb8dc116be",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     },
+     "frames": 96
+    },
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "fps": 23.976024,
+     "nominal_tc_fps": 24,
+     "start_tc": "01:00:20:00",
+     "start_frame": 86880
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "policy": "read-only: never write, rename, move or re-encode in place",
+    "slate": {
+     "scene": "02",
+     "take": "01",
+     "source": "filename"
+    },
+    "proxy": {
+     "filename": "A001C003_SC02_TK01_PROXY.mp4",
+     "sha256": "660a64ae774421c96ce86de22c45f53517dcfd71f6b7179a1e79c1e9c989ce85",
+     "width": 960,
+     "height": 540,
+     "codec": "h264",
+     "audio_tracks": 1
+    }
+   },
+   {
+    "media_id": "gm_326d0b7e5801c935",
+    "reel": "A002",
+    "filename": "A002C001_SC02_TK02.mov",
+    "size_bytes": 1789658,
+    "sha256": "326d0b7e5801c9356af42635b1a07bb4e07f36d392a82b7303a2200905afff0c",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     },
+     "frames": 96
+    },
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "fps": 23.976024,
+     "nominal_tc_fps": 24,
+     "start_tc": "02:00:00:00",
+     "start_frame": 172800
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "policy": "read-only: never write, rename, move or re-encode in place",
+    "slate": {
+     "scene": "02",
+     "take": "02",
+     "source": "filename"
+    },
+    "proxy": {
+     "filename": "A002C001_SC02_TK02_PROXY.mp4",
+     "sha256": "ef951145c883858aa19b9afd9191f009ebdeb8253b60672db7af93485f8e4d34",
+     "width": 960,
+     "height": 540,
+     "codec": "h264",
+     "audio_tracks": 1
+    }
+   },
+   {
+    "media_id": "gm_ff809116f6721219",
+    "reel": "A002",
+    "filename": "A002C002_SC03_TK01.mov",
+    "size_bytes": 6365898,
+    "sha256": "ff809116f6721219c44501cc86fa47af65c0b1d17014a72daddc021fe085de97",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     },
+     "frames": 96
+    },
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "fps": 23.976024,
+     "nominal_tc_fps": 24,
+     "start_tc": "02:00:10:00",
+     "start_frame": 173040
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "policy": "read-only: never write, rename, move or re-encode in place",
+    "slate": {
+     "scene": "03",
+     "take": "01",
+     "source": "filename"
+    },
+    "proxy": {
+     "filename": "A002C002_SC03_TK01_PROXY.mp4",
+     "sha256": "3236f6991331779a31248c4bc2eef67715ca59c40829b2e232ce34b34877da4c",
+     "width": 960,
+     "height": 540,
+     "codec": "h264",
+     "audio_tracks": 1
+    }
+   },
+   {
+    "media_id": "gm_3d88776b900560c0",
+    "reel": "A002",
+    "filename": "A002C003_SC03_TK03.mov",
+    "size_bytes": 1789751,
+    "sha256": "3d88776b900560c04ae845ec42c9afaefb62b6ba1fd84f868888118e9fa51fe5",
+    "container": "mov,mp4,m4a,3gp,3g2,mj2",
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     },
+     "frames": 96
+    },
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "fps": 23.976024,
+     "nominal_tc_fps": 24,
+     "start_tc": "02:00:20:00",
+     "start_frame": 173280
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "policy": "read-only: never write, rename, move or re-encode in place",
+    "slate": {
+     "scene": "03",
+     "take": "03",
+     "source": "filename"
+    },
+    "proxy": {
+     "filename": "A002C003_SC03_TK03_PROXY.mp4",
+     "sha256": "e4291c0633cfa4d1f11704eea2f6f35f7f14a1badf0d1cc680667c482df47857",
+     "width": 960,
+     "height": 540,
+     "codec": "h264",
+     "audio_tracks": 1
+    }
+   }
+  ],
+  "proxy_map": {
+   "immutable": true,
+   "rule": "mapping is keyed by content hash; a proxy or original whose hash changes is a NEW asset, never a re-link",
+   "pairs": [
+    {
+     "media_id": "gm_4b5d14bbd1ec5227",
+     "original_sha256": "4b5d14bbd1ec52276310f66819314e61a45bb213f29eeb5a317fa352e60d2cc6",
+     "proxy_sha256": "8daec2a841e774de75bd4a1607d571b7fe79016f662b7dbc35ce2a27f93b707f"
+    },
+    {
+     "media_id": "gm_2d3d09c087fc0e61",
+     "original_sha256": "2d3d09c087fc0e61947788a31ec85450f5ec3b0910f9f3760ac8bb7548b4894a",
+     "proxy_sha256": "36280be639b2715dbd7e0b8a38a9cfd1a4c9e750c8833eac52bb6f934cad10dd"
+    },
+    {
+     "media_id": "gm_02bb6b5dd28cf608",
+     "original_sha256": "02bb6b5dd28cf608e7b6b19cd1727f14f618e24f3a3c247afb814cdb8dc116be",
+     "proxy_sha256": "660a64ae774421c96ce86de22c45f53517dcfd71f6b7179a1e79c1e9c989ce85"
+    },
+    {
+     "media_id": "gm_326d0b7e5801c935",
+     "original_sha256": "326d0b7e5801c9356af42635b1a07bb4e07f36d392a82b7303a2200905afff0c",
+     "proxy_sha256": "ef951145c883858aa19b9afd9191f009ebdeb8253b60672db7af93485f8e4d34"
+    },
+    {
+     "media_id": "gm_ff809116f6721219",
+     "original_sha256": "ff809116f6721219c44501cc86fa47af65c0b1d17014a72daddc021fe085de97",
+     "proxy_sha256": "3236f6991331779a31248c4bc2eef67715ca59c40829b2e232ce34b34877da4c"
+    },
+    {
+     "media_id": "gm_3d88776b900560c0",
+     "original_sha256": "3d88776b900560c04ae845ec42c9afaefb62b6ba1fd84f868888118e9fa51fe5",
+     "proxy_sha256": "e4291c0633cfa4d1f11704eea2f6f35f7f14a1badf0d1cc680667c482df47857"
+    }
+   ]
+  }
+ },
+ "bins": {
+  "schema": "genovus.editorial.bins/v1",
+  "synthetic": true,
+  "bin_source": "filename slate pattern <REEL>C<clip>_SC<scene>_TK<take> (no slate OCR)",
+  "category_method": "heuristic-v0 (single 32x18 proxy frame: saturation / luma spread / edge density)",
+  "needs_review_below": 0.75,
+  "scenes": {
+   "SC01": {
+    "TK01": [
+     {
+      "media_id": "gm_4b5d14bbd1ec5227",
+      "filename": "A001C001_SC01_TK01.mov",
+      "reel": "A001",
+      "visual_category": {
+       "suggestion": "graphic / test pattern",
+       "confidence": 0.85,
+       "needs_review": false,
+       "method": "heuristic-v0 (single 32x18 proxy frame: saturation / luma spread / edge density)",
+       "features": {
+        "mean_saturation": 0.881,
+        "luma_spread": 76.3,
+        "edge_density": 0.149,
+        "mean_luma": 125.7
+       }
+      }
+     }
+    ],
+    "TK02": [
+     {
+      "media_id": "gm_2d3d09c087fc0e61",
+      "filename": "A001C002_SC01_TK02.mov",
+      "reel": "A001",
+      "visual_category": {
+       "suggestion": "graphic / test pattern",
+       "confidence": 0.85,
+       "needs_review": false,
+       "method": "heuristic-v0 (single 32x18 proxy frame: saturation / luma spread / edge density)",
+       "features": {
+        "mean_saturation": 0.881,
+        "luma_spread": 76.3,
+        "edge_density": 0.151,
+        "mean_luma": 125.7
+       }
+      }
+     }
+    ]
+   },
+   "SC02": {
+    "TK01": [
+     {
+      "media_id": "gm_02bb6b5dd28cf608",
+      "filename": "A001C003_SC02_TK01.mov",
+      "reel": "A001",
+      "visual_category": {
+       "suggestion": "graphic / test pattern",
+       "confidence": 0.68,
+       "needs_review": true,
+       "method": "heuristic-v0 (single 32x18 proxy frame: saturation / luma spread / edge density)",
+       "features": {
+        "mean_saturation": 0.44,
+        "luma_spread": 72.2,
+        "edge_density": 0.071,
+        "mean_luma": 89.7
+       }
+      }
+     }
+    ],
+    "TK02": [
+     {
+      "media_id": "gm_326d0b7e5801c935",
+      "filename": "A002C001_SC02_TK02.mov",
+      "reel": "A002",
+      "visual_category": {
+       "suggestion": "graphic / test pattern",
+       "confidence": 0.68,
+       "needs_review": true,
+       "method": "heuristic-v0 (single 32x18 proxy frame: saturation / luma spread / edge density)",
+       "features": {
+        "mean_saturation": 0.439,
+        "luma_spread": 72.2,
+        "edge_density": 0.071,
+        "mean_luma": 89.8
+       }
+      }
+     }
+    ]
+   },
+   "SC03": {
+    "TK01": [
+     {
+      "media_id": "gm_ff809116f6721219",
+      "filename": "A002C002_SC03_TK01.mov",
+      "reel": "A002",
+      "visual_category": {
+       "suggestion": "general coverage",
+       "confidence": 0.4,
+       "needs_review": true,
+       "method": "heuristic-v0 (single 32x18 proxy frame: saturation / luma spread / edge density)",
+       "features": {
+        "mean_saturation": 0.372,
+        "luma_spread": 29.8,
+        "edge_density": 0.043,
+        "mean_luma": 138.9
+       }
+      }
+     }
+    ],
+    "TK03": [
+     {
+      "media_id": "gm_3d88776b900560c0",
+      "filename": "A002C003_SC03_TK03.mov",
+      "reel": "A002",
+      "visual_category": {
+       "suggestion": "plate / flat field",
+       "confidence": 0.85,
+       "needs_review": false,
+       "method": "heuristic-v0 (single 32x18 proxy frame: saturation / luma spread / edge density)",
+       "features": {
+        "mean_saturation": 0.066,
+        "luma_spread": 3.0,
+        "edge_density": 0.003,
+        "mean_luma": 68.6
+       }
+      }
+     }
+    ]
+   }
+  },
+  "unbinned": []
+ },
+ "continuity": {
+  "range_convention": "[in, out) native frames at 24000/1001 NDF; record TC starts 01:00:00:00",
+  "decision_values": [
+   "keep",
+   "must-fix",
+   "editor-fix",
+   "Genovus-fix"
+  ],
+  "detectors": {
+   "flash_frame": "clip <= 2 frames",
+   "source_reuse": "overlapping source ranges of the same media",
+   "offline_media": "media not in intake manifest"
+  },
+  "issues": [
+   {
+    "id": "CI-001",
+    "kind": "flash_frame",
+    "origin": "detected:flash_frame(<=2f)",
+    "note": "2-frame clip - likely leftover trim",
+    "event": 2,
+    "clip": "A001C003_SC02_TK01",
+    "media_id": "gm_02bb6b5dd28cf608",
+    "reel": "A001",
+    "speed": 1.0,
+    "handles": 12,
+    "decision": "editor-fix",
+    "suggested_decision": "editor-fix",
+    "decided_by": "SYNTHETIC fixture reviewer",
+    "marker": "GENOVUS CI-001 flash_frame",
+    "record": {
+     "in": 48,
+     "out": 50,
+     "duration": 2,
+     "convention": "[in, out)",
+     "tc_in": "01:00:02:00",
+     "tc_out_exclusive": "01:00:02:02",
+     "tc_last_frame_inclusive": "01:00:02:01"
+    },
+    "source": {
+     "in": 86920,
+     "out": 86922,
+     "duration": 2,
+     "convention": "[in, out)",
+     "tc_in": "01:00:21:16",
+     "tc_out_exclusive": "01:00:21:18",
+     "tc_last_frame_inclusive": "01:00:21:17",
+     "frames_relative_to": "absolute source TC frame count"
+    },
+    "source_consumed": {
+     "in": 86920,
+     "out": 86922,
+     "duration": 2,
+     "convention": "[in, out)",
+     "tc_in": "01:00:21:16",
+     "tc_out_exclusive": "01:00:21:18",
+     "tc_last_frame_inclusive": "01:00:21:17"
+    }
+   },
+   {
+    "id": "CI-002",
+    "kind": "source_reuse",
+    "origin": "detected:source_reuse",
+    "note": "source frames reused (also event 3) - repeated action",
+    "event": 5,
+    "clip": "A002C001_SC02_TK02",
+    "media_id": "gm_326d0b7e5801c935",
+    "reel": "A002",
+    "speed": 1.0,
+    "handles": 12,
+    "decision": "must-fix",
+    "suggested_decision": "must-fix",
+    "decided_by": "SYNTHETIC fixture reviewer",
+    "marker": "GENOVUS CI-002 source_reuse",
+    "record": {
+     "in": 134,
+     "out": 142,
+     "duration": 8,
+     "convention": "[in, out)",
+     "tc_in": "01:00:05:14",
+     "tc_out_exclusive": "01:00:05:22",
+     "tc_last_frame_inclusive": "01:00:05:21"
+    },
+    "source": {
+     "in": 172850,
+     "out": 172858,
+     "duration": 8,
+     "convention": "[in, out)",
+     "tc_in": "02:00:02:02",
+     "tc_out_exclusive": "02:00:02:10",
+     "tc_last_frame_inclusive": "02:00:02:09",
+     "frames_relative_to": "absolute source TC frame count"
+    },
+    "source_consumed": {
+     "in": 172850,
+     "out": 172858,
+     "duration": 8,
+     "convention": "[in, out)",
+     "tc_in": "02:00:02:02",
+     "tc_out_exclusive": "02:00:02:10",
+     "tc_last_frame_inclusive": "02:00:02:09"
+    }
+   },
+   {
+    "id": "CI-003",
+    "kind": "offline_media",
+    "origin": "detected:offline_media",
+    "note": "media A002C009_SC03_TK02 not in intake manifest",
+    "event": 6,
+    "clip": "A002C009_SC03_TK02",
+    "media_id": null,
+    "reel": "A002",
+    "speed": 1.0,
+    "handles": 12,
+    "decision": "must-fix",
+    "suggested_decision": "must-fix",
+    "decided_by": "SYNTHETIC fixture reviewer",
+    "marker": "GENOVUS CI-003 offline_media",
+    "record": {
+     "in": 158,
+     "out": 182,
+     "duration": 24,
+     "convention": "[in, out)",
+     "tc_in": "01:00:06:14",
+     "tc_out_exclusive": "01:00:07:14",
+     "tc_last_frame_inclusive": "01:00:07:13"
+    },
+    "source": {
+     "in": 173520,
+     "out": 173544,
+     "duration": 24,
+     "convention": "[in, out)",
+     "tc_in": "02:00:30:00",
+     "tc_out_exclusive": "02:00:31:00",
+     "tc_last_frame_inclusive": "02:00:30:23",
+     "frames_relative_to": "absolute source TC frame count"
+    },
+    "source_consumed": {
+     "in": 173520,
+     "out": 173544,
+     "duration": 24,
+     "convention": "[in, out)",
+     "tc_in": "02:00:30:00",
+     "tc_out_exclusive": "02:00:31:00",
+     "tc_last_frame_inclusive": "02:00:30:23"
+    }
+   },
+   {
+    "id": "CI-004",
+    "kind": "prop_continuity",
+    "origin": "registered:reviewer-note (no detector)",
+    "note": "REGISTERED ONLY (no detector): reviewer note - prop changes hands across the SC02->SC03 dissolve",
+    "event": 4,
+    "clip": "A002C002_SC03_TK01",
+    "media_id": "gm_ff809116f6721219",
+    "reel": "A002",
+    "speed": 2.0,
+    "handles": 12,
+    "decision": "keep",
+    "suggested_decision": "Genovus-fix",
+    "decided_by": "SYNTHETIC fixture reviewer",
+    "marker": "GENOVUS CI-004 prop_continuity",
+    "record": {
+     "in": 98,
+     "out": 134,
+     "duration": 36,
+     "convention": "[in, out)",
+     "tc_in": "01:00:04:02",
+     "tc_out_exclusive": "01:00:05:14",
+     "tc_last_frame_inclusive": "01:00:05:13"
+    },
+    "source": {
+     "in": 173060,
+     "out": 173096,
+     "duration": 36,
+     "convention": "[in, out)",
+     "tc_in": "02:00:10:20",
+     "tc_out_exclusive": "02:00:12:08",
+     "tc_last_frame_inclusive": "02:00:12:07",
+     "frames_relative_to": "absolute source TC frame count"
+    },
+    "source_consumed": {
+     "in": 173060,
+     "out": 173132,
+     "duration": 72,
+     "convention": "[in, out)",
+     "tc_in": "02:00:10:20",
+     "tc_out_exclusive": "02:00:13:20",
+     "tc_last_frame_inclusive": "02:00:13:19"
+    }
+   },
+   {
+    "id": "CI-005",
+    "kind": "grade_continuity",
+    "origin": "registered:reviewer-note (no detector)",
+    "note": "REGISTERED ONLY (no detector): Lumetri look on SC03_TK03 does not match SC03_TK01 - regrade from originals",
+    "event": 7,
+    "clip": "A002C003_SC03_TK03",
+    "media_id": "gm_3d88776b900560c0",
+    "reel": "A002",
+    "speed": 1.0,
+    "handles": 12,
+    "decision": "Genovus-fix",
+    "suggested_decision": "Genovus-fix",
+    "decided_by": "SYNTHETIC fixture reviewer",
+    "marker": "GENOVUS CI-005 grade_continuity",
+    "record": {
+     "in": 182,
+     "out": 218,
+     "duration": 36,
+     "convention": "[in, out)",
+     "tc_in": "01:00:07:14",
+     "tc_out_exclusive": "01:00:09:02",
+     "tc_last_frame_inclusive": "01:00:09:01"
+    },
+    "source": {
+     "in": 173280,
+     "out": 173316,
+     "duration": 36,
+     "convention": "[in, out)",
+     "tc_in": "02:00:20:00",
+     "tc_out_exclusive": "02:00:21:12",
+     "tc_last_frame_inclusive": "02:00:21:11",
+     "frames_relative_to": "absolute source TC frame count"
+    },
+    "source_consumed": {
+     "in": 173280,
+     "out": 173316,
+     "duration": 36,
+     "convention": "[in, out)",
+     "tc_in": "02:00:20:00",
+     "tc_out_exclusive": "02:00:21:12",
+     "tc_last_frame_inclusive": "02:00:21:11"
+    }
+   }
+  ]
+ },
+ "roundtrip": {
+  "source_summary": {
+   "record_start_frame": 86400,
+   "video_tracks": 1,
+   "audio_tracks": 1,
+   "transitions": [
+    {
+     "name": "Cross Dissolve",
+     "in": 6,
+     "out": 6
+    }
+   ],
+   "timeline_markers": [
+    "EDITOR: music cue in",
+    "GENOVUS CI-001 flash_frame",
+    "GENOVUS CI-002 source_reuse",
+    "GENOVUS CI-003 offline_media",
+    "GENOVUS CI-004 prop_continuity",
+    "GENOVUS CI-005 grade_continuity"
+   ],
+   "clip_markers": [
+    "EDITOR: hold on slate for pace"
+   ],
+   "timeline_metadata_genovus": true,
+   "markers_with_genovus_metadata": 5,
+   "clip_count": 7
+  },
+  "formats": {
+   "otio_json": {
+    "adapter": "otio_json",
+    "documented_untested_limits": [],
+    "file": "cut_v001_issues.otio",
+    "diff": {
+     "equal_on_survivable": true,
+     "survived": [
+      "sequence start frame 86400",
+      "video clip names, media targets, source [in,out) and record [in,out) frames (exact)",
+      "speed change (LinearTimeWarp): ['LinearTimeWarp:LinearTimeWarp']",
+      "generic effect: ['Effect:Lumetri Color']",
+      "transitions: [{'name': 'Cross Dissolve', 'in': 6, 'out': 6}]",
+      "timeline/track markers: 6",
+      "clip markers: 1"
+     ],
+     "lost": [],
+     "changed": []
+    },
+    "status": "ok"
+   },
+   "fcp_xml": {
+    "adapter": "fcp_xml",
+    "documented_untested_limits": [
+     "Premiere-specific effects (Lumetri, Warp Stabilizer) are opaque filters at best",
+     "nested sequences / multicam flatten or lose structure",
+     "audio keyframes/levels and per-clip audio channel mapping"
+    ],
+    "file": "cut_v001_issues.xml",
+    "diff": {
+     "equal_on_survivable": true,
+     "survived": [
+      "sequence start frame 86400",
+      "video clip names, media targets, source [in,out) and record [in,out) frames (exact)",
+      "transitions: [{'name': 'Cross Dissolve', 'in': 6, 'out': 6}]",
+      "timeline/track markers: 6",
+      "clip markers: 1"
+     ],
+     "lost": [
+      "speed change (LinearTimeWarp): wrote ['LinearTimeWarp:LinearTimeWarp'], read back []",
+      "generic effect: wrote ['Effect:Lumetri Color'], read back []",
+      "Genovus timeline metadata (issue decisions, version pin)",
+      "issue marker metadata (issue_id/decision): 5 -> 0 markers (marker names still carry the issue id)",
+      "Genovus clip metadata (media_id/reel/event): 7 -> 0 clips"
+     ],
+     "changed": []
+    },
+    "status": "ok"
+   },
+   "cmx_3600": {
+    "adapter": "cmx_3600",
+    "documented_untested_limits": [
+     "only one video track per EDL; audio limited to A/A2 style channels",
+     "reel names are limited (8 chars in strict CMX)",
+     "no effects other than dissolve/wipe/M2 speed; no metadata; markers only as comments"
+    ],
+    "file": "cut_v001_issues.edl",
+    "diff": {
+     "equal_on_survivable": false,
+     "survived": [],
+     "lost": [
+      "audio tracks 1 -> 0",
+      "speed change (LinearTimeWarp): wrote ['LinearTimeWarp:LinearTimeWarp'], read back []",
+      "generic effect: wrote ['Effect:Lumetri Color'], read back []",
+      "transitions: wrote [{'name': 'Cross Dissolve', 'in': 6, 'out': 6}], read back [{'name': 'SMPTE_Dissolve from A002C001_SC02_TK02 to A002C002_SC03_TK01', 'in': 0, 'out': 12}]",
+      "timeline/track markers missing: ['EDITOR: music cue in', 'GENOVUS CI-001 flash_frame', 'GENOVUS CI-002 source_reuse', 'GENOVUS CI-003 offline_media', 'GENOVUS CI-004 prop_continuity', 'GENOVUS CI-005 grade_continuity']",
+      "clip markers missing: ['EDITOR: hold on slate for pace']",
+      "Genovus timeline metadata (issue decisions, version pin)",
+      "issue marker metadata (issue_id/decision): 5 -> 0 markers (marker names still carry the issue id)",
+      "Genovus clip metadata (media_id/reel/event): 7 -> 0 clips"
+     ],
+     "changed": [
+      {
+       "record_start_frame": [
+        86400,
+        null
+       ],
+       "note": "sequence start timecode not preserved"
+      },
+      {
+       "clip": 3,
+       "diff": {
+        "src_out": [
+         172858,
+         172852
+        ],
+        "rec_out": [
+         98,
+         92
+        ]
+       }
+      },
+      {
+       "clip": 4,
+       "diff": {
+        "target": [
+         "A002C002_SC03_TK01.mov",
+         "A002C001_SC02_TK02.mov"
+        ],
+        "src_in": [
+         173060,
+         173054
+        ],
+        "rec_in": [
+         98,
+         92
+        ]
+       }
+      }
+     ]
+    },
+    "status": "ok"
+   }
+  },
+  "adapters": {
+   "available": [
+    "cmx_3600",
+    "fcp_xml",
+    "otio_json",
+    "otioz",
+    "otiod"
+   ],
+   "opentimelineio": "0.18.1",
+   "otio-fcp-adapter": {
+    "version": "1.0.0",
+    "license": "Apache-2.0"
+   },
+   "otio-cmx3600-adapter": {
+    "version": "1.0.0",
+    "license": "Apache-2.0"
+   }
+  },
+  "injected_faults": [
+   {
+    "kind": "flash_frame",
+    "event": 2,
+    "note": "2-frame SC02_TK01 fragment left between SC01 and SC02 (classic leftover trim)"
+   },
+   {
+    "kind": "source_reuse",
+    "event": 5,
+    "note": "SC02_TK02 frames [50,58) appear twice in the cut (events 3 and 5) - repeated action"
+   },
+   {
+    "kind": "offline_media",
+    "event": 6,
+    "note": "event 6 references A002C009_SC03_TK02.mov which is not in the delivery"
+   },
+   {
+    "kind": "prop_continuity",
+    "event": 4,
+    "detect": false,
+    "note": "REGISTERED ONLY (no detector): reviewer note - prop changes hands across the SC02->SC03 dissolve"
+   },
+   {
+    "kind": "grade_continuity",
+    "event": 7,
+    "detect": false,
+    "note": "REGISTERED ONLY (no detector): Lumetri look on SC03_TK03 does not match SC03_TK01 - regrade from originals"
+   }
+  ]
+ },
+ "slices": {
+  "label": "SYNTHETIC FIXTURE request - no DIT exists for this test",
+  "generated_at": "2026-12-08T14:36:03+00:00",
+  "requested_for_decisions": [
+   "must-fix",
+   "Genovus-fix"
+  ],
+  "requests": [
+   {
+    "request_id": "RS-001",
+    "issue_id": "CI-002",
+    "decision": "must-fix",
+    "speed": 1.0,
+    "reason": "source frames reused (also event 3) - repeated action",
+    "reel": "A002",
+    "clip_name": "A002C001_SC02_TK02",
+    "status": "request",
+    "media_id": "gm_326d0b7e5801c935",
+    "original_filename": "A002C001_SC02_TK02.mov",
+    "original_sha256": "326d0b7e5801c9356af42635b1a07bb4e07f36d392a82b7303a2200905afff0c",
+    "original_size_bytes": 1789658,
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "start_tc": "02:00:00:00"
+    },
+    "source_frames": {
+     "in": 172850,
+     "out": 172858,
+     "duration": 8,
+     "convention": "[in, out)",
+     "tc_in": "02:00:02:02",
+     "tc_out_exclusive": "02:00:02:10",
+     "tc_last_frame_inclusive": "02:00:02:09"
+    },
+    "source_frames_with_handles": {
+     "in": 172838,
+     "out": 172870,
+     "duration": 32,
+     "convention": "[in, out)",
+     "tc_in": "02:00:01:14",
+     "tc_out_exclusive": "02:00:02:22",
+     "tc_last_frame_inclusive": "02:00:02:21"
+    },
+    "handles": {
+     "requested_handles": 12,
+     "head_handle": 12,
+     "tail_handle": 12,
+     "head_shortfall": 0,
+     "tail_shortfall": 0
+    },
+    "media_relative_frames": {
+     "in": 38,
+     "out": 70,
+     "convention": "[in, out) from first frame of file"
+    },
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     }
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "delivery": {
+     "transcode": "none - original codec, resolution, bit depth and colour metadata",
+     "audio": "all tracks",
+     "verify": "DIT returns sha256 of delivered slice; Genovus verifies"
+    }
+   },
+   {
+    "request_id": "RS-002",
+    "issue_id": "CI-003",
+    "decision": "must-fix",
+    "speed": 1.0,
+    "reason": "media A002C009_SC03_TK02 not in intake manifest",
+    "reel": "A002",
+    "clip_name": "A002C009_SC03_TK02",
+    "status": "MEDIA NOT IN DELIVERY - request the whole original",
+    "media_id": null,
+    "original_filename": "A002C009_SC03_TK02.mov (expected)",
+    "original_sha256": null,
+    "source_frames": {
+     "in": 173520,
+     "out": 173544,
+     "duration": 24,
+     "convention": "[in, out)",
+     "tc_in": "02:00:30:00",
+     "tc_out_exclusive": "02:00:31:00",
+     "tc_last_frame_inclusive": "02:00:30:23"
+    },
+    "handles": {
+     "requested_handles": 12,
+     "note": "media extent unknown; handles unclamped"
+    }
+   },
+   {
+    "request_id": "RS-003",
+    "issue_id": "CI-005",
+    "decision": "Genovus-fix",
+    "speed": 1.0,
+    "reason": "REGISTERED ONLY (no detector): Lumetri look on SC03_TK03 does not match SC03_TK01 - regrade from originals",
+    "reel": "A002",
+    "clip_name": "A002C003_SC03_TK03",
+    "status": "request",
+    "media_id": "gm_3d88776b900560c0",
+    "original_filename": "A002C003_SC03_TK03.mov",
+    "original_sha256": "3d88776b900560c04ae845ec42c9afaefb62b6ba1fd84f868888118e9fa51fe5",
+    "original_size_bytes": 1789751,
+    "timebase": {
+     "num": 24000,
+     "den": 1001,
+     "drop_frame": false,
+     "start_tc": "02:00:20:00"
+    },
+    "source_frames": {
+     "in": 173280,
+     "out": 173316,
+     "duration": 36,
+     "convention": "[in, out)",
+     "tc_in": "02:00:20:00",
+     "tc_out_exclusive": "02:00:21:12",
+     "tc_last_frame_inclusive": "02:00:21:11"
+    },
+    "source_frames_with_handles": {
+     "in": 173280,
+     "out": 173328,
+     "duration": 48,
+     "convention": "[in, out)",
+     "tc_in": "02:00:20:00",
+     "tc_out_exclusive": "02:00:22:00",
+     "tc_last_frame_inclusive": "02:00:21:23"
+    },
+    "handles": {
+     "requested_handles": 12,
+     "head_handle": 0,
+     "tail_handle": 12,
+     "head_shortfall": 12,
+     "tail_shortfall": 0
+    },
+    "media_relative_frames": {
+     "in": 0,
+     "out": 48,
+     "convention": "[in, out) from first frame of file"
+    },
+    "video": {
+     "codec": "h264",
+     "profile": "High 4:2:2",
+     "width": 1920,
+     "height": 1080,
+     "pix_fmt": "yuv422p10le",
+     "bit_depth": 10,
+     "colour": {
+      "color_primaries": "bt709",
+      "color_transfer": "bt709",
+      "color_space": "bt709",
+      "color_range": "tv"
+     }
+    },
+    "audio_tracks": [
+     {
+      "track": 1,
+      "stream_index": 1,
+      "codec": "pcm_s24le",
+      "channels": 2,
+      "channel_layout": "stereo",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Mix L/R"
+     },
+     {
+      "track": 2,
+      "stream_index": 2,
+      "codec": "pcm_s24le",
+      "channels": 1,
+      "channel_layout": "mono",
+      "sample_rate": 48000,
+      "bit_depth": 24,
+      "title": "Boom (mono)"
+     }
+    ],
+    "delivery": {
+     "transcode": "none - original codec, resolution, bit depth and colour metadata",
+     "audio": "all tracks",
+     "verify": "DIT returns sha256 of delivered slice; Genovus verifies"
+    }
+   }
+  ],
+  "requests_sha256": "e534be6adea93c4fedbc5a27a5e4c507934376a275c9e832be262d3ef5317951"
+ }
+}
