@@ -83,15 +83,11 @@ class Forge {
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
-/** The Sound Suite is built around one client film, so it is not shown while the console is screen-shared (presentation mode). */
+/** Presentation mode is a replica of the real room: FORGE-001 (Genovus' own instrument) plays exactly as in staff mode;
+ *  only the client-film parts (Score Map, character motifs, auditions) are withheld, and the presentation API returns no
+ *  film data at all (app/api/console/sonicforge/route.ts). */
 export function SonicForgeRoom(props: { data: SonicForgeData | null; err: string | null; present: boolean }) {
-  if (props.present) return (
-    <div className="fg-well fg-pad" role="status">
-      <span className="fg-label">Presentation mode</span>
-      <p style={{ margin: '8px 0 0' }}>The Sound Suite works on a client&rsquo;s film (score map, motifs, auditions), so it stays private while the console is shared. It runs FORGE-001, Genovus&rsquo; own synthesis instrument, a score map built from the film&rsquo;s stems, and a measured audition library.</p>
-    </div>
-  );
-  return <SonicForgeRoomInner {...props} />;
+  return <SonicForgeRoomInner data={props.present ? null : props.data} err={props.err} present={props.present} />;
 }
 
 function SonicForgeRoomInner({ data, err, present }: { data: SonicForgeData | null; err: string | null; present: boolean }) {
@@ -153,7 +149,7 @@ function SonicForgeRoomInner({ data, err, present }: { data: SonicForgeData | nu
             })}
           </div>
           <div className="sf-row">
-            <span className="fg-label">Character motifs</span>
+            {Object.keys(MOTIFS).length ? <span className="fg-label">Character motifs</span> : null}
             {Object.entries(MOTIFS).map(([who, m]) => <button key={who} type="button" className="fg-btn sm" onClick={() => ensure().phrase(pm, m.map((n) => n + 12 * oct), mix)}>{who}</button>)}
             <button type="button" className="fg-btn sm sf-panic" onClick={() => forge.current?.panic()}>Panic · all notes off</button>
             <span className="sf-meter" aria-label={`Output peak ${peak.toFixed(1)} dBFS`}><i style={{ width: `${Math.max(0, Math.min(100, (peak + 60) / 60 * 100))}%` }} data-hot={peak > -3 ? '1' : '0'} /></span>
@@ -163,6 +159,12 @@ function SonicForgeRoomInner({ data, err, present }: { data: SonicForgeData | nu
         </div>
       </section>
 
+      {present ? (
+        <section className="fg-instrument" role="status">
+          <header><span className="fg-label">Score Map · Audition library</span><span className="fg-label">Presentation mode</span></header>
+          <div className="fg-well fg-pad"><p>The Score Map (the film&rsquo;s own music, place by place) and the audition library are built on a client&rsquo;s film, so they stay private while the console is shared. The FORGE-001 instrument above is Genovus&rsquo; own and plays live.</p></div>
+        </section>
+      ) : (<>
       <section className="fg-instrument">
         <header><span className="fg-label">Score Map · {data?.map.range ?? 'loading'}</span><span className="fg-label">{data ? `${secs.length} places` : ''}</span></header>
         <div className="fg-well">
@@ -209,6 +211,7 @@ function SonicForgeRoomInner({ data, err, present }: { data: SonicForgeData | nu
           {!data?.auditions?.length ? <p className="fg-pad">No auditions yet.</p> : null}
         </div>
       </section>
+      </>)}
     </>
   );
 }

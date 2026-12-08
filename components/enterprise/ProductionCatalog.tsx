@@ -1,17 +1,18 @@
 'use client';
 // Productions catalog (Mission Control): every production as a clickable poster card; a click opens its detail.
 // Staff mode shows real key art through the staff-only /api/console/thumb/<slug> route (private Blob, never public/).
-// Presentation mode NEVER requests an image: it shows a generated cover from the aliased title, so no client artwork
-// can appear on a shared screen. Mesiah & Zion never has an image (the characters' likeness is private).
+// Presentation mode is a replica of the same catalog: a production's artwork appears only if the projection marks it
+// `visual` (approved by the operator or the client, mission-control present_alias.PRESENT_APPROVED); every other
+// production shows a generated cover from its aliased title, so unapproved client artwork never reaches a shared screen.
 import { useEffect, useRef, useState } from 'react';
 import type { MissionState, MProject } from '@/lib/mission';
 import { ProductionDetail, Lamp, productionLamp, ago } from '@/components/enterprise/ProductionDetail';
 
-const NO_IMAGE = new Set(['mesiah-zion', 'datacenter', 'enterprise']);
+const NO_IMAGE = new Set(['datacenter', 'enterprise']);   // internal platforms: generated Genovus cover
 
 function Cover({ p, present }: { p: MProject; present: boolean }) {
   const [failed, setFailed] = useState(false);
-  const img = !present && !NO_IMAGE.has(p.slug) && !failed;
+  const img = !NO_IMAGE.has(p.slug) && !failed && (!present || p.visual === true);
   const accent = p.accent ?? '#F58C36';
   return (
     <div className="cat-cover" style={{ ['--c' as string]: accent }}>

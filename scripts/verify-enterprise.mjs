@@ -55,7 +55,7 @@ check(await ev(`(() => { const f = document.querySelector('.fg-foot'), sh = docu
 check(await ev(`document.querySelectorAll('.cat-card').length >= document.querySelectorAll('.fg-table tbody tr').length`), `Productions catalog: every production has a card, staff sees all (${await ev(`document.querySelectorAll('.cat-card').length`)})`);
 await ev(`document.querySelector('.cat-card').click()`); await sleep(300);
 check(await ev(`!!document.querySelector('.cat-detail') && /milestones/i.test(document.querySelector('.cat-detail').innerText)`), 'clicking a catalog card opens its milestones and orders');
-check(!(await ev(`[...document.querySelectorAll('.cat-cover img')].some((i) => /mesiah-zion/.test(i.src))`)), 'Mesiah & Zion never requests an image (generated cover)');
+check(await ev(`[...document.querySelectorAll('.cat-cover img')].every((i) => !/datacenter|enterprise/.test(i.src))`), 'internal platforms use the generated Genovus cover');
 await ev(`document.querySelector('.cat-dhead button').click()`);
 check(await ev(`document.querySelectorAll('.fg-rail .fg-nav').length`) === 15, 'world rail lists all 15 rooms');
 check(/Decision inbox/i.test(await ev('document.body.innerText')), 'decision inbox shows open operator decisions (staff)');
@@ -65,7 +65,8 @@ check(await waitFor(`document.querySelectorAll('.fg-comp').length >= 15`), `SWIS
 check(await ev(`document.querySelectorAll('.fg-twin svg > g').length`) === 6, 'digital twin draws 6 layers');
 check(await ev(`document.querySelectorAll('.fg-twin .fg-tw-c').length === document.querySelectorAll('.fg-comp').length`), 'digital twin draws one block per component');
 await ev(`document.querySelector('.fg-twin .fg-tw-c[data-comp="cp.orders"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`); await sleep(400);
-check(await ev(`/cp\.orders/.test(document.querySelector('.fg-inspector')?.innerText || '') && document.querySelector('.fg-tw-c[data-comp="cp.orders"]').getAttribute('aria-pressed') === 'true'`), 'twin block selects the component in the inspector (and stays lit)');
+check(await ev(`/cp\.orders/i.test(document.querySelector('.fg-inspector')?.innerText || '') && document.querySelector('.fg-tw-c[data-comp="cp.orders"]').getAttribute('aria-pressed') === 'true'`), 'twin block selects the component in the inspector (and stays lit)');
+await ev(`document.querySelector('.fg-twin .fg-tw-c[data-comp="cp.orders"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))`); await sleep(300);   // deselect: the list shows every layer again
 const states = await ev(`[...document.querySelectorAll('.fg-comp .fg-lamp')].map((x) => x.dataset.s)`);
 check(states.includes('operational') && states.every((x) => ['planned','building','integrated','validating','operational','blocked','failed','rolled_back','stale','unknown'].includes(x)), `component states are real labels (${[...new Set(states)].join(', ')})`);
 check(await ev(`[...document.querySelectorAll('.fg-comp .fg-lamp')].every((x) => x.textContent.trim().length > 0)`), 'every state lamp has a text label (not colour only)');
@@ -103,6 +104,16 @@ check(await ev(`document.querySelectorAll('.fg-work .fg-line').length`) >= 9, 'a
 await shotW('fg-sound-1440', 1440, 1500);
 await go('/console/enterprise/editorial');
 check(/SYNTHETIC FIXTURE/.test(await ev('document.body.innerText')), 'Editorial Bridge room renders the labelled synthetic fixture');
+{
+  const key = (k, shift) => ev(`document.querySelector('.ed-strip').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', shiftKey: ${!!shift}, bubbles: true }))`);
+  const fr = () => ev(`Number((document.querySelector('.ed-readout .num')?.textContent || '').match(/rec frame (\\d+)/)?.[1] ?? -1)`);
+  await ev(`document.querySelector('.ed-strip').focus()`); await key('Home'); await sleep(150);
+  const f0 = await fr(); await key('ArrowRight'); await key('ArrowRight', true); await sleep(150); const f1 = await fr();
+  await key('End'); await sleep(150); const f2 = await fr(); const tc = await ev(`document.querySelector('.ed-tc').textContent`);
+  check(f0 === 0 && f1 === 11 && f2 === 217 && tc === '01:00:09:01', `Editorial transport: frame keys and timecode are exact (${f0} → ${f1} → ${f2}, ${tc})`);
+  await key('Home'); await key('l'); await sleep(1100); await key('k'); await sleep(150); const fp = await fr();
+  check(fp >= 18 && fp <= 30, `Editorial transport: L plays at ~23.976 fps and K stops (${fp} frames in ~1.1 s)`);
+}
 await go('/console/enterprise/audience');
 check(await waitFor(`/Not built/i.test(document.body.innerText)`) && !(await ev(`!!document.querySelector('.fg-work input[type=range]')`)), `unbuilt room says so and shows no fake controls${(await ev(`/Not built/i.test(document.body.innerText)`)) ? '' : ` [page: ${String(await ev(`location.pathname + ' · ' + (document.querySelector('#fg-work')?.innerText ?? document.body.innerText).slice(0, 160)`)).replace(/\s+/g, ' ')}]`}`);
 await go('/console/enterprise/swis');
@@ -113,8 +124,10 @@ await ev(`[...document.querySelectorAll('.fg-comp')].find((b) => b.textContent.i
 const pt = await ev(`document.querySelector('.fg').innerText`);
 check(!/https?:\/\//.test(pt) && !/\$\d/.test(pt) && !/Decision inbox/i.test(pt) && !/Why:/.test(pt), 'presentation: no URLs, money, decision inbox or internal reasons on screen');
 await go('/console/enterprise/mission'); await waitFor(`document.querySelectorAll('.cat-card').length >= 4`);
-check(await ev(`document.querySelectorAll('.cat-cover img').length === 0 && [...document.querySelectorAll('.cat-card b')].every((b) => !/Raven|Auntie|Public Appeal|Normal People/i.test(b.textContent))`), 'presentation catalog: generated covers only, aliased titles, no client artwork');
+check(await ev(`[...document.querySelectorAll('.cat-cover img')].every((i) => /mesiah-zion/.test(i.src)) && [...document.querySelectorAll('.cat-card b')].every((b) => !/Raven|Auntie|Public Appeal|Normal People/i.test(b.textContent))`), 'presentation catalog: artwork only for approved productions, clients aliased with generated covers');
 check((await ev(`fetch('/api/console/sonicforge?view=present').then((r) => r.text())`)) === '{"mode":"presentation","withheld":true}', 'presentation Sound Suite API withholds the film entirely');
+await go('/console/enterprise/sound'); await waitFor(`document.querySelectorAll('.sf-key').length === 13`);
+check(await ev(`document.querySelectorAll('.sf-key').length === 13 && !document.querySelector('.sf-sec') && !document.querySelector('.sf-audio') && !/Character motifs/i.test(document.querySelector('.fg').innerText)`), 'presentation Sound Suite: FORGE-001 plays live; Score Map, motifs and auditions withheld');
 const papi = await ev(`fetch('/api/console/swis?view=present').then((r) => r.text())`);
 check(papi.includes('"mode":"presentation"') && !/https?:|"why"|"health"|"evidence":/.test(papi), 'presentation SWIS API serves the allowlisted projection');
 await shotW('fg-present-1440', 1440, 1100);

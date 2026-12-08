@@ -14,6 +14,8 @@ export type Milestone = {
 };
 export type MProject = {
   slug: string; title: string; client: string; kind: string; accent?: string; stage: string | null; sample?: boolean; events: number;
+  /** presentation projection only: the operator approved this production's real name and artwork for a shared screen */
+  visual?: boolean;
   levels: Partial<Record<Level, number>>; last_verified_at: string | null; last_verified?: string | null; last_activity_at?: string | null;
   versions: number; latest_version?: string | null; gpu_minutes: number | null; gpu_usd?: number | null; gpu_sessions?: number;
   milestones: Milestone[]; open_orders?: string[];
