@@ -93,6 +93,8 @@ check(/film's score here/i.test(await ev(`document.querySelector('.sf-detail')?.
 check(await ev(`document.querySelectorAll('.fg-work .fg-line').length`) >= 9, 'audition library lists rendered and queued takes honestly');
 await shotW('fg-sound-1440', 1440, 1500);
 await go('/console/enterprise/editorial');
+check(/SYNTHETIC FIXTURE/.test(await ev('document.body.innerText')), 'Editorial Bridge room renders the labelled synthetic fixture');
+await go('/console/enterprise/audience');
 check(/Not built/.test(await ev('document.body.innerText')) && !(await ev(`!!document.querySelector('.fg-work input[type=range]')`)), 'unbuilt room says so and shows no fake controls');
 await go('/console/enterprise/swis');
 await waitFor(`document.querySelectorAll('.fg-comp').length >= 15`);
