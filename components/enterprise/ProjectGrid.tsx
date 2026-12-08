@@ -18,6 +18,8 @@ const ROLE_RULE: Record<GridRole, string> = {
   billing: 'Only commission terms, milestones and invoices. No raw assets, review media, internal notes or the staff cost ledger.',
 };
 
+const TREE_MIN = 200, TREE_MAX = 420;
+const clampW = (w: number) => Math.min(TREE_MAX, Math.max(TREE_MIN, Math.round(w)));
 type Row = { n: ViewNode; level: number; parent: string | null; pos: number; size: number };
 
 function rootFor(p: GridProject, role: GridRole): ViewNode {
@@ -60,6 +62,8 @@ export function ProjectGrid({ present }: { present: boolean }) {
   const [ver, setVer] = useState(0);
   const items = useRef(new Map<string, HTMLLIElement>());
   const kbd = useRef(false);
+  const [treeW, setTreeW] = useState(250);
+  const drag = useRef<{ x: number; w: number } | null>(null);
   const staffView = role === 'staff';
   const showInternal = staffView && !present;
 
@@ -141,39 +145,35 @@ export function ProjectGrid({ present }: { present: boolean }) {
         <p>Invented accounts, projects, people-roles, counts and amounts. Read-only: no uploads, no access grants, no payments. Nothing is issued or sent.</p>
       </div>
 
-      {/* Client vault: account + portfolio cards + "View as" */}
-      <section className="fg-instrument" aria-labelledby="pg-vault">
-        <header><span className="fg-label" id="pg-vault">Client vault · {acct.name}</span><span className="fg-label">{acct.type}</span></header>
-        <div className="fg-well fg-pad pg-vault">
-          <div className="pg-ctl">
-            <label className="fg-label" htmlFor="pg-acct">Account</label>
-            <select id="pg-acct" className="pg-select" value={acct.id} onChange={(e) => pickAccount(e.target.value)}>
-              {GRID_ACCOUNTS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-            <p className="pg-small">{acct.note}</p>
-          </div>
-          <div className="pg-cards" role="group" aria-label="Projects in this account">
-            {acct.projects.map((x) => (
-              <button key={x.id} type="button" className="pg-card" data-project={x.id} aria-pressed={x.id === p.id} onClick={() => pickProject(x.id)}>
-                <b>{x.name}</b><span>{x.kind}</span><span className="fg-label">stage · {x.stage}</span>
-              </button>
-            ))}
-          </div>
-          <div className="pg-ctl">
-            <span className="fg-label" id="pg-as">View as</span>
-            <div className="pg-roles" role="group" aria-labelledby="pg-as">
-              {ROLES.map((r) => <button key={r} type="button" className={`fg-btn sm ${role === r ? 'on' : ''}`} data-role={r} aria-pressed={role === r} onClick={() => pickRole(r)}>{ROLE_COPY[r]}</button>)}
-            </div>
-            <p className="pg-small" aria-live="polite">{ROLE_RULE[role]} {hidden > 0 ? `${hidden} node${hidden === 1 ? '' : 's'} hidden for this role.` : 'Nothing hidden.'}</p>
-          </div>
+      {/* "View as": a slim strip above the cockpit */}
+      <div className="fg-well pg-asbar">
+        <span className="fg-label" id="pg-as">View as</span>
+        <div className="pg-roles" role="group" aria-labelledby="pg-as">
+          {ROLES.map((r) => <button key={r} type="button" className={`fg-btn sm ${role === r ? 'on' : ''}`} data-role={r} aria-pressed={role === r} onClick={() => pickRole(r)}>{ROLE_COPY[r]}</button>)}
         </div>
-      </section>
+        <p className="pg-small" aria-live="polite">{ROLE_RULE[role]} {hidden > 0 ? `${hidden} node${hidden === 1 ? '' : 's'} hidden for this role.` : 'Nothing hidden.'}</p>
+      </div>
 
-      <div className="pg-cockpit">
-        {/* Left: tree (select on mobile) */}
-        <nav className="pg-left fg-instrument" aria-label="Project tree">
-          <header><span className="fg-label">Project tree</span><span className="fg-label">{ROLE_COPY[role]}</span></header>
+      <div className="pg-cockpit" style={{ ['--pg-tree' as string]: `${treeW}px` }}>
+        {/* Left: client vault (account + project switcher) and the tree (select on mobile); resizable */}
+        <nav className="pg-left fg-instrument" aria-label="Client vault and project tree">
+          <header><span className="fg-label">Client vault</span><span className="fg-label">{acct.type}</span></header>
           <div className="fg-well">
+            <div className="pg-ctl fg-pad">
+              <label className="fg-label" htmlFor="pg-acct">Account</label>
+              <select id="pg-acct" className="pg-select" value={acct.id} onChange={(e) => pickAccount(e.target.value)}>
+                {GRID_ACCOUNTS.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+              <p className="pg-small">{acct.note}</p>
+              <div className="pg-cards" role="group" aria-label="Projects in this account">
+                {acct.projects.map((x) => (
+                  <button key={x.id} type="button" className="pg-card" data-project={x.id} aria-pressed={x.id === p.id} onClick={() => pickProject(x.id)}>
+                    <b>{x.name}</b><span>{x.kind}</span><span className="fg-label">stage · {x.stage}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <span className="fg-label pg-treehead">Project tree · {ROLE_COPY[role]}</span>
             <ul role="tree" aria-label={`${p.name} project tree`} className="pg-tree" onKeyDown={onKey}>{renderItems([root], 1)}</ul>
             <div className="pg-treeselect">
               <label className="fg-label" htmlFor="pg-node">Node</label>
@@ -182,6 +182,12 @@ export function ProjectGrid({ present }: { present: boolean }) {
               </select>
             </div>
           </div>
+          <div role="separator" tabIndex={0} className="pg-resize" aria-label="Resize project tree" aria-orientation="vertical"
+            aria-valuenow={treeW} aria-valuemin={TREE_MIN} aria-valuemax={TREE_MAX}
+            onKeyDown={(e) => { const d = e.key === 'ArrowRight' ? 16 : e.key === 'ArrowLeft' ? -16 : 0; if (d) { e.preventDefault(); setTreeW((w) => clampW(w + d)); } }}
+            onPointerDown={(e) => { drag.current = { x: e.clientX, w: treeW }; e.currentTarget.setPointerCapture(e.pointerId); }}
+            onPointerMove={(e) => { if (drag.current) setTreeW(clampW(drag.current.w + e.clientX - drag.current.x)); }}
+            onPointerUp={(e) => { drag.current = null; if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId); }} />
         </nav>
 
         {/* Middle: working canvas */}
@@ -350,7 +356,7 @@ function Canvas({ p, n, role, showInternal, ver, setVer, select }: { p: GridProj
         <ol className="pg-stages" aria-label="Stage">
           {STAGES.map((s, i) => <li key={s} data-s={i < at ? 'done' : i === at ? 'now' : 'next'} aria-current={i === at ? 'step' : undefined}>{s}</li>)}
         </ol>
-        <p className="pg-small">{p.kind} · {p.reviews.length} review version{p.reviews.length === 1 ? '' : 's'} · {p.milestones.filter((m) => m.status === 'done').length}/{p.milestones.length} milestones done{role !== 'reviewer' ? ` · invoice ${p.invoice.number} is a draft` : ''}</p>
+        <p className="pg-small">{p.kind}{role !== 'billing' ? ` · ${p.reviews.length} review version${p.reviews.length === 1 ? '' : 's'}` : ''}{role !== 'reviewer' ? ` · ${p.milestones.filter((m) => m.status === 'done').length}/${p.milestones.length} milestones done · invoice ${p.invoice.number} is a draft` : ''}</p>
         <Children n={n} select={select} />
       </div>
     );
