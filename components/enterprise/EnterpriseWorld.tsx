@@ -10,6 +10,7 @@ import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
 import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
+import { ProjectGrid } from '@/components/enterprise/ProjectGrid';
 import { ProductionCatalog } from '@/components/enterprise/ProductionCatalog';
 import { EnterpriseBrain, brainNodeFor } from '@/components/enterprise/EnterpriseBrain';
 import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
@@ -172,6 +173,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
           {cur.id === 'agents' ? <AgentsUniverse m={mission.data} now={now} present={present} roomHref={roomHref} /> : null}
           {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
           {cur.id === 'editorial' ? <EditorialBridge present={present} /> : null}
+          {cur.id === 'client' ? <ProjectGrid present={present} /> : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>
         <aside className="fg-dock" aria-label="Helix">
