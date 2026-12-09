@@ -132,8 +132,17 @@ export function brainBriefLines(m: MissionState | null, swis: { generated_at: st
     `- Handoffs between departments (from the ledger): ${b.links.sort((x, y) => y.n - x.n).slice(0, 8).map((l) => `${deptById(l.a)!.name}-${deptById(l.b)!.name} ${l.n}`).join(', ') || 'none'}.`,
     '- Productions:',
     ...m.projects.map((p) => `  - ${p.title} (${p.client}; stage ${p.stage ?? 'n/a'}): ${p.milestones.filter((x) => x.status === 'evidence').length}/${p.milestones.length} milestones with evidence; ${p.versions} versions; last verified ${ago(p.last_verified_at, now)}${p.open_orders?.length ? `; open orders ${p.open_orders.join(', ')}` : ''}`),
-    `- Orders: ${m.orders.slice(0, 14).map((o) => `${o.order} ${o.state}${o.attempts.length ? ` (attempt ${o.attempts.length}${o.attempts[o.attempts.length - 1].note ? `: ${String(o.attempts[o.attempts.length - 1].note).slice(0, 90)}` : ''})` : ''}`).join('; ')}.`,
+    `- Orders (live work first): ${[...m.orders.filter((o) => o.state === 'running' || o.state === 'queued'), ...m.orders.filter((o) => o.state !== 'running' && o.state !== 'queued')].slice(0, 16).map((o) => {
+      const a = o.attempts[o.attempts.length - 1];
+      return `${o.order} [${o.state}${a?.worker ? `, ${a.worker}` : ''}${o.depends?.length ? `, after ${o.depends.join('+')}` : ''}] ${o.title ?? ''}${a?.note ? ` (latest: ${String(a.note).slice(0, 100)})` : ''}`;
+    }).join('; ')}.`,
   ];
+  const j = m.journal;
+  if (j) {
+    lines.push(`- WITH THE OPERATOR TODAY (the operator and Claude Code decide in chat; you are the operator's digital twin and must be step for step with it. When asked "where are we" or "catch me up", lead with what is waiting on the operator, then the running orders, then today's decisions):`);
+    lines.push(`  - Waiting on the operator: ${j.open_asks.length ? j.open_asks.map((x) => `${x.title}${x.order ? ` [${x.order}]` : ''}`).join(' | ') : 'nothing'}.`);
+    lines.push(...j.recent.slice(0, 12).map((x) => `  - ${x.kind === 'resolved' ? 'Resolved' : x.kind === 'note' ? 'Note' : 'Decided'} ${ago(x.at, now)}: ${x.title}${x.detail ? ` (${x.detail.slice(0, 120)})` : ''}`));
+  }
   if (swis) {
     const not = swis.components.filter((c) => c.state !== 'operational');
     lines.push(`- Engineering Chamber (SWIS, checked ${ago(swis.generated_at, now)}): ${swis.components.length - not.length} of ${swis.components.length} parts operational. Not operational: ${not.map((c) => `${c.name} [${c.id}] ${c.state}${c.why ? ` (${c.why.slice(0, 80)})` : ''}`).join('; ') || 'none'}.`);

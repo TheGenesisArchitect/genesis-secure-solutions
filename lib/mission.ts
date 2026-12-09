@@ -36,7 +36,10 @@ export type MissionState = {
   generated_at: string; mode?: 'presentation'; ledger_events?: number; levels?: Partial<Record<Level, number>>; sources?: Record<string, number>;
   projects: MProject[]; orders: MOrder[]; feed: FeedItem[]; capacity: { workers: Worker[]; parallel_note: string; reviewer?: string; authority?: string };
   totals?: { events: number; verified: number; versions: number };
+  // operator <-> Claude Code chat journal (staff state only): confirmed decisions and what is waiting on the operator
+  journal?: { open_asks: JournalItem[]; recent: JournalItem[] };
 };
+export type JournalItem = { at: string; kind: 'decision' | 'note' | 'resolved' | 'ask'; project: string; title: string; detail?: string; order?: string | null; key?: string | null };
 
 export const missionConfigured = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 
