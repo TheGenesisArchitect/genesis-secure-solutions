@@ -36,7 +36,8 @@ const STATE: Record<SwisState, { label: string; hint: string }> = {
 };
 // Helix rail widths (px): normal, wide, and the drag limits; bottom sheet at or below SHEET_MAX.
 const RAIL_W = 360, RAIL_WIDE = 520, RAIL_MIN = 300, RAIL_MAX = 760, SHEET_MAX = 1024;
-let worlds = 0;   // Enterprise pages mounted (a room change unmounts one and mounts the next)
+let worlds = 0;
+let railSeen = -1;   // thread turns the operator has seen in the rail (-1: the thread hasn't loaded yet)   // Enterprise pages mounted (a room change unmounts one and mounts the next)
 const clampW = (w: number) => Math.round(Math.min(RAIL_MAX, Math.max(RAIL_MIN, w)));
 const RANK: SwisState[] = ['failed', 'rolled_back', 'blocked', 'unknown', 'stale', 'building', 'validating', 'planned', 'integrated', 'operational'];
 
@@ -271,12 +272,14 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
     set(); root.addEventListener('scroll', on, { passive: true }); window.addEventListener('resize', on);
     return () => { root.removeEventListener('scroll', on); window.removeEventListener('resize', on); cancelAnimationFrame(raf); };
   }, [known]);
-  // Something waiting for the operator while the rail is folded: a reply he hasn't seen, or a card waiting for a yes.
-  const [seen, setSeen] = useState(0);
-  const railShown = !present && railTab === 'thread' && !rightFolded;
-  useEffect(() => { if (railShown) setSeen(thread.turns.length); }, [railShown, thread.turns.length]);
-  const lastTurn = thread.turns[thread.turns.length - 1];
-  const waiting = !present && (thread.turns.length > seen || !!thread.act?.pending || !!lastTurn?.mcAct || !!lastTurn?.studioAct) || !!pendingConfirm;
+  // Something waiting for the operator while the rail is folded: a turn he hasn't seen (a reply, or a Yes card he put
+  // up), or a change waiting for a yes. "Seen" lives outside the page (a room change remounts it) and the restored
+  // thread counts as seen.
+  const [seen, setSeenState] = useState(railSeen);
+  const markSeen = (n: number) => { railSeen = n; setSeenState(n); };
+  const railShown = known && !present && railTab === 'thread' && !rightFolded;
+  useEffect(() => { if (railShown || (railSeen < 0 && thread.turns.length)) markSeen(thread.turns.length); }, [railShown, thread.turns.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waiting = !present && (thread.turns.length > Math.max(0, seen) || !!thread.act?.pending) || !!pendingConfirm;
   // Drag the rail's inner edge to widen it (keyboard: arrows on the handle); Wide flips between the two set widths.
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
