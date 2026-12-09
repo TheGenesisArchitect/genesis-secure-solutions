@@ -8,6 +8,8 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
+import { useHelixThread } from '@/components/HelixHost';
+import { HelixRailSlot, RAIL_VOICE, voiceCmd, type RailVoice } from '@/components/HelixRail';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
 import { SonicWorkbench } from '@/components/enterprise/SonicWorkbench';
 import { PresentationSets, PRESENT_SET_CHANGED } from '@/components/enterprise/PresentationSets';
@@ -32,6 +34,10 @@ const STATE: Record<SwisState, { label: string; hint: string }> = {
   stale: { label: 'Stale', hint: 'evidence too old' },
   unknown: { label: 'Unknown', hint: 'check did not answer as expected' },
 };
+// Helix rail widths (px): normal, wide, and the drag limits; bottom sheet at or below SHEET_MAX.
+const RAIL_W = 360, RAIL_WIDE = 520, RAIL_MIN = 300, RAIL_MAX = 760, SHEET_MAX = 1024;
+let worlds = 0;   // Enterprise pages mounted (a room change unmounts one and mounts the next)
+const clampW = (w: number) => Math.round(Math.min(RAIL_MAX, Math.max(RAIL_MIN, w)));
 const RANK: SwisState[] = ['failed', 'rolled_back', 'blocked', 'unknown', 'stale', 'building', 'validating', 'planned', 'integrated', 'operational'];
 
 // url null = don't fetch yet (presentation mode not known). When the url changes (staff <-> presentation) the old data is
@@ -87,17 +93,34 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
   // Collapsible rails (asset workstation): each column folds to an icon strip, remembered per operator on this device;
   // the full workstation folds both for as long as it is open, then the operator's own choice comes back.
   const railKey = `fg.rails.${uid ?? 'anon'}`;
-  const [rails, setRails] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  // The right column is the Helix rail (components/HelixRail.tsx): `w` is its width (drag the edge, or Wide), remembered
+  // with the folds. Older saved values ({left, right}) still read.
+  const [rails, setRails] = useState<{ left: boolean; right: boolean; w: number }>({ left: false, right: false, w: RAIL_W });
   const [wsFull, setWsFull] = useState(false);
-  useEffect(() => { try { const r = JSON.parse(localStorage.getItem(railKey) ?? '{}'); setRails({ left: r.left === true, right: r.right === true }); } catch { /* first visit */ } }, [railKey]);
+  useEffect(() => { try { const r = JSON.parse(localStorage.getItem(railKey) ?? '{}'); setRails({ left: r.left === true, right: r.right === true, w: clampW(Number(r.w) || RAIL_W) }); } catch { /* first visit */ } }, [railKey]);
   useEffect(() => { const f = (e: Event) => setWsFull(!!(e as CustomEvent).detail); window.addEventListener('genovus:ws-full', f); return () => window.removeEventListener('genovus:ws-full', f); }, []);
-  const fold = (side: 'left' | 'right') => { setWsFull(false); setRails((r) => { const n = { ...r, [side]: wsFull ? false : !r[side] }; localStorage.setItem(railKey, JSON.stringify(n)); return n; }); };
+  const saveRails = (n: typeof rails) => { try { localStorage.setItem(railKey, JSON.stringify(n)); } catch { /* private mode */ } return n; };
+  const fold = (side: 'left' | 'right', open?: boolean) => { setWsFull(false); setRails((r) => saveRails({ ...r, [side]: open !== undefined ? !open : wsFull ? false : !r[side] })); };
+  const setRailW = (w: number, save = true) => setRails((r) => { const n = { ...r, w: clampW(w) }; return save ? saveRails(n) : n; });
   const leftFolded = rails.left || wsFull, rightFolded = rails.right || wsFull;
-  const [helixMsg, setHelixMsg] = useState<string>('Helix is connected to every room, department, production and order. Type a command (open engineering · inspect cp.orders · open agents) or ask anything: he answers from the live enterprise.');
+  const wide = rails.w >= RAIL_WIDE;
+  // Narrow screens: the rail is a bottom sheet (peek = a handle and the input line; open = the thread).
+  const [sheet, setSheet] = useState<'peek' | 'open'>('peek');
+  const [railTab, setRailTab] = useState<'thread' | 'context'>('thread');
+  const [voice, setVoice] = useState<RailVoice>({ phase: 'idle', speaking: false, micOn: false, ptt: false });
+  useEffect(() => { const f = (e: Event) => setVoice((e as CustomEvent<RailVoice>).detail); window.addEventListener(RAIL_VOICE, f); return () => window.removeEventListener(RAIL_VOICE, f); }, []);
+  const thread = useHelixThread();
+  // Command replies while presenting: kept on this screen only (never the saved thread), cleared when presenting stops.
+  const [presentLog, setPresentLog] = useState<{ role: 'user' | 'helix'; text: string }[]>([]);
+  const [helixMsg, setHelixMsgRaw] = useState<string>('');
   useEffect(() => { setPresent(localStorage.getItem('fg.present') === '1'); }, []);
+  useEffect(() => { if (!present) setPresentLog([]); }, [present]);
   // The one global Helix drawer stands down while presentation mode is on (HelixHost listens): no staff thread on a shared screen.
-  useEffect(() => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: present })); }, [present]);
-  useEffect(() => () => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: false })); }, []);
+  // Sent only once known: a room change remounts this page, and the unknown first render used to announce "presenting"
+  // for a moment, which ended a live voice session on every room click. Leaving the Enterprise console announces "not
+  // presenting" unless another room mounted meanwhile.
+  useEffect(() => { if (known) window.dispatchEvent(new CustomEvent('genovus:present', { detail: present })); }, [present, known]);
+  useEffect(() => { worlds++; return () => { worlds--; setTimeout(() => { if (!worlds) window.dispatchEvent(new CustomEvent('genovus:present', { detail: false })); }, 400); }; }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
   // presentation-set changes (panel, eye controls, Helix voice or typed) refetch the mission snapshot immediately
   const [setNonce, setSetNonce] = useState(0);
@@ -139,6 +162,17 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
   const stale = snapAge > (mission.data?.stale_after_s ?? 900);
   const live = mission.data && !mission.err && now - mission.at < 15000 && !stale;
 
+  // Typed commands and their replies land in the rail's one visible thread, beside typed questions and spoken turns
+  // (presenting: in a list on this screen only). The command itself is echoed with its first reply.
+  const echo = useRef<string | null>(null);
+  const setHelixMsg = (text: string) => {
+    if (!text || text === '…' || text === 'Helix is thinking…') { setHelixMsgRaw(text); return; }
+    setHelixMsgRaw('');
+    const said = echo.current; echo.current = null;
+    const add = [...(said ? [{ role: 'user' as const, text: said }] : []), { role: 'helix' as const, text }];
+    if (present) setPresentLog((l) => [...l, ...add].slice(-16));
+    else thread.setTurns((t) => [...t, ...add.map((x) => ({ ...x, page: cur.name }))]);
+  };
   // Helix dock: a deterministic, typed command grammar validated against known ids. Not a model; no side effects.
   const vis = (cmd: VisCmd) => {
     setHelixMsg('…');
@@ -146,6 +180,8 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
   };
   const run = (raw: string) => {
     const q = raw.trim().toLowerCase();
+    if (!q) return;
+    echo.current = raw.trim();
     // presentation visibility (typed): "hide the magazine", "show version counts" (while presenting), "alias <production>",
     // "switch to <set> set", "reset presentation"; "yes" confirms showing an internal category
     if (pendingConfirm && /^(yes|yep|confirm)\b/.test(q)) { vis({ ...pendingConfirm, confirm: true }); return; }
@@ -164,8 +200,9 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
           .catch(() => setHelixMsg('Helix couldn’t answer just now.'));
         return;
       }
+      echo.current = null;   // the thread shows the question itself (AskHelixEnterprise), and his answer under it
       helixAsk({ question: raw.trim(), context: `the Genovus Enterprise ${cur.name} room${where ? `; selected component: ${where}` : ''}` });
-      setHelixMsg(`Asked Helix: "${raw.trim()}". The answer opens in the Helix panel.`); return;
+      return;
     }
     // Asset workstation (Mission Control): "workstation <production> trailer", "focus sound", "full", "glance", "close".
     const wm = q.match(/^(?:workstation|ws)\s+(.+)$/) || q.match(/^(focus|highlight|full|glance)(?:\s+(.+))?$/);
@@ -198,6 +235,59 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
     if (verb === 'replay') { router.push(`/console/mission`); setHelixMsg(`Opening Mission Control: pick the production and press Replay history (labelled as history).`); }
   };
 
+  // Opening Helix from anywhere (Ask Helix buttons, Talk to Helix, a Yes card he put up, Ctrl+J) unfolds the rail and
+  // focuses its input; Helix pointing at the page ("min") only lowers the bottom sheet on a narrow screen. The rail never
+  // covers the workspace, so on a desktop it stays where it is while he highlights the main area.
+  const inputRef = useRef<HTMLInputElement>(null);
+  const narrow = () => window.matchMedia(`(max-width:${SHEET_MAX}px)`).matches;
+  const openRail = useCallback((focus = true) => {
+    if (narrow()) setSheet('open'); else { setRails((r) => (r.right ? saveRails({ ...r, right: false }) : r)); setWsFull(false); }
+    setRailTab('thread');
+    if (focus) requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const onAsk = () => openRail(false);
+    const onDock = (e: Event) => { const st = (e as CustomEvent<{ state?: string }>).detail?.state; if (st === 'open') openRail(false); else if (st === 'min' && narrow()) setSheet('peek'); };
+    const onKey = (e: KeyboardEvent) => {
+      if (!((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j')) return;
+      e.preventDefault();
+      const shown = narrow() ? sheetRef.current === 'open' : !rightFoldedRef.current;
+      if (shown) { if (narrow()) setSheet('peek'); else fold('right', false); } else openRail();
+    };
+    window.addEventListener('genovus:helix', onAsk);
+    window.addEventListener('genovus:helix-dock', onDock);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('genovus:helix', onAsk); window.removeEventListener('genovus:helix-dock', onDock); window.removeEventListener('keydown', onKey); };
+  }, [openRail]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sheetRef = useRef(sheet); sheetRef.current = sheet;
+  const rightFoldedRef = useRef(rightFolded); rightFoldedRef.current = rightFolded;
+  // The rail stays one screen tall while the workspace scrolls: its height gives back the header as it scrolls away.
+  const shellRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = shellRef.current?.closest<HTMLElement>('.fg'); if (!root) return;
+    let raf = 0;
+    const set = () => { raf = 0; const top = shellRef.current?.getBoundingClientRect().top ?? 0; root.style.setProperty('--hxr-top', `${Math.max(0, Math.round(top))}px`); };
+    const on = () => { if (!raf) raf = requestAnimationFrame(set); };
+    set(); root.addEventListener('scroll', on, { passive: true }); window.addEventListener('resize', on);
+    return () => { root.removeEventListener('scroll', on); window.removeEventListener('resize', on); cancelAnimationFrame(raf); };
+  }, [known]);
+  // Something waiting for the operator while the rail is folded: a reply he hasn't seen, or a card waiting for a yes.
+  const [seen, setSeen] = useState(0);
+  const railShown = !present && railTab === 'thread' && !rightFolded;
+  useEffect(() => { if (railShown) setSeen(thread.turns.length); }, [railShown, thread.turns.length]);
+  const lastTurn = thread.turns[thread.turns.length - 1];
+  const waiting = !present && (thread.turns.length > seen || !!thread.act?.pending || !!lastTurn?.mcAct || !!lastTurn?.studioAct) || !!pendingConfirm;
+  // Drag the rail's inner edge to widen it (keyboard: arrows on the handle); Wide flips between the two set widths.
+  const drag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const x0 = e.clientX, w0 = rails.w;
+    const move = (m: PointerEvent) => setRailW(w0 + (x0 - m.clientX), false);
+    const up = (m: PointerEvent) => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setRailW(w0 + (x0 - m.clientX)); document.body.style.cursor = ''; };
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); document.body.style.cursor = 'col-resize';
+  };
+  const voiceLive = voice.phase === 'live' || voice.phase === 'connecting';
+  const micLabel = !voiceLive ? 'Talk to Helix (voice)' : voice.phase === 'connecting' ? 'Connecting…' : voice.ptt ? (voice.micOn ? 'Listening… let go to send' : 'Hold to talk (or Space)') : voice.micOn ? 'Mute microphone' : 'Unmute microphone';
+
   const roomHref = useCallback((id: string) => {
     const r = rooms.find((x) => x.id === id);
     if (!r) return undefined;
@@ -205,7 +295,7 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
   }, [rooms, present, swis.data]);
   const groups = ['Command', 'Creative', 'Experience', 'Systems'] as const;
   return (
-    <div className={`fg ${present ? 'fg-present' : 'fg-full'}`} style={{ ['--room' as string]: cur.accent }} data-lrail={leftFolded ? 'folded' : 'open'} data-rrail={rightFolded ? 'folded' : 'open'} data-wsfull={wsFull ? '1' : undefined}>
+    <div className={`fg ${present ? 'fg-present' : 'fg-full'}`} style={{ ['--room' as string]: cur.accent, ['--hxr-w' as string]: `${rails.w}px` }} data-lrail={leftFolded ? 'folded' : 'open'} data-rrail={rightFolded ? 'folded' : 'open'} data-wsfull={wsFull ? '1' : undefined}>
       <a className="fg-skip" href="#fg-work">Skip to workspace</a>
       <header className="fg-top fg-metal">
         <Link href="/console/enterprise/mission" className="fg-brand" aria-label="Genovus Enterprise home"><Wordmark size={20} /><span className="fg-label">Enterprise · Intelliware</span></Link>
@@ -215,7 +305,7 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
           {!present ? <Link className="fg-btn ghost" href="/console">Classic console</Link> : null}
         </div>
       </header>
-      <div className="fg-shell">
+      <div className="fg-shell" ref={shellRef}>
         <nav className="fg-rail" aria-label="Enterprise rooms" data-folded={leftFolded ? '1' : '0'}>
           <button type="button" className="fg-btn sm fg-fold" onClick={() => fold('left')} aria-expanded={!leftFolded} aria-label={leftFolded ? 'Expand the room rail' : 'Collapse the room rail'} title={wsFull ? 'Folded for the full workstation' : undefined}>
             <span className="fg-label fg-navname">Rooms</span><span aria-hidden>{leftFolded ? '»' : '«'}</span>
@@ -251,28 +341,71 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
           {cur.id === 'client' ? <ProjectGrid present={present} /> : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>
-        <aside className="fg-dock" aria-label="Helix" data-folded={rightFolded ? '1' : '0'}>
-          <div className="fg-helixmark"><img src="/brand/genovus/genovus-egg.svg" alt="" width={24} height={31} /><div className="fg-docktext"><b>HELIX</b><span className="fg-label">Intelligence interface</span></div>
-            <button type="button" className="fg-btn sm fg-fold" onClick={() => fold('right')} aria-expanded={!rightFolded} aria-label={rightFolded ? 'Expand the Helix column' : 'Collapse the Helix column'}>{rightFolded ? '«' : '»'}</button></div>
-          <form className="fg-well fg-pad" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget.elements.namedItem('q') as HTMLInputElement; run(f.value); f.value = ''; }}>
-            <label className="fg-label" htmlFor="fg-q">Typed command</label>
-            <input id="fg-q" name="q" autoComplete="off" placeholder="inspect cp.orders" />
+        <aside className="fg-dock hxr" aria-label="Helix" data-folded={rightFolded ? '1' : '0'} data-sheet={sheet} data-pulse={voice.speaking ? 'speaking' : waiting ? 'waiting' : undefined} data-helix-skip="1">
+          <div className="hxr-drag" role="separator" aria-orientation="vertical" aria-label="Resize the Helix rail" aria-valuemin={RAIL_MIN} aria-valuemax={RAIL_MAX} aria-valuenow={rails.w} tabIndex={0}
+            onPointerDown={drag} onDoubleClick={() => setRailW(wide ? RAIL_W : RAIL_WIDE)}
+            onKeyDown={(e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); setRailW(rails.w + 24); } else if (e.key === 'ArrowRight') { e.preventDefault(); setRailW(rails.w - 24); } }} />
+          <div className="fg-helixmark">
+            <button type="button" className="hxr-egg" onClick={() => (rightFolded || sheet === 'peek' ? openRail() : inputRef.current?.focus())} aria-label={voice.speaking ? 'Helix is speaking: open the rail' : waiting ? 'Helix has something waiting: open the rail' : 'Helix'} title={voice.speaking ? 'Helix is speaking' : waiting ? 'Helix has something waiting' : 'Helix (Ctrl+J)'}>
+              <img src="/brand/genovus/genovus-egg.svg" alt="" width={24} height={31} />
+            </button>
+            <div className="fg-docktext"><b>HELIX</b><span className="fg-label">{present ? 'Presentation · nothing saved' : voice.phase === 'live' ? (voice.speaking ? 'Speaking' : voice.micOn ? 'Listening' : 'Voice on · muted') : voice.phase === 'connecting' ? 'Connecting voice…' : 'Intelligence interface'}</span></div>
+            <button type="button" className={`fg-btn sm hxr-wide ${wide ? 'on' : ''}`} aria-pressed={wide} onClick={() => setRailW(wide ? RAIL_W : RAIL_WIDE)} title="Widen the rail for the conversation (or drag its edge)">{wide ? 'Narrow' : 'Wide'}</button>
+            <button type="button" className="fg-btn sm fg-fold" onClick={() => fold('right')} aria-expanded={!rightFolded} aria-label={rightFolded ? 'Expand the Helix rail' : 'Collapse the Helix rail'}>{rightFolded ? '«' : '»'}</button>
+            <button type="button" className="fg-btn sm hxr-sheetbtn" onClick={() => setSheet((x) => (x === 'open' ? 'peek' : 'open'))} aria-expanded={sheet === 'open'} aria-label={sheet === 'open' ? 'Lower Helix' : 'Raise Helix'}>{sheet === 'open' ? '▾' : '▴'}</button>
+          </div>
+          <div className="hxr-tabs" role="tablist" aria-label="Helix rail">
+            <button type="button" role="tab" aria-selected={railTab === 'thread'} className={`fg-btn sm ${railTab === 'thread' ? 'on' : ''}`} onClick={() => setRailTab('thread')}>{present ? 'Helix' : 'Thread'}</button>
+            <button type="button" role="tab" aria-selected={railTab === 'context'} className={`fg-btn sm ${railTab === 'context' ? 'on' : ''}`} onClick={() => setRailTab('context')}>Context</button>
+          </div>
+          <div className="hxr-main" hidden={railTab !== 'thread'}>
+            {present ? (
+              <div className="hxr-presentlog" aria-live="polite">
+                {presentLog.length ? presentLog.map((l, i) => <p key={i} className={`hxr-pl ${l.role}`}><span className="fg-label">{l.role === 'user' ? 'You' : 'Helix'}</span>{l.text}</p>)
+                  : <p className="hxr-pl helix">Presentation mode: Helix answers from what is on screen and saves nothing. Type a question, hide or show something (hide the magazine), or talk to him.</p>}
+              </div>
+            ) : null}
+            {/* the conversation (staff) and the voice session, rendered by the console layout (HelixDock rail mode) */}
+            <HelixRailSlot className="hxr-slot" />
+            {pendingConfirm ? (
+              <div className="hxr-card" role="group" aria-label="Confirm Helix’s change">
+                <span className="fg-label">Needs your yes</span>
+                <p>Show {pendingConfirm.target ?? 'that'} on the shared screen? It is an internal category.</p>
+                <div className="hxr-row"><button type="button" className="fg-btn sm primary" onClick={() => { echo.current = 'Yes'; vis({ ...pendingConfirm, confirm: true }); }}>Yes, show it</button><button type="button" className="fg-btn sm" onClick={() => { setPendingConfirm(null); echo.current = 'Not now'; setHelixMsg('OK, nothing changed.'); }}>Not now</button></div>
+              </div>
+            ) : null}
+            {helixMsg ? <p className="fg-response hxr-busy" aria-live="polite">{helixMsg}</p> : null}
+            <form className="hxr-input" onSubmit={(e) => { e.preventDefault(); const f = inputRef.current; if (!f) return; run(f.value); f.value = ''; }}>
+              <label className="fg-sr" htmlFor="fg-q">{present ? 'Ask Helix (presentation)' : 'Ask Helix or type a command'}</label>
+              <button type="button" className={`hxr-mic ${voiceLive ? 'live' : ''} ${voice.micOn ? 'on' : ''}`} aria-label={micLabel} title={micLabel} aria-pressed={voiceLive && voice.micOn}
+                onClick={() => { if (!voiceLive) voiceCmd('start'); else if (!voice.ptt) voiceCmd('mute'); }}
+                onPointerDown={(e) => { if (voiceLive && voice.ptt) { e.preventDefault(); voiceCmd('hold'); } }}
+                onPointerUp={() => { if (voice.ptt) voiceCmd('release'); }} onPointerLeave={() => { if (voice.ptt) voiceCmd('release'); }}>
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" fill="currentColor" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
+              </button>
+              <input id="fg-q" ref={inputRef} name="q" autoComplete="off" placeholder={present ? 'Ask, or hide / show something' : 'Ask Helix, or open swis · inspect cp.orders'} onFocus={() => { if (narrow()) setSheet('open'); }} />
+              <button type="submit" className="fg-btn sm primary">Send</button>
+            </form>
             <div className="fg-chips">
               {[['open agents', 'Agent Universe'], ['open swis', 'Engineering'], ['open helix', 'Helix core'], ['open client', 'Client rooms']].map(([c, l]) => (
                 <button key={c} type="button" className="fg-btn sm" onClick={() => run(c)}>{l}</button>
               ))}
             </div>
-            <p className="fg-response" aria-live="polite">{helixMsg}</p>
-            {!present ? <button type="button" className="fg-btn primary" onClick={() => window.dispatchEvent(new CustomEvent('genovus:helix-dock', { detail: { state: 'open' } }))}>Open Helix (chat + voice)</button> : null}
-          </form>
-          <div className="fg-context">
-            <span className="fg-label">Workspace context</span>
-            <b>{cur.name}</b>
-            <p>{sel ? `Selected: ${swis.data?.components.find((c) => c.id === sel)?.name ?? sel}` : 'Nothing selected.'}</p>
           </div>
-          <div className="fg-context">
-            <span className="fg-label">Release contract</span>
-            <p>Operational lights only for parts that are deployed, answer their gate check and have evidence. Everything else says what it is.</p>
+          <div className="hxr-ctx" hidden={railTab !== 'context'}>
+            <div className="fg-context">
+              <span className="fg-label">Workspace context</span>
+              <b>{cur.name}</b>
+              <p>{sel ? `Selected: ${swis.data?.components.find((c) => c.id === sel)?.name ?? sel}` : 'Nothing selected.'}</p>
+            </div>
+            <div className="fg-context">
+              <span className="fg-label">Release contract</span>
+              <p>Operational lights only for parts that are deployed, answer their gate check and have evidence. Everything else says what it is.</p>
+            </div>
+            <div className="fg-context">
+              <span className="fg-label">Helix</span>
+              <p>{present ? 'Presentation mode: answers come from the presentation view only, and nothing is saved.' : 'One thread: typed questions, commands and voice land here and continue on any device. Ctrl+J opens or folds the rail; hold Space to talk when push-to-talk is on.'}</p>
+            </div>
           </div>
         </aside>
       </div>

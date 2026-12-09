@@ -14,6 +14,7 @@ import { readPage } from '@/lib/helix-page';
 import { goViaMenu } from '@/lib/helix-menu';
 import { pageNameFor } from '@/lib/agency-nav';
 import { helixNote, rememberEnterprise } from '@/lib/helix-memory-actions';
+import { railPath } from './HelixRail';
 
 type Memory = { department: string; kind: string; text: string };
 const toast = (r: { ok?: string; err?: string } | null) => { if (r) window.dispatchEvent(new CustomEvent('genovus:toast', { detail: { ...r, at: Date.now() } })); };
@@ -35,7 +36,7 @@ const HOME = { name: 'Overview', suggest: ['What should the team do first today?
 const DEPT: Record<string, string> = { sales: 'Sales', pipeline: 'Pipeline', clients: 'Clients', finance: 'Finance', studio: 'Studio', operations: 'Operations', general: 'General' };
 
 /** The Enterprise Helix chat: in the drawer (compact) and on the full Ask page. */
-export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, startN = 0, page, compact }: { context?: string; suggest?: string[]; start?: string; startN?: number; page?: string; compact?: boolean }) {
+export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, startN = 0, page, compact, rail }: { context?: string; suggest?: string[]; start?: string; startN?: number; page?: string; compact?: boolean; rail?: boolean }) {
   const router = useRouter();
   const { turns, setTurns, asked, threadId, setThreadId, restored, disclosure, act } = useHelixThread();
   const applyFill = useApplyFill();
@@ -43,6 +44,13 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState<Set<string>>(new Set());
   const end = useRef<HTMLDivElement>(null);
+  // In the rail the thread scrolls inside the column (never the page); in the drawer it scrolls the drawer as before.
+  const toEnd = (smooth?: boolean) => {
+    const el = end.current; if (!el) return;
+    const box = rail ? el.closest<HTMLElement>('.hxr-thread') : null;
+    if (box) box.scrollTo({ top: box.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    else el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
+  };
   const ask = async (question: string) => {
     const text = question.trim();
     if (!text || busy) return;
@@ -57,11 +65,13 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
     if (r.okay && r.j.fill) await applyFill(r.j.fill, r.j.save, page);
     if (r.okay && r.j.go?.href) { const go = r.j.go as { href: string; label: string }; void goViaMenu(go.href, () => router.push(go.href), go.label); }
     setTurns((t) => [...t, r.okay ? { role: 'helix', page, text: r.j.answer, noted: r.j.noted, drafts: r.j.drafts, remember: r.j.remember, savedNote: r.j.savedNote, studioAct: r.j.studioAct, mcAct: r.j.mcAct } : { role: 'helix', page, text: r.j.error ?? 'Helix couldn’t answer just now.' }]);
-    setTimeout(() => end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+    setTimeout(() => toEnd(true), 50);
   };
   // Each "Ask Helix" button press asks once, adding to the thread.
   useEffect(() => { if (start && startN && asked.current !== startN) { asked.current = startN; void ask(start); } }); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, []);
+  useEffect(() => { toEnd(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The rail: spoken turns, command replies and cards arrive from outside this chat; keep the newest in view.
+  useEffect(() => { if (rail) setTimeout(() => toEnd(true), 30); }, [rail, turns.length, busy, act?.pending]); // eslint-disable-line react-hooks/exhaustive-deps
   // A yes-lane Newsroom or UnEdit action: runs only from this button, with the token Helix's summary came with.
   const [done, setDone] = useState<Set<string>>(new Set());
   const yes = async (a: { summary: string; token: string }) => {
@@ -80,7 +90,7 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
   };
   const keep = async (m: Memory) => { const r = await rememberEnterprise({ ...m, source: 'conversation' }); toast(r); if (r.ok) setKept((s) => new Set(s).add(m.text)); };
   return (
-    <div className={'helix-chat' + (compact ? ' compact' : '')}>
+    <div className={'helix-chat' + (compact ? ' compact' : '') + (rail ? ' hxr-chat' : '')}>
       {!turns.length && !start ? (
         <div className="helix-hello">
           <img src="/brand/genovus/genovus-egg.svg" alt="" aria-hidden="true" />
@@ -127,11 +137,13 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
         <div ref={end} />
       </div>
       {act?.pending ? <HelixActCard page={page} /> : null}
+      {/* The rail has one input for the whole column (commands and questions, EnterpriseWorld): no second box here. */}
+      {rail ? (!turns.length ? <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{suggest.map((s) => <button key={s} className="btn small ghost" type="button" disabled={busy} onClick={() => ask(s)}>{s}</button>)}</div> : null) : (<>
       <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{suggest.map((s) => <button key={s} className="btn small ghost" type="button" disabled={busy} onClick={() => ask(s)}>{s}</button>)}</div>
       <form className="row" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); void ask(q); }}>
         <input className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask about any part of the business" aria-label="Ask Helix" style={{ flex: 1, minWidth: 0 }} maxLength={1000} />
         <button className="btn primary" type="submit" disabled={busy || !q.trim()}>Ask</button>
-      </form>
+      </form></>)}
       {disclosure ? <p className="muted helix-saved">{disclosure}</p> : null}
     </div>
   );
@@ -168,14 +180,16 @@ export function EnterpriseHelixDrawer({ pages = [] }: { pages?: { label: string;
   const known = PAGES.find((p) => p.match.test(path)) ?? HOME;
   // The page's name from the console menu itself (Carriers is Carriers, not Overview); suggestions where we have them.
   const page = { name: pageNameFor(path, pages) ?? known.name, suggest: known.suggest };
+  const rail = railPath(path);   // the Enterprise console: Helix lives in the right column, not a drawer over it
   return (
     <HelixDock
+      rail={rail}
       path={path}
       pageName={page.name}
       fullHref="/console/helix/ask"
       full={path === '/console/helix/ask'}
       voice={(autoStart) => <EnterpriseVoice path={path} autoStart={autoStart} where={`the ${page.name} page`} page={page.name} />}
-      chat={(ask) => <AskHelixEnterprise compact page={page.name} context={ask.context ?? `the ${page.name} page (${path})`} suggest={page.suggest} start={ask.question} startN={ask.n} />}
+      chat={(ask) => <AskHelixEnterprise compact rail={rail} page={page.name} context={ask.context ?? `the ${page.name} page (${path})`} suggest={page.suggest} start={ask.question} startN={ask.n} />}
     />
   );
 }

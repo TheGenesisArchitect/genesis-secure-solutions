@@ -9,6 +9,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useHelixThread } from '../HelixHost';
 import { goViaMenu } from '@/lib/helix-menu';
 import { fillForm, findForm, readPage, settled } from '@/lib/helix-page';
+import { RAIL_VOICE, RAIL_VOICE_CMD, type RailVoice } from '../HelixRail';
 
 type Note = { id: string; kind: string; text: string; chapter: string | null; status: string; work?: { title?: string; summary?: string; steps?: string[]; acceptance?: string[]; effort?: string; area?: string; error?: string } | null };
 type Phase = 'idle' | 'connecting' | 'live' | 'ended' | 'error';
@@ -538,6 +539,24 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
     window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', away); document.addEventListener('visibilitychange', hidden);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', away); document.removeEventListener('visibilitychange', hidden); releaseRef.current(); };
   }, [embedded, ask, ptt]);
+  // The Enterprise Helix rail shows this session's state outside the bar (mic button by the input, pulse on the folded
+  // strip) and drives it from there (start, hold/release push-to-talk, mute). Ask Helix only; one embedded bar per page.
+  useEffect(() => {
+    if (!(embedded && ask)) return;
+    window.dispatchEvent(new CustomEvent<RailVoice>(RAIL_VOICE, { detail: { phase, speaking, micOn, ptt } }));
+  }, [embedded, ask, phase, speaking, micOn, ptt]);
+  useEffect(() => {
+    if (!(embedded && ask)) return;
+    const onCmd = (e: Event) => {
+      const cmd = (e as CustomEvent<{ cmd: string }>).detail?.cmd;
+      if (cmd === 'start') { if (!session.current && phaseRef.current !== 'connecting') { voicePref('on'); void startRef.current(); } }
+      else if (cmd === 'hold') holdRef.current();
+      else if (cmd === 'release') releaseRef.current();
+      else if (cmd === 'mute' && phaseRef.current === 'live') toggleRef.current();
+    };
+    window.addEventListener(RAIL_VOICE_CMD, onCmd);
+    return () => { window.removeEventListener(RAIL_VOICE_CMD, onCmd); window.dispatchEvent(new CustomEvent<RailVoice>(RAIL_VOICE, { detail: { phase: 'idle', speaking: false, micOn: false, ptt: false } })); };
+  }, [embedded, ask]); // eslint-disable-line react-hooks/exhaustive-deps
   const setPttPref = (v: boolean) => { pref('helix-ptt', v); setPtt(v); heldRef.current = false; micOnRef.current = !v; setMicOn(!v); };
   const setHandsPref = (v: boolean) => { pref('helix-hands', v); setHands(v); };
   const sendTyped = (e: React.FormEvent) => {
@@ -560,6 +579,8 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
     return () => { cancelAnimationFrame(raf); clearTimeout(t); };
   }, [spot, pathname]);
 
+  const startRef = useRef(start); startRef.current = start;
+  const toggleRef = useRef(toggleMic); toggleRef.current = toggleMic;
   const live = phase === 'live' || phase === 'connecting';
   const mm = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 

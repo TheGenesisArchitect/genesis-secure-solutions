@@ -2,11 +2,13 @@
 // Helix travels with you. The host is mounted once by the agency and console layouts, so it survives every page
 // change: one thread (the typed and spoken conversation so far), one dock (open, or minimized to a pill showing
 // Helix's last line), one voice session. Pages and "Ask Helix" buttons add to the thread instead of resetting it.
+import { createPortal } from 'react-dom';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type ReactNode, type SetStateAction } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { WhatsNew } from './WhatsNew';
 import { fillForm, submitForm } from '@/lib/helix-page';
+import { railHost } from './HelixRail';
 
 const HELIX_EVT = 'genovus:helix'; // the event helixAsk() sends (components/HelixDrawer.tsx)
 
@@ -166,7 +168,7 @@ type Dock = 'closed' | 'open' | 'min';
  * The egg button, the drawer and the minimized pill. The drawer stays mounted once opened (hidden when minimized),
  * so the conversation and the voice session carry on while you work. Ctrl+J opens or minimizes; Esc minimizes.
  */
-export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat, slug }: {
+export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat, slug, rail }: {
   /** The agency (its newest uncalled lead can be nudged beside the button). */
   slug?: string;
   path: string;
@@ -177,6 +179,9 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
   full?: boolean;
   voice: (autoStart: boolean) => ReactNode;
   chat: (ask: HelixAsk) => ReactNode;
+  /** Enterprise console: Helix sits in the page's right column (components/HelixRail.tsx), never a drawer over it. The
+   *  page opens, folds and widens the column itself; here only the conversation and the voice session are rendered. */
+  rail?: boolean;
 }) {
   const { turns } = useHelixThread();
   const [dock, setDock] = useState<Dock>('closed');
@@ -185,6 +190,10 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
   // The voice session starts listening when the drawer first opens, unless a button opened it with a question.
   const [autoVoice, setAutoVoice] = useState(true);
   const dockRef = useRef<Dock>('closed');
+  const railRef = useRef(!!rail);
+  useEffect(() => { railRef.current = !!rail; }, [rail]);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   // Enterprise presentation mode (screen-share): the drawer, pill and Ctrl+J stand down so no staff thread can appear;
   // the FORGED dock answers from the presentation projections instead (EnterpriseWorld sends genovus:present).
   const [presenting, setPresenting] = useState(false);
@@ -205,15 +214,15 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
       const d = (e as CustomEvent<Omit<HelixAsk, 'n'>>).detail ?? {};
       if (d.question && dockRef.current === 'closed') setAutoVoice(false);
       setAsk((a) => ({ ...d, n: a.n + 1, path: window.location.pathname }));
-      setDock('open');
+      if (!railRef.current) setDock('open');   // in the rail the page unfolds its column (EnterpriseWorld)
     };
     const onKey = (e: KeyboardEvent) => {
-      if (presentingRef.current) return;
+      if (presentingRef.current || railRef.current) return;   // the rail handles Ctrl+J itself
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') { e.preventDefault(); setDock((s) => (s === 'open' ? 'min' : 'open')); }
       if (e.key === 'Escape') setDock((s) => (s === 'open' ? 'min' : s));
     };
     // Helix pointing at something on the page minimizes itself so the page shows (voice keeps going).
-    const onDock = (e: Event) => { if (presentingRef.current) return; const st = (e as CustomEvent<{ state?: Dock }>).detail?.state; if (st === 'min') setDock((s) => (s === 'open' ? 'min' : s)); if (st === 'open') setDock('open'); };
+    const onDock = (e: Event) => { if (presentingRef.current || railRef.current) return; const st = (e as CustomEvent<{ state?: Dock }>).detail?.state; if (st === 'min') setDock((s) => (s === 'open' ? 'min' : s)); if (st === 'open') setDock('open'); };
     window.addEventListener(HELIX_EVT, onAsk);
     window.addEventListener('keydown', onKey);
     window.addEventListener('genovus:helix-dock', onDock);
@@ -237,6 +246,23 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
       ? { head: 'Pick up where you left off', text: `${resume.title}${resume.lastPage ? ` · ${resume.lastPage}` : ''}`, go: () => { markResumed(); setDock('open'); }, dismiss: markResumed }
       : null;
   if (hidden) return null; // the full Ask Helix page shows the same thread
+  // The Helix rail: the same conversation and voice, rendered into the Enterprise right column. Presenting: only the
+  // presentation voice session (set-filtered brief, nothing saved); the thread, cards and drafts never render.
+  if (rail) {
+    if (!mounted) return null;
+    return (
+      <>
+        {createPortal(presenting
+          ? <div className="hxr-voice" key="present">{voice(false)}</div>
+          : <>
+              <div className="hxr-thread" key="thread">{chat(askHere)}</div>
+              <div className="hxr-voice" key="voice">{voice(false)}</div>
+            </>, railHost())}
+        {presenting ? null : <HelixUndoBar page={pageName} />}
+        {presenting ? null : <WhatsNew surface="enterprise" />}
+      </>
+    );
+  }
   // Presentation (screen-share): no thread, no chat, no pill text. Only a quiet voice button for the operator's
   // presentation controls ("hide the magazine"); the session is a presentation session (set-filtered brief, one tool).
   if (presenting) return slug ? null : (

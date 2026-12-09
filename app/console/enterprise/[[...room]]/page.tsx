@@ -6,6 +6,7 @@ import { ROOMS, roomById } from '@/lib/enterprise';
 import { EnterpriseWorld } from '@/components/enterprise/EnterpriseWorld';
 import '../forged.css';
 import '../workstation.css';
+import '../helix-rail.css';
 
 export const metadata = { title: 'Genovus Enterprise' };
 export const dynamic = 'force-dynamic';
