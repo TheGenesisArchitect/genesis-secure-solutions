@@ -10,7 +10,8 @@ import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
 import { SonicWorkbench } from '@/components/enterprise/SonicWorkbench';
-import { PresentationSets } from '@/components/enterprise/PresentationSets';
+import { PresentationSets, PRESENT_SET_CHANGED } from '@/components/enterprise/PresentationSets';
+import { parseVisibility, type VisCmd } from '@/lib/present-command';
 import { presentShows } from '@/lib/present-sets';
 import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
 import { ProjectGrid } from '@/components/enterprise/ProjectGrid';
@@ -36,10 +37,13 @@ const RANK: SwisState[] = ['failed', 'rolled_back', 'blocked', 'unknown', 'stale
 // url null = don't fetch yet (presentation mode not known). When the url changes (staff <-> presentation) the old data is
 // cleared at once and any response still in flight for the old url is dropped, so a staff snapshot can never land on a
 // presentation screen (it used to: the old data stayed up, and a slow staff response could overwrite the projection).
-function useSnapshot<T>(url: string | null, ms: number) {
+function useSnapshot<T>(url: string | null, ms: number, nonce = 0) {
   const [data, setData] = useState<T | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [at, setAt] = useState(0);
+  const loadRef = useRef<(() => Promise<void>) | null>(null);
+  // a presentation-set change refetches at once (no flash: the current data stays up until the new snapshot lands)
+  useEffect(() => { if (nonce) void loadRef.current?.(); }, [nonce]);
   useEffect(() => {
     setData(null); setErr(null); setAt(0);
     if (!url) return;
@@ -52,9 +56,10 @@ function useSnapshot<T>(url: string | null, ms: number) {
         if (alive) { setData(j); setErr(null); setAt(Date.now()); }
       } catch (e) { if (alive) setErr((e as Error).message); }
     };
+    loadRef.current = load;
     load();
     const t = setInterval(() => document.visibilityState === 'visible' && load(), ms);
-    return () => { alive = false; clearInterval(t); };
+    return () => { alive = false; loadRef.current = null; clearInterval(t); };
   }, [url, ms]);
   return { data, err, at };
 }
@@ -94,7 +99,37 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
   useEffect(() => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: present })); }, [present]);
   useEffect(() => () => { window.dispatchEvent(new CustomEvent('genovus:present', { detail: false })); }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
-  const mission = useSnapshot<MissionState>(known ? `/api/console/mission${present ? '?view=present' : ''}` : null, 4000);
+  // presentation-set changes (panel, eye controls, Helix voice or typed) refetch the mission snapshot immediately
+  const [setNonce, setSetNonce] = useState(0);
+  const [psOpen, setPsOpen] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<VisCmd | null>(null);
+  useEffect(() => {
+    const bump = () => setSetNonce((n) => n + 1);
+    window.addEventListener(PRESENT_SET_CHANGED, bump);
+    // one path for every visibility command on this page: { detail: { cmd, reply } } -> the staff-admin command route
+    const onVis = (e: Event) => {
+      const d = (e as CustomEvent<{ cmd: VisCmd; reply?: (r: { ok: boolean; reply: string; needsConfirm?: boolean }) => void }>).detail;
+      void fetch('/api/console/present-sets/command', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(d.cmd) })
+        .then((r) => r.json()).then((j: { ok: boolean; reply: string; needsConfirm?: boolean }) => {
+          if (j.ok) { bump(); window.dispatchEvent(new CustomEvent(PRESENT_SET_CHANGED + ':remote')); }
+          d.reply?.(j);
+        }).catch(() => d.reply?.({ ok: false, reply: 'I couldn’t change that just now.' }));
+    };
+    window.addEventListener('genovus:present-vis', onVis);
+    return () => { window.removeEventListener(PRESENT_SET_CHANGED, bump); window.removeEventListener('genovus:present-vis', onVis); };
+  }, []);
+  // Shift+P opens the presentation-set panel (in presentation mode: an overlay on the operator's own screen)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (t && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (e.key === 'P' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setPsOpen((o) => !o); }
+      else if (e.key === 'Escape' && psOpen) { e.stopPropagation(); setPsOpen(false); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [psOpen]);
+  const mission = useSnapshot<MissionState>(known ? `/api/console/mission${present ? '?view=present' : ''}` : null, 4000, setNonce);
   const swis = useSnapshot<Swis>(known ? `/api/console/swis${present ? '?view=present' : ''}` : null, 30000);
   const sonic = useSnapshot<SonicForgeData>(known ? `/api/console/sonicforge${present ? '?view=present' : ''}` : null, 60000);
   const cur = rooms.find((r) => r.id === room) ?? rooms[0];
@@ -105,8 +140,17 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
   const live = mission.data && !mission.err && now - mission.at < 15000 && !stale;
 
   // Helix dock: a deterministic, typed command grammar validated against known ids. Not a model; no side effects.
+  const vis = (cmd: VisCmd) => {
+    setHelixMsg('…');
+    window.dispatchEvent(new CustomEvent('genovus:present-vis', { detail: { cmd, reply: (r: { ok: boolean; reply: string; needsConfirm?: boolean }) => { setHelixMsg(r.reply); setPendingConfirm(r.needsConfirm ? cmd : null); } } }));
+  };
   const run = (raw: string) => {
     const q = raw.trim().toLowerCase();
+    // presentation visibility (typed): "hide the magazine", "show version counts" (while presenting), "alias <production>",
+    // "switch to <set> set", "reset presentation"; "yes" confirms showing an internal category
+    if (pendingConfirm && /^(yes|yep|confirm)\b/.test(q)) { vis({ ...pendingConfirm, confirm: true }); return; }
+    const vc = parseVisibility(raw);
+    if (vc && (present || vc.action !== 'show') && !(vc.action === 'switch_set' && !/\bset\b/.test(q))) { vis(vc); return; }
     const comp = swis.data?.components ?? [];
     const m = q.match(/^(?:workstation|ws|focus|highlight|full|glance)\b/) ? ([q] as unknown as RegExpMatchArray) : q.match(/^(open|go|show)\s+(.+)$/) || q.match(/^(inspect|select)\s+(.+)$/) || q.match(/^(replay)\s+(.+)$/);
     if (!m) {   // not a typed command: it is a question for the one Helix (the full copilot opens with it, same brief everywhere)
@@ -197,6 +241,7 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
             <div className="fg-roommark"><span className="fg-label">{cur.character}</span></div>
           </div>
           {cur.id === 'mission' ? <MissionRoom m={mission.data} s={swis.data} present={present} now={now} go={go} /> : null}
+          {psOpen && known ? <div className="ps-scrim" onClick={(e) => { if (e.target === e.currentTarget) setPsOpen(false); }}><PresentationSets overlay onClose={() => setPsOpen(false)} /></div> : null}
           {cur.id === 'swis' ? <SwisRoom s={swis.data} err={swis.err} present={present} sel={sel} setSel={setSel} now={now} /> : null}
           {cur.id === 'agents' ? <AgentsUniverse m={mission.data} now={now} present={present} roomHref={roomHref} /> : null}
           {cur.id === 'sound' && known && !present ? <SonicWorkbench present={present} /> : null}
@@ -255,7 +300,7 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
   return (
     <>
     {!present ? <PresentationSets /> : null}
-    {present && !m.projects.length ? <p className="fg-state ps-empty">Nothing is selected for this presentation yet.</p> : null}
+    {present && !m.projects.length ? <p className="fg-state ps-empty">Nothing to show here right now.</p> : null}
     <ProductionCatalog m={m} present={present} now={now} links={present ? undefined : s?.links} />
     <div className="fg-grid2">
       <Instrument title="Mission table" aside={`${prods.length} productions`}>

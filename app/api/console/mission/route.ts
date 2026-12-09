@@ -23,7 +23,8 @@ export async function GET(req: Request) {
   // presentation: the operator's active presentation set is applied HERE, so hidden productions, assets and field
   // groups never reach the browser; the validator carries the set's revision so a changed set is never served from 304
   const p = view === 'present' ? await presentPayload(raw, v.userId) : null;
-  const data = p?.data ?? raw;
+  // staff: the presentation projections stay on the server (they are only the input for the filter above)
+  const data = p?.data ?? (raw.present_blocks ? (({ present_blocks: _b, ...rest }) => (void _b, rest as typeof raw))(raw) : raw);
   const etag = p ? `"mc-present-${raw.generated_at}-${p.tag}"` : missionEtag(view, data);
   const timing = `auth;dur=${(t1 - t0).toFixed(0)}, snapshot;dur=${(performance.now() - t1).toFixed(0)}`;   // where a poll's time goes
   const headers = { 'cache-control': 'no-store', etag, 'x-mc-generated-at': data.generated_at, 'server-timing': timing };

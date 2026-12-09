@@ -1,6 +1,6 @@
 // Presentation sets for the signed-in operator (staff only). GET returns the operator's sets plus the productions that
-// can appear in a presentation (real title, the alias they wear on a shared screen, approved or not, asset tags and
-// which tags are surprises). PUT saves the whole document (validated; a stale `rev` is refused so two tabs can't
+// can appear in a presentation (real title, the alias the "Alias name" toggle switches to, asset tags and which tags
+// are surprises). PUT saves the whole document (validated; a stale `rev` is refused so two tabs can't
 // silently overwrite each other). The presentation payload is filtered server-side by the active set (mission route).
 import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/session';
@@ -16,7 +16,7 @@ export async function GET() {
   if (!v?.staff) return NextResponse.json({ error: 'staff only' }, { status: 401, headers: H });
   const [doc, staff] = await Promise.all([loadSets(v.userId), loadMission('staff')]);
   const map = presentMap(staff);
-  const productions = (staff?.projects ?? []).filter((p) => map[p.slug]).map((p) => ({ ...map[p.slug], present_slug: map[p.slug].slug, slug: p.slug, title: p.title, accent: p.accent ?? null }));
+  const productions = (staff?.projects ?? []).filter((p) => map[p.slug]).map((p) => ({ ...map[p.slug], present_slug: map[p.slug].slug, slug: p.slug, title: p.title, client: p.client, accent: p.accent ?? null }));
   return NextResponse.json({ doc, productions }, { headers: H });
 }
 

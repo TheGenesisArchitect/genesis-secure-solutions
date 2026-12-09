@@ -9,6 +9,7 @@
 // window, open the full workstation. Refused in presentation mode.
 import { useEffect, useRef, useState } from 'react';
 import type { MissionState, MProject } from '@/lib/mission';
+import { PresentEye } from '@/components/enterprise/PresentEye';
 import { Lamp, productionLamp, ago } from '@/components/enterprise/ProductionDetail';
 import { AssetWorkstation, type WsCommand, type WsDepth } from '@/components/enterprise/AssetWorkstation';
 import { resolveAsset, resolveProduction, resolveWindow, type AssetKind } from '@/lib/asset-workstation';
@@ -87,7 +88,7 @@ export function ProductionCatalog({ m, present, now, links }: { m: MissionState;
           const lamp = productionLamp(p, m);
           const done = p.milestones.filter((x) => x.status === 'evidence').length;
           return (
-            <li key={p.slug}>
+            <li key={p.slug} className="ps-eye-host">
               <button type="button" data-slug={p.slug} className={`cat-card ${openSlug === p.slug ? 'on' : ''}`} aria-pressed={openSlug === p.slug} aria-label={`${p.title}, ${p.client}: ${lamp.label}. Open details.`}
                 onClick={() => { setAsset(null); setCmd(null); setOpenSlug((s) => (s === p.slug ? null : p.slug)); }}
                 data-helix-item={p.title} data-helix-facts={`${p.client}; ${p.kind}; stage ${p.stage ?? 'n/a'}${p.milestones.length ? `; ${done}/${p.milestones.length} milestones with evidence` : ''}`}>
@@ -99,6 +100,7 @@ export function ProductionCatalog({ m, present, now, links }: { m: MissionState;
                   <div className="cat-foot"><Lamp state={lamp.state} label={lamp.label} /><em>{p.events} events · {ago(p.last_verified_at, now)}</em></div>
                 </div>
               </button>
+              <PresentEye present={present} label={p.title} cmd={{ action: 'hide', production: p.title }} />
             </li>
           );
         })}

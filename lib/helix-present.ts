@@ -1,7 +1,8 @@
 // Presentation Helix (2026-12-08, GEN-PARALLEL-015 control lane): what Helix may say while the Enterprise console is
-// screen-shared with an outside party. It reads ONLY the presentation projections (missioncontrol/showcase.json and
-// the SWIS presentation snapshot), which are allowlisted by field and aliased by value upstream (client productions
-// appear as Production A/B/C). No staff brief, no saved thread, no memories, no lookups, no actions, nothing saved.
+// screen-shared with people the operator approved. It reads ONLY the presentation payload (the allowlisted projections
+// filtered by the operator's active presentation set, lib/present-sets.ts: hidden productions, assets and fields are
+// not in it; aliased productions appear as Production A/B/C) and the SWIS presentation snapshot. No staff brief, no
+// saved thread, no memories, no lookups; its one action is the presentation visibility tool (voice, staff admin).
 import type { MissionState } from '@/lib/mission';
 import type { Swis } from '@/lib/enterprise';
 
@@ -29,7 +30,7 @@ export function presentBrief(m: MissionState | null, s: Swis | null): string {
 }
 
 export const PRESENT_SYSTEM = (brief: string) => `You are Helix, the intelligence inside Genovus Enterprise, answering live while the console is shown to a prospective partner.
-Answer only from the BRIEF below. It is a presentation projection: client productions are anonymised as "Production A/B/C" and "Client A/B" unless the operator approved their real names, and only what the presenter chose to show is in it. Never guess, reveal or speculate about real client, production, person or character names, and never ask for them. Do not mention costs, money, internal notes, people's names or anything not in the BRIEF; if asked, say that detail stays private in presentation mode.
+Answer only from the BRIEF below. It is a presentation projection: it holds only what the presenter chose to show; productions he aliased appear as "Production A/B/C" and "Client A/B". Never guess, reveal or speculate about real client, production, person or character names, and never ask for them. Do not mention costs, money, internal notes, people's names or anything not in the BRIEF; if asked, say that detail stays private in presentation mode.
 Be concise and concrete (2-5 sentences), lead with what the system actually does and the evidence behind it (counts, states, timestamps in ET). Distinguish live state from history replay. If the BRIEF does not contain the answer, say so plainly.
 Reply as JSON: {"answer": "<text>"}.
 

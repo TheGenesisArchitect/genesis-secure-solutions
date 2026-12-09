@@ -10,7 +10,7 @@
 // Presentation rule: callers pass the presentation projection (showcase.json) and NO workstation payload. The model also
 // refuses staff-only fields itself when `present` is true (no journal, no worker names, no order ids, no attempt notes,
 // no costs, no Sound internals, no client links, no artwork unless the operator approved the production: `visual`).
-import { presentShows, type FieldGroup } from './present-sets.ts';
+import { internalOn, presentShows, windowShown, type FieldGroup } from './present-sets.ts';
 import { computeBrain, deptById, type DeptId } from './brain.ts';
 import type { MissionState, MProject, Milestone } from '@/lib/mission';
 
@@ -136,7 +136,8 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   const latestV = sound ? sound.versions.find((v) => v.id === sound.selected) ?? [...sound.versions].sort((a, b) => (b.built_at ?? '').localeCompare(a.built_at ?? ''))[0] ?? null : null;
   const orders = m.orders.filter((o) => o.project === p.slug && !['cancelled', 'declined'].includes(o.state));
   const live = orders.filter((o) => ['running', 'queued', 'stale', 'draft'].includes(o.state));
-  const asks = present ? [] : (m.journal?.open_asks ?? []).filter((a) => a.project === p.slug);
+  // the journal reaches a presentation only when the operator turned the internal "journal" category on
+  const asks = internalOn(m, present, 'journal') ? (m.journal?.open_asks ?? []).filter((a) => a.project === p.slug) : [];
   const gate = nextGate(p);
   const lastEv = lastEvidence(p);
   const done = p.milestones.filter((x) => x.status === 'evidence').length;
@@ -153,8 +154,10 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
     { k: 'Stage', v: p.stage ?? NO_RECORD },
   ];
   if (!present || showGate) state.push({ k: 'Next gate', v: gate ? `${gate.label}${gate.gate ? ` (${/^(after|before|waiting)\b/i.test(gate.gate) ? gate.gate : `waiting on ${gate.gate}`})` : ''}` : p.milestones.length ? 'All milestones evidenced' : NO_RECORD });
-  if (!present) {
+  if (!present || internalOn(m, present, 'journal')) {
     state.push({ k: 'Waiting on', v: asks.length ? `${asks[0].title}${asks.length > 1 ? ` (+${asks.length - 1} more)` : ''}` : 'nothing recorded', tone: asks.length ? 'warn' : undefined });
+  }
+  if (!present || internalOn(m, present, 'plumbing')) {
     state.push({ k: 'Owner', v: ownerOrder ? `${ownerWorker ?? 'unclaimed'} · ${ownerOrder.title ?? ownerOrder.order}` : 'no live order' });
   } else {
     state.push({ k: 'Work in motion', v: live.length ? `${live.length} order${live.length > 1 ? 's' : ''} live` : 'no live order' });
@@ -261,7 +264,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
 
   const published = m.feed.filter((f) => f.project === p.slug && f.kind === 'version.published').sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
   const client: WinView = present
-    ? { id: 'client', name: `${WINDOW_NAME.client} · ${p.client}`, glyph: WINDOW_GLYPH.client, accent: WINDOW_ACCENT.client, tag: 'private room', facts: [{ k: 'What the client sees', v: 'Their own private, access-gated room', tone: 'soft' }], action: { label: 'Private in presentation' }, helixFacts: 'the client works in their own private room' }
+    ? { id: 'client', name: `${WINDOW_NAME.client} · ${p.client}`, glyph: WINDOW_GLYPH.client, accent: WINDOW_ACCENT.client, tag: 'private room', facts: [{ k: 'What the client sees', v: 'Their own private, access-gated room', tone: 'soft' }, ...(showVer ? [{ k: 'Versions on record', v: String(p.versions) }] : [])], action: { label: 'Private in presentation' }, helixFacts: 'the client works in their own private room' }
     : {
         id: 'client', name: `${WINDOW_NAME.client} · ${p.client}`, glyph: WINDOW_GLYPH.client, accent: WINDOW_ACCENT.client, tag: 'client room',
         facts: [
@@ -275,7 +278,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
       };
 
   const byId: Record<WindowId, WinView> = { engineering: eng, sound: soundWin, agents, client };
-  const windows = WINDOW_ORDER[asset.kind].map((id) => byId[id]);
+  const windows = WINDOW_ORDER[asset.kind].filter((id) => windowShown(m, present, id)).map((id) => byId[id]);   // presentation: hidden windows are not drawn
 
   // ---- strip: milestones placed by their evidence time, gated ones at the end; score builds as version ticks ----
   const times = [...p.milestones.map((x) => x.last_at), ...(sound?.versions.map((v) => v.built_at) ?? [])].filter((t): t is string => !!t).map(Date.parse);
@@ -299,7 +302,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
     veil,
     slug: p.slug, production: p.title, client: p.client, asset, assets, present, state, hero, windows,
     strip: { marks, from: times.length ? new Date(t0).toISOString() : null, gated: p.milestones.filter((y) => y.status === 'gated').length, evidence: done, total: p.milestones.length },
-    orders: live.map((o) => ({ label: present ? o.title ?? 'Production order' : `${o.order}${o.title ? ` · ${o.title}` : ''}`, state: o.state })),
+    orders: live.map((o) => ({ label: present && !internalOn(m, present, 'plumbing') ? o.title ?? 'Production order' : `${o.order}${o.title ? ` · ${o.title}` : ''}`, state: o.state })),
   };
 }
 

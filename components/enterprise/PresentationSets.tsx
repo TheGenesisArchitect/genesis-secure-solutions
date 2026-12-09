@@ -1,27 +1,28 @@
 'use client';
-// Presentation set (staff only): the operator decides, per presentation, what a shared screen may show. Named sets are
-// saved per operator in private storage (/api/console/present-sets); one set is active. A new set starts with
-// everything hidden. Per production: Show/Hide, then Show/Hide per asset (trailer, magazine, soundtrack, ...); per set:
-// Show/Hide per sensitive field group (version counts, next gate text, department/handoff stats, milestones).
-// The server applies the active set to the presentation payload, so hidden things never reach the shared screen.
-// A set can hide anything but cannot reveal a real name the operator has not approved: those productions are listed
-// with the alias they wear on screen.
+// Presentation set (staff): what a shared screen shows. Everything is shown by default (real names included); the
+// operator hides productions, assets, field groups and workstation windows, switches a production to its alias, and
+// turns internal categories on (they start hidden). Named sets are saved per operator in private storage
+// (/api/console/present-sets); one is active. The server applies the active set, so hidden things never reach the
+// screen. In presentation mode the same panel opens as an overlay from the keyboard (Shift+P), on the operator's own
+// screen: it loads only when opened, because it lists every production by name.
 import { useCallback, useEffect, useState } from 'react';
-import { ASSET_LABEL, FIELD_GROUPS, FIELD_LABEL, newSet, type FieldGroup, type PresentSet, type PresentSetsDoc } from '@/lib/present-sets';
+import { ASSET_LABEL, FIELD_GROUPS, FIELD_LABEL, INTERNAL, INTERNAL_LABEL, WINDOWS, WINDOW_LABEL, newSet, type PresentSet, type PresentSetsDoc } from '@/lib/present-sets';
 
-type Prod = { slug: string; present_slug: string; title: string; accent: string | null; alias: string | null; approved: boolean; assets: string[]; surprise: string[] };
+type Prod = { slug: string; title: string; client: string; accent: string | null; alias: string | null; approved: boolean; assets: string[]; surprise: string[] };
 const API = '/api/console/present-sets';
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'set';
+const tog = <T,>(xs: T[], x: T, on: boolean) => (on ? (xs.includes(x) ? xs : [...xs, x]) : xs.filter((y) => y !== x));
+export const PRESENT_SET_CHANGED = 'genovus:present-set-changed';
 
-function Toggle({ on, label, onChange, warn }: { on: boolean; label: string; onChange: (v: boolean) => void; warn?: boolean }) {
+function Toggle({ on, label, onChange, warn, words = ['Show', 'Hide'] }: { on: boolean; label: string; onChange: (v: boolean) => void; warn?: boolean; words?: [string, string] }) {
   return (
     <button type="button" role="switch" aria-checked={on} className={`ps-tog ${on ? 'on' : ''} ${warn ? 'warn' : ''}`} onClick={() => onChange(!on)}>
-      <i aria-hidden /><span>{label}</span><em>{on ? 'Show' : 'Hide'}</em>
+      <i aria-hidden /><span>{label}</span><em>{on ? words[0] : words[1]}</em>
     </button>
   );
 }
 
-export function PresentationSets() {
+export function PresentationSets({ overlay = false, onClose }: { overlay?: boolean; onClose?: () => void }) {
   const [doc, setDoc] = useState<PresentSetsDoc | null>(null);
   const [prods, setProds] = useState<Prod[]>([]);
   const [sel, setSel] = useState<string | null>(null);
@@ -46,33 +47,38 @@ export function PresentationSets() {
     try {
       const r = await fetch(API, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(next) });
       const j = (await r.json()) as { doc?: PresentSetsDoc; error?: string };
-      if (r.status === 409 && j.doc) { setDoc(j.doc); setMsg('Changed in another tab: reloaded the saved sets.'); return; }
+      if (r.status === 409 && j.doc) { setDoc(j.doc); setMsg('Changed elsewhere (another tab or Helix): reloaded the saved sets.'); return; }
       if (!r.ok || !j.doc) throw new Error(j.error ?? `HTTP ${r.status}`);
       setDoc(j.doc); setMsg(null);
+      window.dispatchEvent(new CustomEvent(PRESENT_SET_CHANGED));   // the presentation view refetches now, not on the next poll
     } catch (e) { setMsg(`Not saved: ${(e as Error).message}. The shared screen still shows the last saved set.`); void load(); }
     finally { setBusy(false); }
   };
+  // Helix or an eye control changed the set: show the saved state
+  useEffect(() => { const on = () => void load(); window.addEventListener(PRESENT_SET_CHANGED + ':remote', on); return () => window.removeEventListener(PRESENT_SET_CHANGED + ':remote', on); }, [load]);
   const edit = (fn: (s: PresentSet) => PresentSet) => {
     if (!doc || !sel) return;
     void save({ ...doc, sets: doc.sets.map((s) => (s.id === sel ? { ...fn(s), updated_at: new Date().toISOString() } : s)) });
   };
 
-  if (!doc) return <details className="ps" open><summary><span className="fg-label">Presentation set</span></summary><p className="fg-pad">{msg ?? 'Loading…'}</p></details>;
+  const head = <span className="fg-label">Presentation set{overlay ? ' · only on your screen while you choose' : ''}</span>;
+  if (!doc) return <details className={`ps ${overlay ? 'ps-overlay' : ''}`} open><summary>{head}</summary><p className="fg-pad">{msg ?? 'Loading…'}</p></details>;
   const set = doc.sets.find((s) => s.id === sel) ?? null;
   const active = doc.sets.find((s) => s.id === doc.active) ?? null;
-
   const create = () => {
     const n = name.trim(); if (!n) return;
     let id = slugify(n); while (doc.sets.some((s) => s.id === id)) id = `${slugify(n).slice(0, 26)}-${Math.random().toString(36).slice(2, 5)}`;
     setName(''); setSel(id);
     void save({ ...doc, sets: [...doc.sets, newSet(id, n)] });
   };
+  const shownByName = (p: Prod) => set && !set.hide.productions.includes(p.slug) && !set.alias.includes(p.slug);
 
   return (
-    <details className="ps" open>
+    <details className={`ps ${overlay ? 'ps-overlay' : ''}`} open role={overlay ? 'dialog' : undefined} aria-label="Presentation set">
       <summary>
-        <span className="fg-label">Presentation set</span>
-        <span className="ps-active">{active ? <>Active on the shared screen: <b>{active.name}</b></> : <>No active set · presentation shows no production</>}</span>
+        {head}
+        <span className="ps-active">{active ? <>Active: <b>{active.name}</b></> : <>No active set · everything is shown, internal details hidden</>}</span>
+        {overlay ? <button type="button" className="fg-btn sm" onClick={(e) => { e.preventDefault(); onClose?.(); }}>Close (Esc)</button> : null}
       </summary>
       <div className="ps-bar">
         <label className="ps-pick"><span className="fg-label">Set</span>
@@ -95,26 +101,33 @@ export function PresentationSets() {
       {set ? (
         <div className="ps-body">
           <div className="ps-fields">
-            <span className="fg-label">Field groups (whole set)</span>
-            {FIELD_GROUPS.map((g: FieldGroup) => (
-              <Toggle key={g} label={FIELD_LABEL[g]} on={set.fields.includes(g)} onChange={(v) => edit((s) => ({ ...s, fields: v ? [...s.fields, g] : s.fields.filter((x) => x !== g) }))} />
-            ))}
+            <span className="fg-label">Field groups</span>
+            {FIELD_GROUPS.map((g) => <Toggle key={g} label={FIELD_LABEL[g]} on={!set.hide.fields.includes(g)} onChange={(v) => edit((s) => ({ ...s, hide: { ...s.hide, fields: tog(s.hide.fields, g, !v) } }))} />)}
+            <span className="fg-label">Workstation windows</span>
+            {WINDOWS.map((w) => <Toggle key={w} label={WINDOW_LABEL[w]} on={!set.hide.windows.includes(w)} onChange={(v) => edit((s) => ({ ...s, hide: { ...s.hide, windows: tog(s.hide.windows, w, !v) } }))} />)}
+            <span className="fg-label">Internal (hidden unless you turn it on)</span>
+            {INTERNAL.map((c) => <Toggle key={c} warn label={INTERNAL_LABEL[c]} on={set.internal.includes(c)} onChange={(v) => edit((s) => ({ ...s, internal: tog(s.internal, c, v) }))} />)}
+            <span className="ps-note">Journal shows only for productions under their real name. Sovi notes are free text across every production, so they show only while nothing is hidden or aliased. No margin record exists. Secrets are never in a presentation.</span>
           </div>
           <ul className="ps-prods">
             {prods.map((p) => {
-              const sp = set.productions[p.slug];
+              const hidden = set.hide.productions.includes(p.slug);
+              const ha = set.hide.assets[p.slug] ?? [];
+              const aliased = set.alias.includes(p.slug);
+              const sameClient = aliased ? prods.filter((o) => o.slug !== p.slug && o.client === p.client && shownByName(o)).map((o) => o.title) : [];
               return (
-                <li key={p.slug} className={sp ? 'on' : ''} style={{ ['--c' as string]: p.accent ?? 'var(--accent)' }}>
+                <li key={p.slug} className={hidden ? '' : 'on'} style={{ ['--c' as string]: p.accent ?? 'var(--accent)' }}>
                   <div className="ps-prod">
-                    <Toggle label={p.title} on={!!sp} onChange={(v) => edit((s) => { const productions = { ...s.productions }; if (v) productions[p.slug] = { assets: [] }; else delete productions[p.slug]; return { ...s, productions }; })} />
-                    <span className="ps-note">{p.alias ? `shown as ${p.alias} until approved` : p.approved ? 'real name and key art approved' : 'Genovus original'}</span>
+                    <Toggle label={p.title} on={!hidden} onChange={(v) => edit((s) => ({ ...s, hide: { ...s.hide, productions: tog(s.hide.productions, p.slug, !v) } }))} />
+                    {p.alias ? <Toggle label={`Alias name · ${p.alias}`} words={['On', 'Off']} on={aliased} onChange={(v) => edit((s) => ({ ...s, alias: tog(s.alias, p.slug, v) }))} /> : <span className="ps-note">Genovus original</span>}
+                    {sameClient.length ? <span className="ps-note ps-warnnote">same client as {sameClient.join(', ')} (shown by name)</span> : null}
                   </div>
-                  {sp ? (
+                  {!hidden ? (
                     <div className="ps-assets">
                       {p.assets.map((a) => {
                         const surprise = p.surprise.includes(a);
-                        return <Toggle key={a} warn={surprise} label={`${ASSET_LABEL[a] ?? a}${surprise ? ' · surprise' : ''}`} on={sp.assets.includes(a)}
-                          onChange={(v) => edit((s) => ({ ...s, productions: { ...s.productions, [p.slug]: { assets: v ? [...sp.assets, a] : sp.assets.filter((x) => x !== a) } } }))} />;
+                        return <Toggle key={a} warn={surprise} label={`${ASSET_LABEL[a] ?? a}${surprise ? ' · surprise' : ''}`} on={!ha.includes(a)}
+                          onChange={(v) => edit((s) => { const assets = { ...s.hide.assets }; const next = tog(assets[p.slug] ?? [], a, !v); if (next.length) assets[p.slug] = next; else delete assets[p.slug]; return { ...s, hide: { ...s.hide, assets } }; })} />;
                       })}
                     </div>
                   ) : null}
@@ -123,9 +136,9 @@ export function PresentationSets() {
             })}
             {!prods.length ? <li className="ps-note">No production is in the presentation projection yet.</li> : null}
           </ul>
-          <p className="ps-note">Hidden items are removed on the server before the shared screen loads; nothing hidden is sent. A new set starts with everything hidden.</p>
+          <p className="ps-note">Hidden items are removed on the server before the shared screen loads. While presenting: Shift+P opens this panel, the eye on any card, asset or window hides it, and Helix takes “hide the magazine” by voice or typed.</p>
         </div>
-      ) : <p className="fg-pad ps-note">Create a set to choose what a presentation shows.</p>}
+      ) : <p className="fg-pad ps-note">Create a set to save choices for a meeting. Without one, the presentation shows everything except internal details.</p>}
     </details>
   );
 }

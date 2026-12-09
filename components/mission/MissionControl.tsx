@@ -175,7 +175,7 @@ function Totals({ data, projects, present }: { data: MissionState; projects: MPr
     { k: 'Productions', v: projects.length },
     { k: 'Recorded events', v: events.toLocaleString() },
     { k: 'Verified or published', v: verified.toLocaleString() },
-    ...(versions != null ? [{ k: 'Versions delivered to rooms', v: versions }] : []),
+    ...(versions != null ? [{ k: 'Versions on record', v: versions }] : []),
     { k: 'GPU minutes metered', v: dash(gpu, (n) => Math.round(n).toLocaleString()) },
     { k: 'Orders running now', v: running },
   ];

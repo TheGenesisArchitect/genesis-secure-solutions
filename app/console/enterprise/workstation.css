@@ -208,3 +208,17 @@
 .ps-tog:focus-visible { outline: 2px solid #F58C36; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .ps-tog i, .ps-tog i::after { transition: none; } }
 .ps-empty { margin: 0 0 14px; }
+/* presentation-set overlay (Shift+P) and the discreet eye controls */
+.ps-scrim { position: fixed; inset: 0; z-index: 80; background: rgba(4,6,8,.55); display: flex; align-items: flex-start; justify-content: center; padding: 6vh 2vw; overflow: auto; }
+.ps-overlay { width: min(1100px, 96vw); background: rgba(12,14,18,.97); box-shadow: 0 20px 60px #000a; }
+.ps-warnnote { color: #ffb15c; }
+.ps-eye { position: absolute; top: 6px; right: 6px; z-index: 3; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(10,12,15,.6); color: rgba(255,255,255,.75); font-size: 13px; line-height: 1; display: grid; place-items: center; cursor: pointer; opacity: 0; transition: opacity .15s; }
+.ps-eye-host { position: relative; }
+.ps-eye-host:hover > .ps-eye, .ps-eye-host:focus-within > .ps-eye, .ps-eye:focus-visible { opacity: .55; }
+.ps-eye:hover { opacity: 1 !important; border-color: #F58C36; color: #F58C36; }
+.ps-eye.inline { position: static; display: inline-grid; width: 20px; height: 20px; font-size: 11px; margin-left: 4px; vertical-align: middle; }
+.ws-chip.ps-eye-host:hover .ps-eye.inline, .ws-whead:hover .ps-eye.inline { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .ps-eye { transition: none; } }
+.helix-pill-present { opacity: .35; width: 44px; padding: 6px; }
+.helix-pill-present:hover, .helix-pill-present[aria-expanded="true"] { opacity: 1; }
+.helix-drawer.helix-present { max-height: 260px; }

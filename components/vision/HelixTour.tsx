@@ -289,6 +289,14 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
       if (r.ok && name === 'mc_undo') thread.setTurns((t) => [...t.map((x) => (x.mcUndo?.token === args.token ? { ...x, mcUndo: undefined } : x)), { role: 'helix', text: r.done, page: pageRef.current }]);
       return r;
     }
+    // Presentation visibility (lib/helix-present-tools.ts): the one tool that WORKS in presentation mode. The server checks
+    // staff admin and applies it to the operator's own active set; the page refetches at once.
+    if (ask && context === 'enterprise' && name === 'present_visibility') {
+      const r = await fetch('/api/console/present-sets/command', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) })
+        .then((x) => x.json()).catch(() => ({ ok: false, reply: 'I couldn’t change that just now.' }));
+      if (r.ok) { window.dispatchEvent(new CustomEvent('genovus:present-set-changed')); window.dispatchEvent(new CustomEvent('genovus:present-set-changed:remote')); }
+      return r;
+    }
     // Asset workstation (lib/helix-workstation.ts): open/highlight/focus/full a production's asset room windows and
     // play/pause/seek its in-page hero player. Screen only; the catalog and the workstation answer with what is shown.
     if (ask && context === 'enterprise' && (name === 'workstation' || name === 'workstation_media')) {
@@ -390,7 +398,7 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
         const said = turnText.current.trim(), you = heardText.current.trim();
         setLines((l) => [...l, ...(you ? [{ who: 'you' as const, text: you }] : []), ...(said ? [{ who: 'helix' as const, text: said }] : [])].slice(-40));
         // Ask Helix: a spoken exchange joins the person's thread (only when they actually spoke, never the greeting).
-        if (ask && you) thread.saveVoice?.([{ role: 'user', text: you }, ...(said ? [{ role: 'helix' as const, text: said }] : [])], pageRef.current);
+        if (ask && you && !presenting.current) thread.saveVoice?.([{ role: 'user', text: you }, ...(said ? [{ role: 'helix' as const, text: said }] : [])], pageRef.current);
         turnText.current = ''; heardText.current = ''; setHeard('');
       }
     }

@@ -40,7 +40,9 @@ export type MissionState = {
   projects: MProject[]; orders: MOrder[]; feed: FeedItem[]; capacity: { workers: Worker[]; parallel_note: string; reviewer?: string; authority?: string };
   totals?: { events: number; verified: number; versions?: number };
   /** presentation only: the operator's active presentation set applied server-side (lib/present-sets.ts) */
-  present_set?: { name: string | null; fields: ('versions' | 'next_gate' | 'handoffs' | 'milestones')[]; rev: number };
+  present_set?: { name: string | null; fields: ('versions' | 'next_gate' | 'handoffs' | 'milestones')[]; windows: string[]; internal: string[]; rev: number };
+  /** staff state only, never sent to a browser: the presentation projections (named, all-aliased, internal sections) */
+  present_blocks?: unknown;
   // operator <-> Claude Code chat journal (staff state only): confirmed decisions and what is waiting on the operator
   journal?: { open_asks: JournalItem[]; recent: JournalItem[] };
   // newest Sovi items from the bridge (staff state only; never in showcase.json)

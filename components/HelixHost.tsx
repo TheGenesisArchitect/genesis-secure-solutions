@@ -188,9 +188,10 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
   // Enterprise presentation mode (screen-share): the drawer, pill and Ctrl+J stand down so no staff thread can appear;
   // the FORGED dock answers from the presentation projections instead (EnterpriseWorld sends genovus:present).
   const [presenting, setPresenting] = useState(false);
+  const [presentVoice, setPresentVoice] = useState(false);
   const presentingRef = useRef(false);
   useEffect(() => {
-    const on = (e: Event) => { const v = !!(e as CustomEvent<boolean>).detail; presentingRef.current = v; setPresenting(v); if (v) setDock((s) => (s === 'open' ? 'min' : s)); };
+    const on = (e: Event) => { const v = !!(e as CustomEvent<boolean>).detail; presentingRef.current = v; setPresenting(v); setPresentVoice(false); if (v) setDock((s) => (s === 'open' ? 'min' : s)); };
     window.addEventListener('genovus:present', on);
     return () => window.removeEventListener('genovus:present', on);
   }, []);
@@ -235,7 +236,17 @@ export function HelixDock({ path, pageName, fullHref, hidden, full, voice, chat,
     : stale && !resumeShown && resume
       ? { head: 'Pick up where you left off', text: `${resume.title}${resume.lastPage ? ` · ${resume.lastPage}` : ''}`, go: () => { markResumed(); setDock('open'); }, dismiss: markResumed }
       : null;
-  if (hidden || presenting) return null; // the full Ask Helix page shows the same thread
+  if (hidden) return null; // the full Ask Helix page shows the same thread
+  // Presentation (screen-share): no thread, no chat, no pill text. Only a quiet voice button for the operator's
+  // presentation controls ("hide the magazine"); the session is a presentation session (set-filtered brief, one tool).
+  if (presenting) return slug ? null : (
+    <>
+      <button className="helix-pill helix-pill-present" type="button" onClick={() => setPresentVoice((o) => !o)} aria-expanded={presentVoice} aria-label="Helix voice (presentation controls)" title="Helix voice: hide or show things while presenting">
+        <img src="/brand/genovus/genovus-egg.svg" alt="" aria-hidden="true" />
+      </button>
+      {presentVoice ? <aside className="helix-drawer helix-present" aria-label="Helix voice">{voice(true)}</aside> : null}
+    </>
+  );
   return (
     <>
       {dock === 'closed' ? (

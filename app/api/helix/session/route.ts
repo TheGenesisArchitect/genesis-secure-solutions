@@ -25,6 +25,11 @@ import { storyLookupRules, storyTools } from '@/lib/helix-stories';
 import { studioActRules, studioActTools } from '@/lib/helix-act-tools';
 import { mcRules, mcTools } from '@/lib/helix-mc-tools';
 import { wsRules, wsTools } from '@/lib/helix-workstation';
+import { presentVisRules, presentVisTools } from '@/lib/helix-present-tools';
+import { loadMission } from '@/lib/mission';
+import { loadSwis } from '@/lib/enterprise';
+import { presentPayload } from '@/lib/present-apply';
+import { PRESENT_SYSTEM, presentBrief } from '@/lib/helix-present';
 
 export const dynamic = 'force-dynamic';
 
@@ -101,13 +106,21 @@ export async function POST(req: Request) {
   };
   if (context === 'enterprise') {
     if (!viewer?.staff) return Response.json({ error: 'Enterprise Helix is for the Genovus team.' }, { status: 403 });
+    // Presentation mode (screen-share): never the staff brief, journal or Mission Control hands. A staff ADMIN gets a
+    // presentation voice session: the set-filtered presentation brief (hidden things are not in it) and one tool,
+    // present_visibility, so he can hide and show things by voice while presenting. Everyone else: no voice session.
+    if (body.present === true) {
+      if (viewer.staff.role !== 'admin') return Response.json({ error: 'Helix answers from the presentation view while presenting.' }, { status: 403 });
+      const [raw, sw] = await Promise.all([loadMission('present'), loadSwis('present')]);
+      const m = raw ? (await presentPayload(raw, viewer.userId)).data : null;
+      // spoken, not JSON: the typed presentation route's reply-format line does not apply to a voice session
+      setup = liveSetupWith(PRESENT_SYSTEM(presentBrief(m, sw)).replace('Reply as JSON: {"answer": "<text>"}.', 'Reply aloud in plain speech.') + presentVisRules, voiceTools([...presentVisTools]), voice);
+    } else {
     const brief = await enterpriseBrief(await userDb(), { money: canSeeMoney(viewer.staff.role) });
     tenantId = brief.houseId;
     pages = await helixPagesFor(viewer, 'enterprise');
-    // Presentation mode (screen-share): no staff voice session at all, so neither the Mission Control hands
-    // (lib/helix-mc-tools.ts) nor the operator journal in the brief can be offered or read aloud.
-    if (body.present === true) return Response.json({ error: 'Helix answers from the presentation view while presenting.' }, { status: 403 });
     setup = liveSetupWith(enterpriseVoice(brief.text, viewer.staff.name) + voiceNavRules(pages, false) + formRules(true) + prospectLookupRules(true) + storyLookupRules(true) + studioActRules(true) + mcRules(true) + wsRules(true) + (await seed('enterprise')), voiceTools([...navTools(pages, false), ...formTools(true), ...prospectTools, ...storyTools, ...studioActTools, ...mcTools, ...wsTools]), voice);
+    }
   } else if (context === 'agency') {
     if (!viewer) return Response.json({ error: 'Sign in first.' }, { status: 401 });
     const m = viewer.memberships.find((x) => x.slug === body.slug);

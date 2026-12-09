@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { helixAsk } from '@/components/HelixDrawer';
-import { presentShows, type FieldGroup } from '@/lib/present-sets';
+import { internalOn, presentShows, type FieldGroup } from '@/lib/present-sets';
 import { DEPARTMENTS, computeBrain, deptById, deptFacts, orderDept, type Brain, type DeptId, type DeptStat, type Handoff, type ProjectNode } from '@/lib/brain';
 import type { MissionState, MOrder } from '@/lib/mission';
 
@@ -270,7 +270,7 @@ function Drawer({ open, brain, m, present, now, close, replay, roomHref, openNod
           {sh('milestones') ? <Kpi label="Milestones" value={`${done} of ${p.milestones.length || '—'}`} hint="with evidence" /> : null}
           {p.versions != null ? <Kpi label="Versions" value={p.versions} /> : null}
           <Kpi label="Last verified" value={ago(p.last_verified_at, now)} />
-          {!present && p.gpu_minutes != null ? <Kpi label="GPU time" value={`${Math.round(p.gpu_minutes)} min`} hint={p.gpu_usd != null ? `$${p.gpu_usd.toFixed(2)} measured` : undefined} /> : null}
+          {internalOn(m, present, 'costs') && p.gpu_minutes != null ? <Kpi label="GPU time" value={`${Math.round(p.gpu_minutes)} min`} hint={p.gpu_usd != null ? `$${p.gpu_usd.toFixed(2)} measured` : undefined} /> : null}
           <Kpi label="Open orders" value={pn.open} />
         </div>
         {sh('handoffs') ? <div className="br-sec"><span className="fg-label">Departments that worked it</span>

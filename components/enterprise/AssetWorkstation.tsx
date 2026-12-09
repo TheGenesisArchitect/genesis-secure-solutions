@@ -8,6 +8,7 @@
 // for operator-approved productions, and Helix's workstation commands are refused.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeedItem, MissionState, MProject } from '@/lib/mission';
+import { PresentEye } from '@/components/enterprise/PresentEye';
 import { helixAsk } from '@/components/HelixDrawer';
 import { atSeconds, buildWorkstation, NO_RECORD, WINDOW_ORDER, clock, resolveWindow, type AssetKind, type WinView, type WindowId, type WsPayload } from '@/lib/asset-workstation';
 
@@ -123,7 +124,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
     return () => window.removeEventListener('genovus:ws-media', onMedia);
   }, [present, view.hero, take]);
 
-  const focused = view.windows.find((w) => w.id === focus) ?? null;
+  const focused = view.windows.find((w) => w.id === focus) ?? null;   // a window hidden mid-presentation closes back to glance
   const others = view.windows.filter((w) => w.id !== focus);
   const onWinKey = (id: WindowId) => (e: React.KeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); open(id); } };
 
@@ -137,17 +138,20 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
         </div>
         <div className="ws-assets" role="tablist" aria-label="Assets">
           {view.assets.map((a) => (
-            <button key={a.kind} type="button" role="tab" aria-selected={a.kind === assetKind} className={`ws-chip ${a.kind === assetKind ? 'on' : ''}`} title={`From: ${a.source}`}
+            <span key={a.kind} className="ws-chip-wrap ps-eye-host">
+            <button type="button" role="tab" aria-selected={a.kind === assetKind} className={`ws-chip ${a.kind === assetKind ? 'on' : ''}`} title={`From: ${a.source}`}
               onClick={() => { setAsset(a.kind); setDepth('glance'); setFocus(null); }}>
               <span aria-hidden>{a.kind === 'trailer' ? '▶' : a.kind === 'magazine' ? '▤' : a.kind === 'soundtrack' ? '≋' : '◇'}</span>{a.label}
             </button>
+            {a.kind !== 'production' ? <PresentEye present={present} label={a.label} cmd={{ action: 'hide', target: a.kind, production: view.production }} /> : null}
+            </span>
           ))}
         </div>
         <div className="ws-acts">
           {!present ? <button type="button" className="fg-btn sm" onClick={() => helixAsk({ question: `Let's go over ${view.production}: the ${view.asset.label.toLowerCase()}. Where is it, what is the next gate, and what is waiting on me?`, context: `Asset workstation · ${view.production} · ${view.asset.label}: ${view.state.map((f) => `${f.k} ${f.v}`).join('; ')}; ${view.windows.map((w) => `${w.name}: ${w.helixFacts}`).join(' | ')}`.slice(0, 590) })}>Ask Helix</button> : null}
           {depth === 'full'
             ? <button type="button" className="fg-btn sm" onClick={() => setDepth('focus')}>Back to workstation</button>
-            : <button type="button" className="fg-btn sm primary" onClick={() => open(focus ?? view.windows[0].id, 'full')}>Open full workstation ↗</button>}
+            : view.windows.length ? <button type="button" className="fg-btn sm primary" onClick={() => open(focus ?? view.windows[0].id, 'full')}>Open full workstation ↗</button> : null}
           <button type="button" className="fg-btn sm" onClick={onClose} aria-label="Close workstation">✕</button>
         </div>
         <ul className="ws-state" aria-label="State">
@@ -176,10 +180,11 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
       {depth === 'glance' ? (
         <div className="ws-windows">
           {view.windows.map((w, i) => (
-            <div key={w.id} className={`ws-win ${lit === w.id ? 'lit' : ''} ${i === 0 ? 'lead' : ''}`} data-ws-window={w.id} role="button" tabIndex={0} style={{ ['--wc' as string]: w.accent }}
+            <div key={w.id} className={`ws-win ps-eye-host ${lit === w.id ? 'lit' : ''} ${i === 0 ? 'lead' : ''}`} data-ws-window={w.id} role="button" tabIndex={0} style={{ ['--wc' as string]: w.accent }}
               aria-label={`${w.name}: ${w.facts.map((f) => `${f.k} ${f.v}`).join(', ')}. Press Enter to expand.`} onKeyDown={onWinKey(w.id)} onClick={() => open(w.id)}
               data-helix-item={`${w.name} window`} data-helix-facts={w.helixFacts}>
               <WindowBody w={w} compact onAction={() => open(w.id)} />
+              <PresentEye present={present} label={w.name.split(' · ')[0]} cmd={{ action: 'hide', target: `${w.id} window` }} />
             </div>
           ))}
         </div>
@@ -187,7 +192,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
         <>
         {depth === 'full' ? (
           <div className="ws-tabs" role="tablist" aria-label="Rooms for this asset">
-            {WINDOW_ORDER[assetKind].map((id) => { const w = view.windows.find((x) => x.id === id)!; return (
+            {view.windows.map((w) => w.id).map((id) => { const w = view.windows.find((x) => x.id === id)!; return (
               <button key={id} type="button" role="tab" aria-selected={focus === id} className={`ws-tab ${focus === id ? 'on' : ''}`} style={{ ['--wc' as string]: w.accent }} onClick={() => setFocus(id)}>{w.glyph} {w.name.split(' · ')[0]}</button>
             ); })}
             <span className="fg-label ws-tabnote">Full workstation{view.present ? '' : ` · scoped to ${view.hero.latest.split(' · ')[0]}`} · rails folded</span>
@@ -198,6 +203,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
             <header className="ws-whead">
               <span className="fg-label" style={{ color: focused.accent }}>{focused.glyph} {focused.name}{depth === 'full' ? ` · scoped to ${view.asset.label}` : ''}</span>
               <div className="row">
+                <PresentEye present={present} inline label={focused.name.split(' · ')[0]} cmd={{ action: 'hide', target: `${focused.id} window` }} />
                 {depth === 'focus' ? <button type="button" className="fg-btn sm" onClick={() => setDepth('full')}>Open full room ↗</button> : null}
                 <button type="button" className="fg-btn sm" onClick={() => back()} aria-label={depth === 'full' ? 'Back to focus' : 'Collapse window'}>{depth === 'full' ? 'Back' : 'Collapse'}</button>
               </div>
