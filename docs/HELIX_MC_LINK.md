@@ -88,6 +88,7 @@ Idempotency:
 - **Undo window:** ten minutes after the yes, for the same person only. Undo writes a compensating item and never deletes anything.
 - **Presentation lockout:**
   - While the console is in presentation mode, `/api/helix/session` refuses a staff voice session, so no Mission Control tools are offered and the operator journal in the brief is never read aloud.
+  - Turning presentation on mid-conversation ends a live enterprise voice session ("Voice paused for presentation mode."), because that session's brief holds the journal.
   - `/api/helix/mc` refuses requests flagged `present`.
   - The voice client refuses `mc_*` calls while presenting.
   - Presentation Helix (`/api/helix/enterprise/present`) reads only `showcase.json`, which never contains the journal, drafts, declined orders, verdicts, Sovi items or inbox data. `publish.leak_check` fails the publish if any of them appear.
@@ -131,4 +132,6 @@ python test_inbox.py              # 7 tests on a temporary ledger (MC_LEDGER), n
 - Changes land on the studio PC's next refresh (up to about 5 minutes, or 10 in the light loop), not instantly. Helix is told to say "it lands within a few minutes".
 - The Yes card and the Undo button exist only in the open browser thread. They aren't saved with the thread, so a reload drops the card. The token simply expires.
 - An undo of an approval after a worker has claimed the order is recorded but leaves the order running.
+- Voice confirmation depends on the model echoing back a long signed token, the same pattern as the Studio lane. A garbled token fails closed; tapping the card always works.
+- Draft and declined orders show in the Mission Control console with no special styling (its layout is unchanged while the workstation vision is pending).
 - The Sovi digest v1 is built from ACTIVITY.md lines, not from Sovi's own files, so its kinds are heuristic.
