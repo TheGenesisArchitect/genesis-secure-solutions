@@ -85,6 +85,7 @@
 .ws-win.lit{border-color:#F58C36;box-shadow:0 0 0 3px #F58C3655,0 0 28px #F58C3688;transform:translateY(-4px)}
 .ws-win.open{cursor:default}
 .ws-whead{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 8px}
+.ws-whead > .fg-label:last-child{white-space:nowrap;flex:none}
 .ws-whead .row{display:flex;gap:6px}
 .ws-well{border:1px solid #070b0f;border-radius:4px;background:#0d151c;box-shadow:inset 0 2px 8px #0008;padding:10px 12px;flex:1;display:flex;flex-direction:column;gap:7px;min-height:0}
 .ws-fact{font-size:12.5px}
@@ -104,6 +105,7 @@
 .ws-focusgrid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:10px}
 .ws-focusgrid.full{grid-template-columns:minmax(0,1fr) 230px;min-height:62vh}
 .ws-exp{gap:10px}
+.ws-exp > .fg-btn,.ws-well > .fg-btn{align-self:flex-start}
 .ws-mini{display:flex;flex-direction:column;gap:8px}
 .ws-minibtn{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:3px;padding:10px 12px;border:1px solid #39434b;border-radius:6px;background:#0f161c;font-size:12px;color:#C7CED3}
 .ws-minibtn:hover,.ws-minibtn:focus-visible{border-color:var(--wc)}
@@ -152,3 +154,22 @@
 
 @media (max-width:1100px){.ws-windows{grid-template-columns:repeat(2,minmax(0,1fr))}.ws-top{grid-template-columns:1fr}.ws-focusgrid,.ws-focusgrid.full{grid-template-columns:1fr}}
 @media (max-width:620px){.ws-head{grid-template-columns:1fr}.ws-acts{justify-content:flex-start}.ws-windows{grid-template-columns:1fr}.ws-strip{grid-template-columns:1fr}.ws-meta{grid-template-columns:1fr 1fr}}
+
+/* full depth: room tabs (vision v0.2 board 10) */
+.ws-focusgrid.full{grid-template-columns:minmax(0,1fr)}
+.ws-tabs{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-bottom:1px solid #26323b;padding-bottom:8px}
+.ws-tab{all:unset;cursor:pointer;font-size:12.5px;padding:7px 12px;border-radius:4px 4px 0 0;border:1px solid #39434b;border-bottom:0;color:#C7CED3;background:#0f161c}
+.ws-tab:hover{color:#fff;border-color:var(--wc)}
+.ws-tab.on{color:#ffe0bf;border-color:var(--wc);background:linear-gradient(#1a232b,#0d151c);box-shadow:inset 0 2px 0 var(--wc)}
+.ws-tab:focus-visible{outline:2px solid #FFC58C}
+.ws-tabnote{margin-left:auto}
+/* presentation: Behind the veil (vision v0.2 board 9) */
+.ws-veil{list-style:none;margin:0 0 6px;padding:0 0 8px;display:grid;gap:7px;border-bottom:1px solid #26323b}
+.ws-veil li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start}
+.ws-veil li i{font-style:normal;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;color:#1a1004;background:#F58C36;font-weight:700}
+.ws-veil li div{display:flex;flex-direction:column;gap:1px;font-size:12px}
+.ws-veil li span{color:#C7CED3}
+.ws-veil li em{font-style:normal;color:#FFC58C;font-size:11px;letter-spacing:.04em}
+.ws-veil .ws-veilhead{display:flex;flex-direction:column;gap:2px}
+.ws-veil .ws-veilhead b{font-size:15px}
+.ws-mini[hidden]{display:none}

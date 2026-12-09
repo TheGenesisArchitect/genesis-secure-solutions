@@ -81,6 +81,8 @@ for (const asset of ['trailer', 'magazine', 'soundtrack', null] as const) {
   check(`present (${asset ?? 'default'}): Sound and Client windows stay private`, v.windows.find((w) => w.id === 'sound')!.tag === 'private' && v.windows.find((w) => w.id === 'client')!.tag === 'private room');
   check(`present (${asset ?? 'default'}): no Waiting on / Owner in the state line`, !v.state.some((f) => f.k === 'Waiting on' || f.k === 'Owner'));
 }
+const veilV = W.buildWorkstation({ p: p as never, m, ws: null, present: true, now: NOW });
+check('present: Behind the veil has five record-backed steps; staff view has none', veilV.veil.length === 5 && veilV.veil[0].proof === '12 versions on record' && staff.veil.length === 0, veilV.veil);
 const approved = W.buildWorkstation({ p: prod({ visual: true }) as never, m, ws: null, present: true, now: NOW });
 check('present: an approved (visual) production may show its artwork', approved.hero.image === '/api/console/thumb/studio-alpha');
 

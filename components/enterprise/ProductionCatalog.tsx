@@ -44,7 +44,8 @@ export function ProductionCatalog({ m, present, now, links }: { m: MissionState;
   useEffect(() => {
     if (!openedSlug) return;
     panel.current?.focus({ preventScroll: true });
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) setOpenSlug(null); };
+    // Esc closes only a workstation at glance; in focus or full, the workstation's own Esc steps back one depth first.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented && (panel.current?.querySelector<HTMLElement>('.ws')?.dataset.depth ?? 'glance') === 'glance') setOpenSlug(null); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [openedSlug]);

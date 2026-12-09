@@ -62,7 +62,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
   // Esc collapses one depth before the catalog's own Esc closes the panel (capture phase runs first).
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || (e.target as HTMLElement)?.closest('input,textarea,select')) return;
+      if (e.key !== 'Escape' || (e.target instanceof Element && e.target.closest('input,textarea,select'))) return;
       if (back()) { e.preventDefault(); e.stopImmediatePropagation(); }
     };
     window.addEventListener('keydown', k, true);
@@ -160,6 +160,12 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
           <Hero view={view} media={media} take={take} setTake={setTake} loading={!present && loadState === 'loading'} />
           <aside className="ws-side" aria-label="Versions and orders">
             {view.hero.meta.length ? <dl className="ws-meta">{view.hero.meta.map((f) => <div key={f.k}><dt className="fg-label">{f.k}</dt><dd>{f.v}</dd></div>)}</dl> : null}
+            {view.veil.length ? (
+              <ol className="ws-veil" aria-label="Behind the veil: why Genovus Just Knows">
+                <li className="ws-veilhead"><span className="fg-label ws-amber">Behind the veil</span><b>Why Genovus Just Knows</b></li>
+                {view.veil.map((v, i) => <li key={v.step}><i>{i + 1}</i><div><b>{v.step}</b><span>{v.line}</span><em>{v.proof}</em></div></li>)}
+              </ol>
+            ) : null}
             <span className="fg-label">Work on this production</span>
             {view.orders.length ? <ul className="ws-orders">{view.orders.slice(0, 4).map((o) => <li key={o.label}><i data-s={o.state} aria-hidden />{o.label}<em>{o.state}</em></li>)}</ul> : <p className="ws-soft">No live order.</p>}
             <p className="ws-soft ws-trace">Every value traces to a record: {present ? 'the presentation projection of the Mission ledger' : 'the Mission ledger, orders, score lint reports and the client-room registry'}. Empty reads “{NO_RECORD}”.</p>
@@ -178,6 +184,15 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
           ))}
         </div>
       ) : focused ? (
+        <>
+        {depth === 'full' ? (
+          <div className="ws-tabs" role="tablist" aria-label="Rooms for this asset">
+            {WINDOW_ORDER[assetKind].map((id) => { const w = view.windows.find((x) => x.id === id)!; return (
+              <button key={id} type="button" role="tab" aria-selected={focus === id} className={`ws-tab ${focus === id ? 'on' : ''}`} style={{ ['--wc' as string]: w.accent }} onClick={() => setFocus(id)}>{w.glyph} {w.name.split(' · ')[0]}</button>
+            ); })}
+            <span className="fg-label ws-tabnote">Full workstation · scoped to {view.hero.latest.split(' · ')[0]} · rails folded</span>
+          </div>
+        ) : null}
         <div className={`ws-focusgrid ${depth === 'full' ? 'full' : ''}`}>
           <div className={`ws-win open ${lit === focused.id ? 'lit' : ''}`} data-ws-window={focused.id} style={{ ['--wc' as string]: focused.accent }} data-helix-item={`${focused.name} window`} data-helix-facts={focused.helixFacts}>
             <header className="ws-whead">
@@ -189,7 +204,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
             </header>
             <Expanded w={focused} view={view} ver={ver} setVer={setVer} full={depth === 'full'} media={media} take={take} setTake={setTake} />
           </div>
-          <div className="ws-mini" aria-label="Other rooms">
+          <div className="ws-mini" aria-label="Other rooms" hidden={depth === 'full'}>
             <span className="fg-label">Other rooms · one click away</span>
             {others.map((w) => (
               <button key={w.id} type="button" className={`ws-minibtn ${lit === w.id ? 'lit' : ''}`} style={{ ['--wc' as string]: w.accent }} onClick={() => open(w.id, depth)} data-ws-window={w.id}>
@@ -198,6 +213,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
             ))}
           </div>
         </div>
+        </>
       ) : null}
 
       <Strip view={view} feed={m.feed.filter((f) => f.project === p.slug)} present={present} now={now} />
@@ -293,7 +309,7 @@ function Expanded({ w, view, ver, setVer, full, media, take, setTake }: { w: Win
         {(w.milestones ?? []).map((x) => (
           <li key={x.label} data-s={x.status} className={x.related ? 'rel' : ''}>
             <i aria-hidden /><b>{x.label}</b>
-            <span>{STATUS[x.status] ?? x.status}{x.evidence ? ` · ${x.evidence} records` : ''}{x.at ? ` · ${ET(x.at)}` : ''}{x.gate ? ` · after ${x.gate}` : ''}</span>
+            <span>{STATUS[x.status] ?? x.status}{x.evidence ? ` · ${x.evidence} records` : ''}{x.at ? ` · ${ET(x.at)}` : ''}{x.gate ? ` · ${/^(after|before|waiting)\b/i.test(x.gate) ? x.gate : `waiting on ${x.gate}`}` : ''}</span>
             {x.related ? <em className="fg-label">this asset</em> : null}
           </li>
         ))}
@@ -342,7 +358,7 @@ function Expanded({ w, view, ver, setVer, full, media, take, setTake }: { w: Win
           );
         })}
       </ol>
-      {!view.hero.media.length ? null : <p className="ws-soft">Playing in the hero player above{full ? '' : ' (glance)'}.</p>}
+      {view.hero.media.length && !full ? <p className="ws-soft">Takes play in the hero player above; Helix can play, pause and seek it.</p> : null}
       <a className="fg-btn sm primary" href={`/console/enterprise/sound?p=${encodeURIComponent(view.slug)}`}>Open Sound Suite ↗</a>
     </div>
   );

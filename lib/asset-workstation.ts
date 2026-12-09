@@ -109,6 +109,8 @@ export type WorkstationView = {
   windows: WinView[];
   strip: { marks: StripMark[]; from: string | null; gated: number; evidence: number; total: number };
   orders: { label: string; state: string }[];
+  /** presentation only (vision v0.2 board 9, "Behind the veil"): why Genovus Just Knows, each step backed by the projection */
+  veil: { step: string; line: string; proof: string }[];
 };
 
 const nextGate = (p: MProject) => p.milestones.find((m) => m.status !== 'evidence') ?? null;
@@ -135,7 +137,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   const ownerWorker = ownerOrder?.attempts[ownerOrder.attempts.length - 1]?.worker ?? null;
   const state: Fact[] = [
     { k: 'Stage', v: p.stage ?? NO_RECORD },
-    { k: 'Next gate', v: gate ? `${gate.label}${gate.gate ? ` (after ${gate.gate})` : ''}` : p.milestones.length ? 'All milestones evidenced' : NO_RECORD },
+    { k: 'Next gate', v: gate ? `${gate.label}${gate.gate ? ` (${/^(after|before|waiting)\b/i.test(gate.gate) ? gate.gate : `waiting on ${gate.gate}`})` : ''}` : p.milestones.length ? 'All milestones evidenced' : NO_RECORD },
   ];
   if (!present) {
     state.push({ k: 'Waiting on', v: asks.length ? `${asks[0].title}${asks.length > 1 ? ` (+${asks.length - 1} more)` : ''}` : 'nothing recorded', tone: asks.length ? 'warn' : undefined });
@@ -263,7 +265,16 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
     ...(sound?.versions ?? []).map((v) => ({ label: v.id, at: v.built_at, status: 'version' as const, x: x(v.built_at) })),
   ];
 
+  const veil = present ? [
+    { step: 'One record for every asset', line: `${assets.map((a) => a.label).join(', ')}: each carries its whole history.`, proof: p.versions ? `${p.versions} versions on record` : NO_RECORD },
+    { step: 'The rooms work on it', line: 'Departments work in parallel; every step leaves evidence behind.', proof: node?.weights.length ? `${node.weights.length} departments · ${allHand.length} handoffs recorded` : NO_RECORD },
+    { step: 'Gates before anything ships', line: gate ? `Next gate: ${gate.label}.` : 'Every milestone is evidenced.', proof: p.milestones.length ? `${done} of ${p.milestones.length} milestones with evidence` : NO_RECORD },
+    { step: 'Helix knows it', line: 'Helix reads the same record, so it brings up the right cut, score and note.', proof: 'acts only with a signed yes' },
+    { step: 'You see it in your Creative Studio', line: 'Watch, comment and request in a private room; your Helix knows only your productions.', proof: `${live.length ? `${live.length} order${live.length > 1 ? 's' : ''} in motion now` : 'nothing in motion right now'}` },
+  ] : [];
+
   return {
+    veil,
     slug: p.slug, production: p.title, client: p.client, asset, assets, present, state, hero, windows,
     strip: { marks, from: times.length ? new Date(t0).toISOString() : null, gated: p.milestones.filter((y) => y.status === 'gated').length, evidence: done, total: p.milestones.length },
     orders: live.map((o) => ({ label: present ? o.title ?? 'Production order' : `${o.order}${o.title ? ` · ${o.title}` : ''}`, state: o.state })),
