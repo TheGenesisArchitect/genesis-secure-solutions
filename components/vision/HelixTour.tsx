@@ -289,6 +289,21 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
       if (r.ok && name === 'mc_undo') thread.setTurns((t) => [...t.map((x) => (x.mcUndo?.token === args.token ? { ...x, mcUndo: undefined } : x)), { role: 'helix', text: r.done, page: pageRef.current }]);
       return r;
     }
+    // Asset workstation (lib/helix-workstation.ts): open/highlight/focus/full a production's asset room windows and
+    // play/pause/seek its in-page hero player. Screen only; the catalog and the workstation answer with what is shown.
+    if (ask && context === 'enterprise' && (name === 'workstation' || name === 'workstation_media')) {
+      if (presenting.current) return { ok: false, error: 'The workstation takes no Helix commands in presentation mode.' };
+      const ev = name === 'workstation' ? 'genovus:workstation' : 'genovus:ws-media';
+      if (name === 'workstation' && pathRef.current !== '/console/enterprise/mission' && pathRef.current !== '/console/enterprise') {
+        setSpot(null); selfNav.current = true; router.push('/console/enterprise/mission');
+        if (!(await waitFor(() => pathRef.current === '/console/enterprise/mission' && !!document.querySelector('.cat-card'), 10000))) return { ok: false, error: 'Mission Control is still loading.' };
+      } else if (name === 'workstation') await waitFor(() => !!document.querySelector('.cat-card'), 6000);
+      window.dispatchEvent(new CustomEvent('genovus:helix-dock', { detail: { state: 'min' } }));
+      return new Promise<Record<string, unknown>>((resolve) => {
+        const t = setTimeout(() => resolve({ ok: false, error: name === 'workstation' ? 'Mission Control didn’t answer; is the productions grid on screen?' : 'No workstation is open.' }), 9000);
+        window.dispatchEvent(new CustomEvent(ev, { detail: { ...args, reply: (r: Record<string, unknown>) => { clearTimeout(t); resolve(r); } } }));
+      });
+    }
     if (name === 'take_note') {
       const r = await saveNote(args.kind ?? 'idea', args.text ?? '', args.chapter ?? toSlug(pathRef.current), 'helix');
       if (r.ok) setTab((t) => t);

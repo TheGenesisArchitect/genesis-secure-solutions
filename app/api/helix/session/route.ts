@@ -24,6 +24,7 @@ import { PROGRAM_NAME } from '@/lib/programs';
 import { storyLookupRules, storyTools } from '@/lib/helix-stories';
 import { studioActRules, studioActTools } from '@/lib/helix-act-tools';
 import { mcRules, mcTools } from '@/lib/helix-mc-tools';
+import { wsRules, wsTools } from '@/lib/helix-workstation';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,7 +107,7 @@ export async function POST(req: Request) {
     // Presentation mode (screen-share): no staff voice session at all, so neither the Mission Control hands
     // (lib/helix-mc-tools.ts) nor the operator journal in the brief can be offered or read aloud.
     if (body.present === true) return Response.json({ error: 'Helix answers from the presentation view while presenting.' }, { status: 403 });
-    setup = liveSetupWith(enterpriseVoice(brief.text, viewer.staff.name) + voiceNavRules(pages, false) + formRules(true) + prospectLookupRules(true) + storyLookupRules(true) + studioActRules(true) + mcRules(true) + (await seed('enterprise')), voiceTools([...navTools(pages, false), ...formTools(true), ...prospectTools, ...storyTools, ...studioActTools, ...mcTools]), voice);
+    setup = liveSetupWith(enterpriseVoice(brief.text, viewer.staff.name) + voiceNavRules(pages, false) + formRules(true) + prospectLookupRules(true) + storyLookupRules(true) + studioActRules(true) + mcRules(true) + wsRules(true) + (await seed('enterprise')), voiceTools([...navTools(pages, false), ...formTools(true), ...prospectTools, ...storyTools, ...studioActTools, ...mcTools, ...wsTools]), voice);
   } else if (context === 'agency') {
     if (!viewer) return Response.json({ error: 'Sign in first.' }, { status: 401 });
     const m = viewer.memberships.find((x) => x.slug === body.slug);

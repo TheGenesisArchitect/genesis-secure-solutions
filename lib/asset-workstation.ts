@@ -10,7 +10,7 @@
 // Presentation rule: callers pass the presentation projection (showcase.json) and NO workstation payload. The model also
 // refuses staff-only fields itself when `present` is true (no journal, no worker names, no order ids, no attempt notes,
 // no costs, no Sound internals, no client links, no artwork unless the operator approved the production: `visual`).
-import { computeBrain, deptById, type DeptId } from '@/lib/brain';
+import { computeBrain, deptById, type DeptId } from './brain.ts';
 import type { MissionState, MProject, Milestone } from '@/lib/mission';
 
 export const NO_RECORD = 'no record yet';

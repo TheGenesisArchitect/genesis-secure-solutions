@@ -1,0 +1,123 @@
+// Unit checks for the Mission Control asset workstation model (lib/asset-workstation.ts): presentation leak rules,
+// "no record yet" for missing records, window order per asset type, Helix resolvers. Synthetic names only (this repo is
+// public). If the private Mission Control checkout is on this machine, it also runs the model over the REAL presentation
+// projection (out/showcase.json) and fails on any protected name from present_alias.py (read at runtime, never copied).
+// Run: node scripts/test-asset-workstation.mts   (Node 24 strips the types; nothing to install)
+import { existsSync, readFileSync } from 'node:fs';
+
+const W = await import('../lib/asset-workstation.ts');
+let pass = 0, fail = 0;
+const check = (name: string, ok: unknown, info?: unknown) => { if (ok) { pass++; console.log(`  ok  ${name}`); } else { fail++; console.log(`  FAIL ${name}`, JSON.stringify(info ?? '').slice(0, 500)); } };
+
+const NOW = Date.parse('2026-12-09T21:00:00Z');
+const ms = (label: string, status: string, last_at: string | null, gate: string | null = null, n = 1) => ({ label, status, gate, evidence_count: status === 'evidence' ? n : 0, levels: {}, last_at });
+const prod = (o: Record<string, unknown> = {}) => ({
+  slug: 'studio-alpha', title: 'Northwind Saga', client: 'Acme Pictures', kind: 'trailer campaign', stage: 'Delivery package', events: 40, levels: {},
+  last_verified_at: '2026-12-09T20:00:00Z', versions: 12, latest_version: 'Published to client room: Northwind Saga v1.4', gpu_minutes: 39, gpu_usd: 12.34,
+  milestones: [ms('Direction', 'evidence', '2026-12-04T10:00:00Z'), ms('Final trailer (versions A to D)', 'evidence', '2026-12-06T10:00:00Z', null, 13), ms('Living magazine (two editions)', 'evidence', '2026-12-08T10:00:00Z', null, 10), ms('Evidence package: masters, hashes', 'gated', null, 'director ask')],
+  ...o,
+});
+const staffState = (p: Record<string, unknown>) => ({
+  generated_at: '2026-12-09T20:59:00Z', projects: [p],
+  orders: [
+    { order: 'NORTHWIND-FINAL-1209', project: 'studio-alpha', title: 'Final trailer delivery package', state: 'running', attempts: [{ worker: 'Agent: Zephyr Final', claimed_at: '2026-12-09T20:30:00Z', last_beat: '2026-12-09T20:40:00Z', beats: 2, note: 'secret checkpoint about rendering costs $41' }] },
+    { order: 'NORTHWIND-OLD', project: 'studio-alpha', title: 'Old', state: 'completed', attempts: [] },
+  ],
+  feed: [
+    { id: 'e1', seq: 1, project: 'studio-alpha', kind: 'commit', level: 'verified', title: 'Engineering built the cut', text: 'A build', at: '2026-12-09T19:00:00Z', dept: 'engineering' },
+    { id: 'e2', seq: 2, project: 'studio-alpha', kind: 'version.published', level: 'published', title: 'Published v1.4 to the client', text: 'A version', at: '2026-12-09T19:30:00Z', dept: 'delivery' },
+    { id: 'e3', seq: 3, project: 'studio-alpha', kind: 'order.claimed', level: 'logged', title: 'Quality claimed the package', text: 'An order', at: '2026-12-09T20:30:00Z', agent: 'Agent: Zephyr Final', dept: 'quality' },
+  ],
+  capacity: { workers: [{ name: 'Studio PC', kind: 'pc', state: 'idle' }], parallel_note: '' },
+  journal: { open_asks: [{ at: '2026-12-09T20:33:00Z', kind: 'ask', project: 'studio-alpha', title: 'Operator blind listen on v2.3 before delivery', key: 'listen' }], recent: [] },
+  bridge: { sovi: [{ title: 'Sovi says the score is great', kind: 'note', created_et: 'x', summary: 'internal director note' }] },
+});
+const payload = {
+  slug: 'studio-alpha', room: 'https://rooms.example/northwind/', magazine: 'https://rooms.example/northwind/magazine/', album: 'Songs of the North',
+  takes: [{ id: 'NS01A', title: 'Opening', track: 'Opening', take: 'take A', status: 'rendered', duration_s: 55, lufs: -13.2, tp: -1.5, listen: 'https://rooms.example/northwind/magazine/', audio: '/api/console/sonicforge/audio?id=NS01A' }],
+  sound: { generated_at: '2026-12-09T21:00:00Z', selected: 'os-v2.3', csi_rubric: 'CSI v1', stages: [], peaks: [1, 5, 9, 3],
+    versions: [
+      { id: 'os-v2.2', built_at: '2026-12-08T18:40:00Z', duration_s: 128.3, lufs: -14.4, tp: -2.1, lra: 7, findings: 5, blocked: false, csi: null, csi_status: 'pending', mono_flag: false, output_sha: 'aaaa1111bbbb' },
+      { id: 'os-v2.3', built_at: '2026-12-08T20:40:00Z', duration_s: 128.3, lufs: -14.2, tp: -1.2, lra: 7.8, findings: 5, blocked: false, csi: null, csi_status: 'pending human scoring', mono_flag: true, output_sha: '0d16deadbeef' },
+    ] },
+};
+
+// ---- staff ----
+const p = prod();
+const m = staffState(p) as never;
+const staff = W.buildWorkstation({ p: p as never, m, ws: payload as never, present: false, now: NOW });
+check('staff: assets from records (trailer via score workbench, magazine via milestone, soundtrack via takes)', staff.assets.map((a) => a.kind).join(',') === 'trailer,magazine,soundtrack', staff.assets);
+check('staff: hero = latest score version (selected), not a literal', staff.hero.latest.startsWith('os-v2.3'), staff.hero.latest);
+check('staff: trailer is not an in-page player; it links to the client room', staff.hero.media.length === 0 && staff.hero.link?.href === payload.room);
+check('staff: trailer leads with Engineering then Sound', staff.windows.map((w) => w.id).join(',') === 'engineering,sound,agents,client');
+const snd = staff.windows.find((w) => w.id === 'sound')!;
+check('staff: sound window shows lint and CSI awaiting (null stays null)', snd.facts.some((f) => /−14\.2 LUFS/.test(f.v)) && snd.facts.some((f) => f.k === 'Blind CSI' && /no record yet/.test(f.v)), snd.facts);
+check('staff: Sound Suite action is scoped to the production and version', snd.action.href === '/console/enterprise/sound?p=studio-alpha&v=os-v2.3', snd.action);
+check('staff: waiting on comes from the journal open ask', staff.state.some((f) => f.k === 'Waiting on' && /blind listen/.test(f.v)));
+check('staff: owner = running order worker', staff.state.some((f) => f.k === 'Owner' && /Zephyr/.test(f.v)));
+const eng = staff.windows.find((w) => w.id === 'engineering')!;
+check('staff: engineering spine 3/4 and next gate = gated milestone', eng.tag === '3 / 4' && eng.facts[0].v.startsWith('Evidence package'), eng);
+const cli = staff.windows.find((w) => w.id === 'client')!;
+check('staff: client unread notes / last visit = no record yet', cli.facts.filter((f) => f.v === W.NO_RECORD).length >= 2, cli.facts);
+const ag = staff.windows.find((w) => w.id === 'agents')!;
+check('staff: agents window has departments and handoffs from the feed', (ag.constellation?.length ?? 0) >= 2 && (ag.handoffs?.length ?? 0) >= 1, ag);
+check('staff: no costs anywhere in the workstation', !/\$|12\.34|gpu/i.test(JSON.stringify(staff)));
+
+const mag = W.buildWorkstation({ p: p as never, m, ws: payload as never, asset: 'magazine', present: false, now: NOW });
+check('magazine leads with Client', mag.windows[0].id === 'client' && mag.hero.link?.href === payload.magazine);
+const st = W.buildWorkstation({ p: p as never, m, ws: payload as never, asset: 'soundtrack', present: false, now: NOW });
+check('soundtrack leads with Sound and has an in-page audio player', st.windows[0].id === 'sound' && st.hero.media[0]?.type === 'audio');
+
+// ---- presentation (the model must refuse staff fields even if a caller hands them over) ----
+const leaksOf = (v: ReturnType<typeof W.buildWorkstation>) => W.presentLeaks(v, {
+  workers: ['Agent: Zephyr Final', 'Zephyr'], orderIds: ['NORTHWIND-FINAL-1209', 'NORTHWIND-OLD'], journal: ['Operator blind listen', 'internal director note', 'Sovi says'],
+  notes: ['secret checkpoint'], links: ['rooms.example'],
+});
+for (const asset of ['trailer', 'magazine', 'soundtrack', null] as const) {
+  const v = W.buildWorkstation({ p: p as never, m, ws: payload as never, asset, present: true, now: NOW });
+  check(`present (${asset ?? 'default'}): no worker, order id, journal, Sovi, notes, links, costs or staff routes`, leaksOf(v).length === 0, leaksOf(v));
+  check(`present (${asset ?? 'default'}): no artwork for a production that is not operator-approved`, v.hero.image === null, v.hero.image);
+  check(`present (${asset ?? 'default'}): nothing playable, no external link`, v.hero.media.length === 0 && v.hero.link === null);
+  check(`present (${asset ?? 'default'}): Sound and Client windows stay private`, v.windows.find((w) => w.id === 'sound')!.tag === 'private' && v.windows.find((w) => w.id === 'client')!.tag === 'private room');
+  check(`present (${asset ?? 'default'}): no Waiting on / Owner in the state line`, !v.state.some((f) => f.k === 'Waiting on' || f.k === 'Owner'));
+}
+const approved = W.buildWorkstation({ p: prod({ visual: true }) as never, m, ws: null, present: true, now: NOW });
+check('present: an approved (visual) production may show its artwork', approved.hero.image === '/api/console/thumb/studio-alpha');
+
+// ---- empty records ----
+const bare = prod({ milestones: [], latest_version: null, stage: null, kind: 'animation' });
+const e = W.buildWorkstation({ p: bare as never, m: { ...staffState(bare), orders: [], feed: [], journal: undefined } as never, ws: null, present: false, now: NOW });
+check('empty: no asset record → a production asset, hero says no record', e.asset.kind === 'production' && e.hero.latest === W.NO_RECORD, e.hero);
+check('empty: stage / next gate read "no record yet"', e.state[0].v === W.NO_RECORD && e.state[1].v === W.NO_RECORD, e.state);
+check('empty: sound window = no record yet', e.windows.find((w) => w.id === 'sound')!.facts[0].v === W.NO_RECORD);
+
+// ---- Helix resolvers ----
+const list = [{ slug: 'studio-alpha', title: 'Northwind Saga' }, { slug: 'studio-beta', title: 'Summer Jam' }];
+check('resolveProduction: by a spoken word', (W.resolveProduction(list, 'northwind') as { slug: string }).slug === 'studio-alpha');
+check('resolveProduction: unknown gives choices', 'error' in W.resolveProduction(list, 'nobody'));
+check('resolveAsset: final trailer / magazine / soundtrack', W.resolveAsset('the final trailer') === 'trailer' && W.resolveAsset('magazine') === 'magazine' && W.resolveAsset('the soundtrack') === 'soundtrack');
+check('resolveWindow: our last score → sound; what the client sees → client', W.resolveWindow('our last score') === 'sound' && W.resolveWindow('what the client sees') === 'client');
+check('atSeconds: 1:04 → 64, "90s" → 90, junk → null', W.atSeconds('1:04') === 64 && W.atSeconds('90s') === 90 && W.atSeconds('soon') === null);
+
+// ---- optional: the real presentation projection on this machine ----
+const MC = 'C:/Users/mrbee/Projects/genovus-mission-control';
+if (existsSync(`${MC}/out/showcase.json`) && existsSync(`${MC}/present_alias.py`)) {
+  const src = readFileSync(`${MC}/present_alias.py`, 'utf8');
+  const block = /PROTECTED\s*=\s*\[([\s\S]*?)\]/.exec(src)?.[1] ?? '';
+  const pats = [...block.matchAll(/r'((?:[^'\\]|\\.)*)'/g)].map((x) => x[1].replace(/\\b/g, '\\b'));
+  const approvedSlugs = [...(/PRESENT_APPROVED\s*=\s*\{([\s\S]*?)\}/.exec(src)?.[1] ?? '').matchAll(/'([a-z0-9-]+)'\s*:/g)].map((x) => x[1]);
+  const re = new RegExp(pats.join('|'), 'i');
+  const show = JSON.parse(readFileSync(`${MC}/out/showcase.json`, 'utf8'));
+  let n = 0; const bad: string[] = [];
+  for (const sp of show.projects) for (const asset of ['trailer', 'magazine', 'soundtrack', null] as const) {
+    const v = W.buildWorkstation({ p: sp, m: show, ws: null, asset, present: true });
+    const t = JSON.stringify(v); n++;
+    const hit = approvedSlugs.includes(sp.slug) ? null : re.exec(t);
+    if (hit) bad.push(`${sp.slug}/${asset}: ${hit[0]}`);
+    if (v.hero.image && sp.visual !== true) bad.push(`${sp.slug}: image without approval`);
+  }
+  check(`real showcase.json: ${n} presentation workstations carry no protected name (${pats.length} patterns, approved: ${approvedSlugs.length})`, pats.length > 5 && !bad.length, bad);
+} else console.log('  --  real showcase check skipped (private Mission Control checkout not on this machine)');
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
