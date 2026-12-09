@@ -1,0 +1,114 @@
+// Verify Helix ⇄ Mission Control's tool handlers (lib/helix-mc-tools.ts) with no network, Blob or database: every write
+// only summarizes until a signed yes; tokens work only for the same person, untampered, within ten minutes, and can't
+// cross into the undo lane; approvals and verdicts are admin-only (checked again at confirm); the same yes always lands
+// on the same inbox name; undo names its target. Then the inbox items it produces are applied by the studio PC's
+// inbox.py on a TEMPORARY ledger (MC_LEDGER), proving both ends agree. Presentation lockout is checked in the routes.
+// Run: node scripts/verify-helix-mc.mts   (Node 24 strips the types; nothing to install)
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+process.env.HELIX_ACT_SECRET = 'verify-only-secret';
+const T = await import('../lib/helix-mc-tools.ts');
+let pass = 0, fail = 0;
+const check = (name: string, ok: unknown, info?: unknown) => { if (ok) { pass++; console.log(`  ok  ${name}`); } else { fail++; console.log(`  FAIL ${name}`, JSON.stringify(info ?? '').slice(0, 400)); } };
+
+const ctx = {
+  projects: [{ slug: 'kingsbrook-raven', title: "Raven's Eye" }, { slug: 'aunties-musical', title: "Auntie's Backyard Summer Jam" }, { slug: 'enterprise', title: 'Genovus Enterprise' }],
+  orders: [{ order: 'HX-KINGSBROOK-1209-AAA', project: 'kingsbrook-raven', state: 'draft', title: 'Recut card 2' }, { order: 'RAVEN-FINAL-1209', project: 'kingsbrook-raven', state: 'running', title: 'Final' }],
+  asks: [{ key: 'ct02', title: 'Pick CT02 A or B', project: 'kingsbrook-raven' }],
+};
+const admin = { id: 'u-admin', name: 'Operator', role: 'admin' }, staff = { id: 'u-staff', name: 'Reviewer', role: 'reviewer' };
+
+console.log('tools as Helix sees them');
+const names = T.mcTools.map((t) => t.name);
+check('nine tools, exactly the routed list', JSON.stringify(names) === JSON.stringify([...T.MC_TOOL_NAMES]), names);
+check('every write says it only puts a card up', T.mcTools.filter((t) => (T.MC_WRITES as readonly string[]).includes(t.name)).every((t) => /card/.test(t.description)));
+check('voice rules: mc_confirm only after a clear yes', /Only after a clear yes, call mc_confirm/.test(T.mcRules(true)));
+check('typed rules: never says recorded before the tap', /Never say it is recorded before they tap/.test(T.mcRules(false)));
+
+console.log('planning (nothing written)');
+const rec = T.planWrite('mc_record', { kind: 'decision', text: 'v2.3 is the final', project: 'raven' }, ctx, 'reviewer');
+check('decision resolves "raven" to kingsbrook-raven', rec.ok && rec.payload.project === 'kingsbrook-raven' && /Raven's Eye/.test(rec.summary), rec);
+const ambiguous = T.planWrite('mc_record', { kind: 'note', text: 'x', project: 'e' }, ctx, 'reviewer');
+check('ambiguous production asks which', !ambiguous.ok && (ambiguous.choices?.length ?? 0) > 1, ambiguous);
+const res = T.planWrite('mc_record', { kind: 'resolve', key: 'ct02', text: 'B, held look' }, ctx, 'reviewer');
+check('resolve finds the open ask by key', res.ok && res.payload.key === 'ct02', res);
+check('resolve with no matching ask is refused', !T.planWrite('mc_record', { kind: 'resolve', key: 'nope', text: 'x' }, ctx, 'admin').ok);
+const draft = T.planWrite('mc_draft_order', { project: "auntie's", title: 'Act 2 animatic', done_when: 'animatic v0.1 in the room', lane: 'production', budget: '$2 GPU' }, ctx, 'reviewer', T.draftOrderId('aunties-musical', Date.parse('2026-12-09T20:00:00Z'), 'xyz'));
+check('draft order: id, stays a draft', draft.ok && draft.payload.order === 'HX-AUNTIES-1209-XYZ' && /not claimable/.test(draft.summary), draft);
+check('draft without done_when asks for it', !T.planWrite('mc_draft_order', { project: 'raven', title: 't', lane: 'production' }, ctx, 'admin').ok);
+check('approve is admin-only', !T.planWrite('mc_approve_order', { order: 'HX-KINGSBROOK-1209-AAA' }, ctx, 'reviewer').ok);
+const appr = T.planWrite('mc_approve_order', { order: 'hx-kingsbrook-1209-aaa' }, ctx, 'admin');
+check('approve a draft (case-insensitive id)', appr.ok && appr.kind === 'order_approve', appr);
+check('approve refuses a running order', !T.planWrite('mc_approve_order', { order: 'RAVEN-FINAL-1209' }, ctx, 'admin').ok);
+const ver = T.planWrite('mc_verdict', { project: 'raven', version: '2.3', verdict: 'changes', notes: 'card 2 too loud', at_seconds: '1:04' }, ctx, 'admin');
+check('verdict: v2.3, changes at 1:04 = 64 s', ver.ok && ver.payload.version === 'v2.3' && ver.payload.at_seconds === 64 && /1:04/.test(ver.summary), ver);
+check('verdict changes without notes asks what', !T.planWrite('mc_verdict', { project: 'raven', version: 'v2.3', verdict: 'changes' }, ctx, 'admin').ok);
+check('verdict is admin-only', !T.planWrite('mc_verdict', { project: 'raven', version: 'v2.3', verdict: 'approve' }, ctx, 'operator').ok);
+
+console.log('tokens');
+const now = Date.parse('2026-12-09T20:00:00Z');
+if (!rec.ok || !draft.ok || !appr.ok || !ver.ok || !res.ok) throw new Error('plans failed');
+const tok = T.signWrite(rec, staff, now);
+const c1 = T.confirmWrite(tok, staff, now + 1000), c2 = T.confirmWrite(tok, staff, now + 5000);
+check('yes → inbox item + undo', 'item' in c1 && c1.item.kind === 'decision' && c1.item.by.id === 'u-staff' && !!c1.undo, c1);
+check('the same yes twice → the same inbox name', 'item' in c1 && 'item' in c2 && c1.item.id === c2.item.id && T.inboxPath(c1.item.id) === `missioncontrol/inbox/${c1.item.id}.json`);
+check('inbox names sort in time order', 'item' in c1 && /^0\d{13}-[0-9a-f]{12}$/.test(c1.item.id), 'item' in c1 ? c1.item.id : c1);
+check('someone else can’t confirm it', 'error' in T.confirmWrite(tok, admin, now));
+check('expired after ten minutes', 'error' in T.confirmWrite(tok, staff, now + 10 * 60_000 + 1));
+const [b, s] = tok.split('.');
+const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(b, 'base64url').toString()), p: { project: 'enterprise', text: 'forged' } })).toString('base64url');
+check('tampered body is refused', 'error' in T.confirmWrite(`${forged}.${s}`, staff, now));
+check('a write token is not an undo', 'error' in T.undoItem(tok, staff, now));
+if (!('item' in c1)) throw new Error('confirm failed');
+check('an undo token is not a write', 'error' in T.confirmWrite(c1.undo, staff, now));
+const u = T.undoItem(c1.undo, staff, now + 60_000);
+check('undo names its target', 'item' in u && u.item.kind === 'undo' && u.item.payload.target === c1.item.id && u.item.payload.target_kind === 'decision', u);
+check('undo too late after ten minutes', 'error' in T.undoItem(c1.undo, staff, now + 1000 + 10 * 60_000 + 1));
+// approval signed for an admin whose role changed before the yes: refused at confirm
+const apTok = T.signWrite(appr, { ...admin }, now);
+check('approval re-checks the role at confirm', 'error' in T.confirmWrite(apTok, { ...admin, role: 'reviewer' }, now));
+const secret = process.env.HELIX_ACT_SECRET; delete process.env.HELIX_ACT_SECRET; delete process.env.CRON_SECRET;
+check('no signing secret: fails closed', !T.mcSigningReady() && 'error' in T.confirmWrite(tok, staff, now));
+process.env.HELIX_ACT_SECRET = secret;
+
+console.log('routes');
+const route = readFileSync(new URL('../app/api/helix/mc/route.ts', import.meta.url), 'utf8');
+const session = readFileSync(new URL('../app/api/helix/session/route.ts', import.meta.url), 'utf8');
+const present = readFileSync(new URL('../app/api/helix/enterprise/present/route.ts', import.meta.url), 'utf8');
+check('mc route: staff only, refused in presentation mode', /viewer\?\.staff/.test(route) && /b\.present/.test(route));
+check('voice session: no staff session while presenting', /body\.present === true\) return/.test(session) && /mcTools/.test(session));
+check('presentation Helix never gets the mc tools', !/helix-mc/.test(present));
+
+console.log('both ends agree (inbox.py on a temporary ledger)');
+const items = [c1.item, ...[draft, appr, ver, res].map((p, i) => { const x = T.confirmWrite(T.signWrite(p, admin, now + (i + 1) * 1000), admin, now + (i + 1) * 1000); if ('error' in x) throw new Error(x.error); return x.item; })];
+if ('item' in u) items.push(u.item);
+// approval targets the draft this run made
+(items[2].payload as Record<string, unknown>).order = draft.payload.order;
+const dir = mkdtempSync(join(tmpdir(), 'helix-mc-'));
+writeFileSync(join(dir, 'items.json'), JSON.stringify(items));
+const py = `
+import json, sys, os
+sys.path.insert(0, r'C:/Users/mrbee/Projects/genovus-mission-control')
+import mc
+assert mc.LEDGER == __import__('pathlib').Path(os.environ['MC_LEDGER'])
+import inbox, orders, journal
+items = json.load(open(sys.argv[1], encoding='utf8'))
+added, rej = inbox.apply_items(items)
+again = inbox.apply_items(items)[0]
+E = mc.load()
+print(json.dumps({'added': added, 'rejected': rej, 'again': again, 'kinds': [e['kind'] for e in E],
+  'order': orders.state(E).get(items[1]['payload']['order'], {}).get('state'), 'recent': [x['title'] for x in journal.journal(E)['recent']]}))`;
+const r = spawnSync('python', ['-c', py, join(dir, 'items.json')], { env: { ...process.env, MC_LEDGER: join(dir, 'events.jsonl'), MC_NO_PUBLISH: '1' }, encoding: 'utf8' });
+let out: { added: number; rejected: unknown[]; again: number; kinds: string[]; order: string; recent: string[] } | null = null;
+try { out = JSON.parse(r.stdout.trim().split('\n').pop() ?? ''); } catch { /* reported below */ }
+check('inbox.py applies every item Helix produces', out && out.rejected.length === 0 && out.added === items.length, out ?? r.stderr);
+check('re-applying adds nothing', out?.again === 0, out);
+check('draft then approval → queued (claimable)', out?.order === 'queued', out);
+check('verdict and resolve land in the ledger', !!out && out.kinds.includes('version.verdict') && out.kinds.includes('session.resolved'), out?.kinds);
+check('the undone decision is gone from the journal', !!out && !out.recent.includes('v2.3 is the final'), out?.recent);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
