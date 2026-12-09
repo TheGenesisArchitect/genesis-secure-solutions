@@ -77,7 +77,9 @@ export function ProductionDetail({ p, m, present, now, children, onReplay, missi
         {orders.length ? <ul className="br-list">{orders.map((o) => <OrderRow key={o.order} o={o} now={now} present={present} />)}</ul> : <p>No orders for this production.</p>}
       </div>
       <div className="br-actions">
-        {!present && clientRoom ? <a className="fg-btn primary" href={clientRoom} target="_blank" rel="noreferrer">Open client room ↗</a> : null}
+        {!present ? (clientRoom
+          ? <a className="fg-btn primary" href={clientRoom} target="_blank" rel="noreferrer" title="The production's live client room: current cut, assets, notes and change orders (access-code gated)">Open live assets ↗</a>
+          : <span className="fg-btn" aria-disabled="true" title="No client room holds this production's assets yet">No live assets yet</span>) : null}
         {missionLink ? <Link className="fg-btn primary" href="/console/mission">Open in Mission Control</Link> : null}
         {!present ? <button type="button" className="fg-btn" onClick={() => helixAsk({ question: `Where is ${p.title} right now, what is next, and what is at risk?`, context: `production ${p.title}: ${facts}`.slice(0, 590) })}>Ask Helix</button> : null}
         {!present ? <button type="button" className="fg-btn" onClick={() => helixAsk({ question: `Draft the next order for ${p.title}: department, what, done-when, budget. Draft only; I will authorize it.`, context: `${p.title}: ${facts}`.slice(0, 590) })}>Draft an order</button> : null}
