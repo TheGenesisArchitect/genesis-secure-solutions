@@ -100,7 +100,7 @@ export function computeBrain(m: MissionState, now = Date.now()): Brain {
     const evs = feed.filter((e) => e.project === p.slug);
     const w = new Map<DeptId, number>();
     for (const e of evs) w.set(deptOf(e), (w.get(deptOf(e)) ?? 0) + 1);
-    return { p, weights: [...w].sort((a, b) => b[1] - a[1]), lastAt: evs[evs.length - 1]?.at ?? p.last_activity_at ?? null, open: m.orders.filter((o) => o.project === p.slug && o.state !== 'completed' && o.state !== 'cancelled').length };
+    return { p, weights: [...w].sort((a, b) => b[1] - a[1]), lastAt: evs[evs.length - 1]?.at ?? p.last_activity_at ?? null, open: m.orders.filter((o) => o.project === p.slug && o.state !== 'completed' && o.state !== 'cancelled' && o.state !== 'declined').length };
   });
   // The egg grows with the world: every agent identity and production that exists makes it a little larger.
   const agents = new Set(stats.flatMap((s) => s.agents));

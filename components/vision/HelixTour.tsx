@@ -36,10 +36,11 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
   const presenting = useRef(false);
   useEffect(() => {
     presenting.current = location.pathname.startsWith('/console/enterprise') && localStorage.getItem('fg.present') === '1';
-    const on = (e: Event) => { presenting.current = !!(e as CustomEvent<boolean>).detail; };
+    // Turning presentation on ends a live enterprise voice session (its brief holds the operator journal).
+    const on = (e: Event) => { presenting.current = !!(e as CustomEvent<boolean>).detail; if (presenting.current && context === 'enterprise' && session.current) endRef.current?.('Voice paused for presentation mode.'); };
     window.addEventListener('genovus:present', on);
     return () => window.removeEventListener('genovus:present', on);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const convo = context !== 'tour'; // Studio and Ask Helix: a conversation, not the guided tour
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -447,6 +448,7 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
     stopPlayback();
     outCtx.current?.close().catch(() => {}); outCtx.current = null;
   };
+  const endRef = useRef<((why?: string) => void) | null>(null);
   const end = (why?: string) => {
     const s = session.current;
     session.current = null;
@@ -455,6 +457,7 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
     if (s) fetch('/api/helix/session', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: s.id, seconds: (Date.now() - s.started) / 1000, tokens: tokens.current, diag: { ...diag.current, why: why ?? '' } }) }).catch(() => {});
     if (s) setTimeout(() => refreshNotes(s.id), 500);
   };
+  useEffect(() => { endRef.current = end; });
   useEffect(() => () => { if (session.current) end(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Session clock and a polite wrap-up before the cap.
