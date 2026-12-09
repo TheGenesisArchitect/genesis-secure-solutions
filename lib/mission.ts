@@ -47,7 +47,10 @@ export type MissionState = {
   journal?: { open_asks: JournalItem[]; recent: JournalItem[] };
   // newest Sovi items from the bridge (staff state only; never in showcase.json)
   bridge?: { sovi: { title: string; kind: string; created_et: string; summary: string }[] };
+  // what waits for a human score (staff state only): Sound Suite blind sets first, then score versions with no CSI
+  scoring?: { needs: ScoringNeed[]; blind_open: number };
 };
+export type ScoringNeed = { kind: 'blind' | 'versions'; project: string; title: string; href: string; set_id?: string; letters?: string[]; count?: number };
 export type JournalItem = { at: string; kind: 'decision' | 'note' | 'resolved' | 'ask'; project: string; title: string; detail?: string; order?: string | null; key?: string | null };
 
 export const missionConfigured = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);

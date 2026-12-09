@@ -5,9 +5,12 @@
 // workflow stage strip with each stage's evidence (or "no record yet"), and the contract events behind every number.
 // Everything is read-only real data from private Blob; live vs replay is labelled per item; CSI stays null until a human
 // scores it. Operator actions are local drafts only (nothing is submitted, queued or executed from the browser).
+// Listen and score (SoundListen): every version plays in this room through one shared transport; blind sets are scored
+// here and their keys revealed only after a staff admin submits.
 // Presentation mode: never rendered and never fetched (EnterpriseWorld passes present; the API withholds as well).
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { helixAsk } from '@/components/HelixDrawer';
+import { SoundListen } from '@/components/enterprise/SoundListen';
 import { freshness, type SwLine, type SwVersion, type Workbench, type WorkbenchIndex, type Mode } from '@/lib/sonic-workbench';
 
 const API = '/api/console/sonicforge/workbench';
@@ -63,6 +66,9 @@ export function SonicWorkbench({ present }: { present: boolean }) {
   const [lineId, setLineId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [now, setNow] = useState(() => Date.now());
+  // the listening rack's play-by-version, registered by SoundListen (one shared transport for the whole room)
+  const playRef = useRef<((id: string) => void) | null>(null);
+  const register = useCallback((fn: (id: string) => void) => { playRef.current = fn; }, []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => { setVer(slug && slug === deep.p ? deep.v : null); setLineId(null); }, [slug, deep]);
   // local drafts survive a reload of this browser only; never sent anywhere
@@ -112,6 +118,8 @@ export function SonicWorkbench({ present }: { present: boolean }) {
           <span className="sw-legend"><ModeTag m="live" /> measured by the producer run · <ModeTag m="replay" /> existing report ingested · CSI <b>pending</b> (human only)</span>
         </div>
 
+        {slug ? <SoundListen slug={slug} pending={d.versions.filter((x) => x.csi == null).map((x) => x.id)} register={register} /> : null}
+
         <ol className="sw-stages" aria-label="Workflow stages">
           {d.stages.map((s) => (
             <li key={s.id} data-s={s.status}>
@@ -127,13 +135,16 @@ export function SonicWorkbench({ present }: { present: boolean }) {
           {d.versions.map((x) => {
             const g = x.match.gain_db;
             return (
-              <button key={x.id} type="button" role="radio" aria-checked={x.id === v?.id} className="sw-ver" onClick={() => { setVer(x.id); setLineId(null); }}>
+              <div key={x.id} className="sw-vwrap">
+              <button type="button" role="radio" aria-checked={x.id === v?.id} className="sw-ver" onClick={() => { setVer(x.id); setLineId(null); }}>
                 <b>{x.id}</b>
                 <span className="num">{n(x.loudness?.I_LUFS, 1, ' LUFS')} · {n(x.loudness?.TP_dBTP, 1, ' dBTP')}</span>
                 <span className="num">{x.match.reference === x.id ? 'reference level' : g == null ? 'no match data' : `${sign(g)} dB to match${x.match.within_tol ? '' : ' (outside ±0.5 LU)'}`}</span>
                 <span>{x.lint ? (x.lint.blocked ? 'lint BLOCKED' : `lint ok · ${x.lint.findings.length} warn`) : 'no lint'} · mono {n(x.mono?.fold_loss_dB, 1, ' dB')}</span>
                 <span><ModeTag m={x.checks?.mode ?? 'none'} /> CSI pending</span>
               </button>
+              <button type="button" className="fg-btn sm sw-play" aria-label={`Play ${x.id} in the Sound Suite player`} onClick={() => { setVer(x.id); playRef.current?.(x.id); }}>▶ Play</button>
+              </div>
             );
           })}
         </div>
