@@ -251,7 +251,7 @@ export function SoundListen({ slug, pending, register }: { slug: string; pending
                       <td className="num"><b>{x.index.toFixed(1)}</b></td><td>{x.pass ? 'PASS' : `no${x.below.length ? ` (below ${PASS.each}: ${x.below.map((c) => CRITERION_LABEL[c]).join(', ')})` : ` (< ${PASS.overall})`}`}</td></tr>
                   ); })}</tbody></table>
                 <p className="sw-small">Submitted {new Date(done.submitted_at).toLocaleString()} by {done.reviewer.name} · scores are final (write-once).{msg ? ` ${msg}` : ''}</p>
-                {rv && !rv.mapping ? <details open><summary>Key (raw)</summary><pre className="sl-raw">{JSON.stringify(rv.key, null, 1)}</pre></details> : null}
+                {rv ? <details open={!rv.mapping}><summary>Key as written (source of truth{rv.mapping ? '; the “Was” column is read from it' : ''})</summary><pre className="sl-raw">{JSON.stringify(rv.key, null, 1)}</pre></details> : null}
                 {rv?.level_per_letter ? <details><summary>Per-letter level match (sealed until now)</summary><pre className="sl-raw">{JSON.stringify(rv.level_per_letter, null, 1)}</pre></details> : null}
               </div>
             ) : (
