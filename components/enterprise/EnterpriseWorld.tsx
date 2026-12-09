@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
+import { SonicWorkbench } from '@/components/enterprise/SonicWorkbench';
 import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
 import { ProjectGrid } from '@/components/enterprise/ProjectGrid';
 import { ProductionCatalog } from '@/components/enterprise/ProductionCatalog';
@@ -171,6 +172,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
           {cur.id === 'mission' ? <MissionRoom m={mission.data} s={swis.data} present={present} now={now} go={go} /> : null}
           {cur.id === 'swis' ? <SwisRoom s={swis.data} err={swis.err} present={present} sel={sel} setSel={setSel} now={now} /> : null}
           {cur.id === 'agents' ? <AgentsUniverse m={mission.data} now={now} present={present} roomHref={roomHref} /> : null}
+          {cur.id === 'sound' && known && !present ? <SonicWorkbench present={present} /> : null}
           {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
           {cur.id === 'editorial' ? <EditorialBridge present={present} /> : null}
           {cur.id === 'client' && !present && swis.data?.links?.client ? <p className="pg-live"><a className="fg-btn" href={swis.data.links.client} target="_blank" rel="noreferrer">Live client rooms (access-code gated) ↗</a> <span className="fg-label">real client work stays in its own rooms until the Grid is mapped to them</span></p> : null}
