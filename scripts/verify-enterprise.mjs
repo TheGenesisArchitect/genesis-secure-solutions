@@ -179,7 +179,13 @@ await ev(`[...document.querySelectorAll('.fg-comp')].find((b) => b.textContent.i
 const pt = await ev(`document.querySelector('.fg').innerText`);
 check(!/https?:\/\//.test(pt) && !/\$\d/.test(pt) && !/Decision inbox/i.test(pt) && !/Why:/.test(pt), 'presentation: no URLs, money, decision inbox or internal reasons on screen');
 await go('/console/enterprise/mission'); await waitFor(`document.querySelectorAll('.cat-card').length >= 4`);
-check(await ev(`[...document.querySelectorAll('.cat-cover img')].every((i) => /mesiah-zion/.test(i.src)) && [...document.querySelectorAll('.cat-card b')].every((b) => !/Raven|Auntie|Public Appeal|Normal People/i.test(b.textContent))`), 'presentation catalog: artwork only for approved productions, clients aliased with generated covers');
+// Presentation sets (operator 2026-12-09): with no hiding set active a presentation shows every production by its real
+// name (the operator presents only to approved people and hides or aliases per meeting; scripts/test-present-sets.mts
+// covers hide/alias). Here: the catalog is exactly the set-filtered payload, and internal categories stay out of it.
+const ppay = await ev(`fetch('/api/console/mission?view=present').then((r) => r.json())`);
+const cards = await ev(`[...document.querySelectorAll('.cat-card .cat-meta b')].map((b) => b.textContent)`);
+check(Array.isArray(ppay.projects) && JSON.stringify(cards) === JSON.stringify(ppay.projects.map((p) => p.title)) && !/gpu_usd|"journal"|"bridge"|Agent: /.test(JSON.stringify(ppay)) && !('present_blocks' in ppay),
+  `presentation catalog: exactly the set-filtered payload (${cards.length} productions), no internal categories`);
 check((await ev(`fetch('/api/console/sonicforge?view=present').then((r) => r.text())`)) === '{"mode":"presentation","withheld":true}', 'presentation Sound Suite API withholds the film entirely');
 await go('/console/enterprise/sound'); await waitFor(`document.querySelectorAll('.sf-key').length === 13`);
 check(await ev(`document.querySelectorAll('.sf-key').length === 13 && !document.querySelector('.sf-sec') && !document.querySelector('.sf-audio') && !/Character motifs/i.test(document.querySelector('.fg').innerText)`), 'presentation Sound Suite: FORGE-001 plays live; Score Map, motifs and auditions withheld');
