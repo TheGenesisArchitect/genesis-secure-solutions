@@ -114,7 +114,7 @@ Presentations go only to people the operator has already approved, so **a shared
 
 ## Gaps
 
-- **No in-page trailer.** No trailer video URL exists in any console record, so the hero links out to the client room. Voice play, pause and scrub on the trailer needs a staff-only private-Blob copy of the latest cut (for example `missioncontrol/media/<slug>/<version>.mp4`) plus a streaming route. The hero would then use a `<video>`, and `workstation_media` already drives any `HTMLMediaElement`.
+- **No in-page trailer in the workstation hero yet.** The Sound Suite now streams every score version (picture+mix, AAC) from private Blob (`/api/console/sonicforge/media`, SOUND-LISTEN-SCORE). The workstation hero could use the same route with a `<video>`, because `workstation_media` already drives any `HTMLMediaElement`. Until then the trailer hero links out.
 - **Lanes and delivery are missing.** Full-depth sound lanes (dialogue, score cues, FX) and the Deliver tab with package gates (vision v0.2 board 10) need the timeline file and the delivery-package README published to Blob. Neither is in a console record yet.
 - **Client side is thin.** Unread notes and last visit need the Creative Studio to record them (Client Workspace, vision 13), and recording them needs the operator's OK.
 - **Soundtrack attribution is indirect.** `sonicforge.json` carries no production slug, so takes are tied to a production by their listen URL. Add `production` upstream to make it explicit.

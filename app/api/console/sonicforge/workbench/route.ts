@@ -21,7 +21,11 @@ export async function GET(req: Request) {
     const doc = JSON.parse(await new Response(res.stream).text()) as Workbench;
     const slug = params.get('p');
     if (slug && !workbenchScopeOk(doc, slug)) return NextResponse.json({ error: 'scope mismatch' }, { status: 409, headers: H });
-    return NextResponse.json(doc, { headers: H });
+    // the listening media manifest rides in the snapshot for the record; the browser gets it only through
+    // /api/console/sonicforge/listen, which withholds sealed versions until their blind set is scored
+    const { media: _media, ...rest } = doc as Workbench & { media?: unknown };
+    void _media;
+    return NextResponse.json(rest, { headers: H });
   } catch {
     return NextResponse.json({ error: 'no workbench yet' }, { status: params.get('p') ? 404 : 503, headers: H });
   }

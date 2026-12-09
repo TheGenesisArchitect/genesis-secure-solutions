@@ -108,6 +108,91 @@ Re-running the producer adds no events and leaves the snapshot `unchanged`. Reus
   - It stops its server by port PID.
   - Use `FG_WEBPACK=1` in a git worktree whose `node_modules` is a junction, because Turbopack refuses it.
 
+## Listen and score (order SOUND-LISTEN-SCORE, 2026-12-09)
+Everything the studio made for a production now plays **inside** the Sound Suite (`/console/enterprise/sound?p=<slug>`),
+above the stage strip. Nobody has to find a file or an address.
+
+**On screen**
+- **Needs scoring** (top). Blind sets awaiting a human CSI score come first, then the score versions with no CSI yet.
+  "Start blind listen" loads letter A and scrolls to the sheet.
+- **One shared transport** (one media element): play/pause, seek bar, time, monitor volume, a Picture toggle.
+  - Switching keeps the playhead and the play state.
+  - Trailer versions play picture + score (720p H.264). With Picture off they play the AAC 256k copy of the version's mix.
+  - **Level-matched A/B.** Each version's measured gain-to-match (from the workbench, reference version) is applied.
+    It is applied relative to the largest positive gain, so nothing is boosted past full scale. The panel shows both
+    numbers ("gain to match +0.9 dB · applied 0.0 dB"). Soundtrack takes are matched to -14 LUFS the same way.
+    Blind letters were matched in the encode (spread 0.01 LU), so no gain is applied to them.
+- **Play on every rack card** (the workbench version rack), plus a listening rack of chips for every version and every
+  soundtrack take.
+- **Sealed versions.** Named builds that took part in an unscored blind set (the exam build and its internal no-score
+  control) show as sealed. The media route answers 423 for them until the set is scored, because hearing them by name
+  first would break the blind. The control is flagged `internal_control`: it is never offered to a client.
+- **Blind scoring.** Letters A/B/C play in the same transport. Each letter has the CSI v1 sheet:
+  - 8 criteria, each 0–10 in half points, weights 20/20/15/10/10/10/10/5
+  - a note per criterion, timecoded notes ("+ note at <playhead>"), and listened-on devices
+  - the sheet starts **empty**; CSI reads "—" until all 8 are rated
+  - drafts stay in this browser
+  - **Submit scores** is enabled only when every letter is complete. It is for a staff admin, asks for a final yes, and
+    is **write-once**: a second submit gets 409.
+  - Only after the submit does the server read the sealed key and the per-letter level match. The sheet then shows which
+    letter was which, the weighted totals, and the pass rule (≥ 90 overall **and** every criterion ≥ 8).
+- **Helix.** The brief carries a line "N items need your score: blind set <production> <set> (A/B/C); …" from
+  `state.json` `scoring` (staff only, never in the showcase). The existing `workstation_media` voice tool also drives this
+  transport: "play os-v2.3", "play blind B", "go to 1:04", "pause". A sealed version is refused by name.
+
+**Data**
+```
+studio PC
+  genovus-mission-control/sonic_media.py --production <slug>
+    ├─ <version>.m4a  AAC 256k from the version's _mix.wav (ffmpeg, one job at a time, >= 5 GB free enforced)
+    ├─ <version>.mp4  the build's 720p H.264 picture+mix copy, reused when already <=720p H.264 with moov first
+    ├─ blind letters  the blind package mp4s, byte-for-byte, under NEUTRAL names (blind/<set>/<L>.mp4)
+    ├─ manifest.json  sonic.media/1 (also embedded in the workbench JSON; the workbench API strips it)
+    └─ plan.json / sealed.json (local only)
+  node --env-file=<platform>/.env.local scripts/upload-sonic-media.mjs <mission-control>/out/sonicmedia/<slug>
+    → private Blob missioncontrol/media/<slug>/{manifest.json, <version>.m4a|.mp4, blind/<set>/<L>.mp4}
+    → sealed:      missioncontrol/blindkey/<slug>/<set>/{key, level_per_letter, media}.json  (uploaded unopened; no manifest lists them)
+    → takes:       missioncontrol/sonicforge/audio/<ID>.mp3 (missing ones added)
+    deletes the local temporary encodes after upload; prints paths and sizes only
+console
+  GET  /api/console/sonicforge/media?p=&f=[&view=present]   staff · manifest allowlist · Range → 206 · sealed 423 ·
+       presentation: blind/sealed/control always 404; a hidden or aliased production, a hidden Sound window or asset tag → 404
+  GET  /api/console/sonicforge/listen?p=                     listening document (sealed versions have no files/gain/hash),
+       reveal only for a submitted set; ?view=present withheld
+  POST /api/console/sonicforge/listen?p=&set=               staff admin, once: missioncontrol/blindscores/<slug>/<set>.json
+       (write-once) + Mission Control inbox item kind `csi` → inbox.py → ledger `csi.scored`
+       (totals recomputed by the studio PC; the client's numbers are never trusted)
+  GET  /api/console/sonicforge/audio?id=                     soundtrack takes, now with Range
+```
+The manifest is reusable by the later Client Workspace. A client surface filters out `sealed_by`, `internal_control` and
+blind items, and keeps the rest.
+
+**Tests**
+- `node scripts/test-sound-listen.mts` (75). It runs the real route handlers with injected I/O and synthetic data:
+  - CSI math and the pass rule
+  - submission validation (all 24 required, halves only, weights preserved, client totals ignored)
+  - auth 401/403
+  - path allowlist and traversal 400
+  - sealed 423 then open after submit
+  - presentation 404s (hidden, aliased, window, asset, blind, control)
+  - Range 206 and multi-range not forwarded
+  - no Blob URL in responses
+  - key never read or sent before submit
+  - write-once 409
+  - inbox item
+- `python test_inbox.py` (mission-control): `csi.scored` is recomputed, admin-only, idempotent.
+- `FG_WEBPACK=1 FG_PORT=8812 node --env-file=<platform>/.env.local scripts/verify-sound-listen.mjs <slug> [outDir]` is the render check.
+  - On the **real** production it is read-only, and any non-GET to its listen route is blocked at the network layer.
+  - A **synthetic fixture** production exercises submit → reveal and is deleted afterwards, including its inbox item.
+
+**Still open**
+- CSI on the version records stays null. The submitted scores live in the scores blob and the ledger. Mapping them onto
+  version CSI (after the reveal, through the producer) is not built, and the workbench uploader still refuses a non-null CSI.
+- The transport uses one `<video>` element and the browser clock. It is not frame-accurate, and there is no
+  gain/mute/solo preview (L07–L09 partial).
+- Takes that only exist as FLAC/WAV, or have no file (the motif sting), are not playable.
+- No presentation-safe sound projection: the room stays dark while presenting.
+
 ## Acceptance status
 | Gate | Status |
 |---|---|
@@ -120,9 +205,9 @@ Re-running the producer adds no events and leaves the snapshot `unchanged`. Reus
 - **L04** Failure and retry visible. The failed event exists and is tested, but there is no retry UI or Mission Control retry link.
 - **L05 / L10** Device latency. A rendered-residual regression after re-encode (cutengine offset tests) is not yet wired into the event stream, and there is no per-device latency calibration UI.
 - **L06** Picture stream hash. Packet hash, PTS and frame count are not measured per version (only the timeline's locked-picture sha).
-- **L07–L09** Playback.
-  - There is no audio playback yet.
-  - Needed: authorized preview assets in Blob, one transport (native audio clock, frame-aware), A/B at the same playhead, and reversible gain/mute/solo/duck/nudge previews.
+- **L07–L09** Playback (partly met, SOUND-LISTEN-SCORE).
+  - Authorized preview assets are in private Blob, with one transport, A/B at the same playhead and the level-match gain applied.
+  - Still needed: a frame-aware native audio clock, and reversible mute/solo/duck/nudge previews.
 - **L11–L13** Proposals.
   - Proposals are local drafts only.
   - Still needed: server-side proposal store with revision compare-and-swap, 409 conflict UI, undo, and a server idempotency check for proposals.
