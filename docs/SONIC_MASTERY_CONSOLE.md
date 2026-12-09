@@ -113,7 +113,7 @@ Re-running the producer adds no events and leaves the snapshot `unchanged`. Reus
 |---|---|
 | L01 existing route, shell, Helix and asset identity reused | Met for step A: same Sound Suite room, FORGED shell, one Helix, Mission Control production slug, real version ids and hashes. |
 | L02 real tool operation publishes a scoped event with attempt and evidence hash | Met: sonic_checks runs are wrapped and published to the workbench and the MC ledger. |
-| L03 real 17-line measurement, with method and resolution | Met on the latest build. All 17 lines are joined by label. The residual after source → placement → picture lock → program shift is 0 ms on all 17. Resolution is reported per method. |
+| L03 real 17-line measurement, with method and resolution | Met on the latest build. All 17 lines are joined by label. The residual after source → placement → picture lock → program shift is 0 ms on all 17. Resolution is reported per method. The residual is a **bookkeeping check** (timeline position vs the build's own placement reports); it is not a sync pass. Remeasuring the encoded render is L05 and is not done. |
 | L04–L20 | Not started (below). |
 
 ## What is left (L04–L20)

@@ -348,7 +348,8 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 
 .pg-live{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 12px}
 /* Sound Suite · Sonic Mastery workbench (GEN-SWIS-LIVE-018 step A) */
-.sw-body{display:grid;gap:14px}
+.sw-body{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+.sw-body>*{min-width:0}
 .sw-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .sw-legend{font-size:12px;color:var(--muted)}
 .sw-mode{display:inline-block;font:600 10px var(--mono,ui-monospace);letter-spacing:.08em;text-transform:uppercase;padding:1px 6px;border-radius:3px;border:1px solid #56626b;color:var(--muted)}
@@ -405,4 +406,5 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 .sw-feed li em{display:block;font-style:normal;color:#7d8a94;font-size:10.5px}
 .sw-k{font:600 10px var(--mono,ui-monospace);text-transform:uppercase;color:var(--amber)}
 @media (max-width:980px){.sw-stages{grid-template-columns:repeat(2,minmax(0,1fr))}.sw-split{grid-template-columns:1fr}}
+@media (max-width:760px){.sw-stages{grid-template-columns:1fr}.sw-kv td{word-break:break-word}}
 @media (prefers-reduced-motion:reduce){.sw-room *{transition:none!important}}
