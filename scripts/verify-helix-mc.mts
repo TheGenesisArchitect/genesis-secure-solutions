@@ -79,7 +79,11 @@ const route = readFileSync(new URL('../app/api/helix/mc/route.ts', import.meta.u
 const session = readFileSync(new URL('../app/api/helix/session/route.ts', import.meta.url), 'utf8');
 const present = readFileSync(new URL('../app/api/helix/enterprise/present/route.ts', import.meta.url), 'utf8');
 check('mc route: staff only, refused in presentation mode', /viewer\?\.staff/.test(route) && /b\.present/.test(route));
-check('voice session: no staff session while presenting', /body\.present === true\) return/.test(session) && /mcTools/.test(session));
+// presenting: a staff admin may get a PRESENTATION voice session (set-filtered brief + present_visibility only); the staff
+// session with the Mission Control tools is built only in the non-presentation branch
+const presBranch = /if \(body\.present === true\) \{([\s\S]*?)\} else \{([\s\S]*?mcTools[\s\S]*?)\n    \}/.exec(session);
+check('voice session: no staff session while presenting (presentation branch has only present_visibility; non-admins refused)',
+  !!presBranch && !/mcTools|wsTools|enterpriseBrief/.test(presBranch[1]) && /presentVisTools/.test(presBranch[1]) && /role !== 'admin'\) return/.test(presBranch[1]), presBranch?.[1]?.slice(0, 200));
 check('presentation Helix never gets the mc tools', !/helix-mc/.test(present));
 
 console.log('both ends agree (inbox.py on a temporary ledger)');

@@ -48,27 +48,44 @@ The model is `lib/asset-workstation.ts`: pure functions with no server imports, 
 - **Event bus**: `genovus:workstation` and `genovus:ws-media`, each carrying a `reply` callback. `genovus:ws-full` tells the shell to fold the rails.
 - **Dock grammar** (typed): `workstation <production> <trailer|magazine|soundtrack>`, `focus <room>`, `highlight <room>`, `full`, `glance`.
 
-## Presentation rules (client and investor screen-shares)
+## Presentation sets (operator decision 2026-12-09)
 
-- The workstation reads **only the presentation projection**. The payload route is never called when presenting (the URL is null), and the route answers `?view=present` with `{withheld:true}`.
-- Client productions appear under their aliases (Production A/B/C, Client A) unless `PRESENT_APPROVED` in the private `present_alias.py` lists them. Artwork shows only when the projection marks the production `visual`. Today no client production is approved, so each appears under its alias with a generated cover.
-- Never shown:
-  - costs or GPU minutes
-  - worker or agent names
-  - order ids (even aliased ones; titles only)
-  - attempt notes
-  - the journal (waiting on), Sovi or bridge items
-  - client links, staff routes, and every Sound internal (the Sound window reads "Stays private on a shared screen")
-- Helix workstation commands are refused while presenting, and the enterprise voice session itself is refused upstream.
-- **Behind the veil** (presentation only): five steps (one record, the rooms, gates, Helix knows, your Creative Studio). Each carries a proof taken from the projection: versions on record, departments and handoffs, milestones with evidence, orders in motion.
-- **Checks**: `node scripts/test-asset-workstation.mts` runs 45 checks.
-  - Synthetic fixtures loaded with every staff field must produce zero leaks in presentation.
-  - Artwork must be withheld unless approved.
-  - Missing records must read "no record yet".
-  - Window order per asset type, and the Helix resolvers.
-  - When the private Mission Control checkout is on the machine, it also runs every real `showcase.json` production through the model against the `PROTECTED` names, which are read at runtime and never copied into this public repo.
+Presentations go only to people the operator has already approved, so **a shared screen shows everything by default** (real names, every production, asset and field group) and the operator hides what a meeting should not see, before or during it.
+
+- **A set** (per operator, private Blob `missioncontrol/present_sets/<userId>.json`, one active) is a hide-list:
+  - productions;
+  - asset tags per production (trailer, magazine, soundtrack, teaser, social cuts, character trailers, review room, ...; the publisher flags surprise deliverables);
+  - field groups: version counts, next gate text, department/handoff stats, milestones;
+  - workstation windows.
+  Plus a per-production **Alias name** toggle (Production B / Client A) and **internal categories**, which start hidden: costs, order/worker plumbing, the session journal, Sovi notes. Secrets are never in any projection. No active set = everything shown, internal off.
+- **Server-side.** `/api/console/mission?view=present` builds the payload from the staff snapshot's presentation projections and the active set (`lib/present-sets.ts`, pure and non-mutating):
+  - The projections are named, all-aliased and internal, built and checked upstream in the private repo. They never reach a browser and are stripped from the staff payload too.
+  - Hidden data is not in the payload.
+  - An item whose text names a hidden or aliased production switches to its safe wording.
+  - The ETag carries the set revision.
+- **Live while presenting:**
+  - a faint eye on production cards, asset chips and windows (hover only);
+  - **Shift+P** opens the set panel as an overlay on the operator's screen;
+  - typed dock commands: `hide the magazine`, `show version counts`, `alias <production>`, `switch to <name> set`, `reset presentation`;
+  - Helix voice, through the `present_visibility` tool.
+
+  All of them go through `/api/console/present-sets/command` (staff admins, own sets only). Hides apply at once. Showing an internal category needs a spoken or typed yes. Replies never name a hidden production.
+- **Helix while presenting.** A staff admin gets a presentation voice session: the set-filtered brief plus that one tool, and nothing is saved. Typed presentation Helix reads the same set-filtered brief, so it cannot read a hidden item aloud. Mission Control and workstation tools stay off.
+- **Still private on a shared screen:**
+  - the workstation payload route (score versions, takes, client-room links);
+  - the Sound window's internals.
+- **Counts are labelled "versions on record"**, never "delivered": no client-delivery record exists.
+- **Not cleanly toggleable:**
+  - Margins: no record exists.
+  - Sovi notes: global free text that can mention any production, so they are held back while anything is hidden or aliased.
+  - Journal: free text, so it shows only for productions under their real name.
+- **Checks:**
+  - `node scripts/test-present-sets.mts` (39): default shown, hide removes from payload and Helix brief, alias swap including cross-mentions, internal default hidden, command/role/confirm, plus a real-snapshot run.
+  - `node scripts/test-asset-workstation.mts` (50).
 
 ## Verified
+
+- 2026-12-09 presentation sets: render check 23/23 on dev 8811 (panel, investor set with surprises and counts hidden, typed hide, internal yes, eye on hover, Shift+P overlay, alias, Sound Suite workbench after the sonic-console merge; sets restored). Screens 10-16. The Sound Suite reads `?p=&v=` deep links.
 
 - `npx tsc --noEmit -p .` is clean.
 - Headless render on dev port 8811 (`next dev --webpack`; the worktree's node_modules junction breaks Turbopack). 15/15 checks passed:
@@ -83,7 +100,6 @@ The model is `lib/asset-workstation.ts`: pure functions with no server imports, 
 ## Gaps
 
 - **No in-page trailer.** No trailer video URL exists in any console record, so the hero links out to the client room. Voice play, pause and scrub on the trailer needs a staff-only private-Blob copy of the latest cut (for example `missioncontrol/media/<slug>/<version>.mp4`) plus a streaming route. The hero would then use a `<video>`, and `workstation_media` already drives any `HTMLMediaElement`.
-- **The Sound Suite ignores `?p=&v=`.** Deep-linking into a version is up to the Sound Suite workbench, which is being built in gss-sonic-console. The links already carry the production and the version.
 - **Lanes and delivery are missing.** Full-depth sound lanes (dialogue, score cues, FX) and the Deliver tab with package gates (vision v0.2 board 10) need the timeline file and the delivery-package README published to Blob. Neither is in a console record yet.
 - **Client side is thin.** Unread notes and last visit need the Creative Studio to record them (Client Workspace, vision 13), and recording them needs the operator's OK.
 - **Soundtrack attribution is indirect.** `sonicforge.json` carries no production slug, so takes are tied to a production by their listen URL. Add `production` upstream to make it explicit.
