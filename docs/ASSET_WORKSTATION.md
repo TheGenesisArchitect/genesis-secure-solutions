@@ -43,15 +43,15 @@ The model is `lib/asset-workstation.ts`: pure functions with no server imports, 
 
 - **Voice tools** are in `lib/helix-workstation.ts` and registered for enterprise staff voice in `app/api/helix/session/route.ts`. The handler is in `components/vision/HelixTour.tsx`.
   - `workstation {action: open|highlight|focus|full|glance|close, production, asset, window}` opens Mission Control if needed, opens the asset, highlights the window (an amber lift that lasts 3 s), and focuses it or opens the full room. It returns what is on screen for Helix to read back.
-  - Example: "pull up the final trailer for Raven and let's go over our last score" becomes `{focus, production: raven, asset: trailer, window: sound}`. That returns the latest score, its lint and "blind CSI not scored yet".
+  - Example: "pull up the final trailer for <production> and let's go over our last score" becomes `{focus, production, asset: trailer, window: sound}`. That returns the latest score, its lint and "blind CSI not scored yet".
   - `workstation_media {action: play|pause|seek, at, take}` controls the hero's **in-page** player. Today that means soundtrack takes, with seek reading times like "1:04". The trailer is **not** an in-page player because no in-page copy is on record. Helix is told so, with the motion.genovus.io client-room link, and asks the operator to tap "Play in the client room".
 - **Event bus**: `genovus:workstation` and `genovus:ws-media`, each carrying a `reply` callback. `genovus:ws-full` tells the shell to fold the rails.
 - **Dock grammar** (typed): `workstation <production> <trailer|magazine|soundtrack>`, `focus <room>`, `highlight <room>`, `full`, `glance`.
 
-## Presentation rules (KingsBrook + investors)
+## Presentation rules (client and investor screen-shares)
 
 - The workstation reads **only the presentation projection**. The payload route is never called when presenting (the URL is null), and the route answers `?view=present` with `{withheld:true}`.
-- KingsBrook productions appear under their aliases (Production A/B/C, Client A) unless `PRESENT_APPROVED` in the private `present_alias.py` lists them. Artwork shows only when the projection marks the production `visual`. Today none of KingsBrook's are approved, so RAVEN appears as Production A with a generated cover.
+- Client productions appear under their aliases (Production A/B/C, Client A) unless `PRESENT_APPROVED` in the private `present_alias.py` lists them. Artwork shows only when the projection marks the production `visual`. Today no client production is approved, so each appears under its alias with a generated cover.
 - Never shown:
   - costs or GPU minutes
   - worker or agent names
@@ -89,4 +89,4 @@ The model is `lib/asset-workstation.ts`: pure functions with no server imports, 
 - **Soundtrack attribution is indirect.** `sonicforge.json` carries no production slug, so takes are tied to a production by their listen URL. Add `production` upstream to make it explicit.
 - **Presentation Sound stays dark.** There is no showcase projection for sound. A presentation-safe sound summary (gates passed, no values) would need an allowlisted projection upstream.
 - **Typed Helix** (the drawer's chat) doesn't yet return workstation commands. Voice and the dock grammar do.
-- **CAS v1.x CSI lineage** isn't shown: none of the records this console reads holds it.
+- **Earlier score-lineage CSI** isn't shown: none of the records this console reads holds it.

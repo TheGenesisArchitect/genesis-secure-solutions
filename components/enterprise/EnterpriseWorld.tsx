@@ -120,7 +120,7 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
       helixAsk({ question: raw.trim(), context: `the Genovus Enterprise ${cur.name} room${where ? `; selected component: ${where}` : ''}` });
       setHelixMsg(`Asked Helix: "${raw.trim()}". The answer opens in the Helix panel.`); return;
     }
-    // Asset workstation (Mission Control): "workstation raven trailer", "focus sound", "full", "glance", "close".
+    // Asset workstation (Mission Control): "workstation <production> trailer", "focus sound", "full", "glance", "close".
     const wm = q.match(/^(?:workstation|ws)\s+(.+)$/) || q.match(/^(focus|highlight|full|glance)(?:\s+(.+))?$/);
     if (wm) {
       const isVerb = ['focus', 'highlight', 'full', 'glance'].includes(wm[1]);
