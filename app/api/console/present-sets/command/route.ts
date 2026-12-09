@@ -21,13 +21,26 @@ export async function POST(req: Request) {
   const action = String(b.action ?? '') as VisCmd['action'];
   if (!VIS_ACTIONS.includes(action)) return NextResponse.json({ ok: false, reply: 'Unknown action.' }, { status: 400, headers: H });
   const cmd: VisCmd = { action, target: str(b.target), production: str(b.production), set: str(b.set), confirm: b.confirm === true };
-  const [doc, staff] = await Promise.all([loadSets(v.userId), loadMission('staff')]);
+  // one command at a time per operator on this instance (two quick eye clicks, or Helix and a click, can't overwrite each other)
+  const prev = queue.get(v.userId) ?? Promise.resolve();
+  let release!: () => void;
+  const mine = new Promise<void>((r) => (release = r));
+  const tail = prev.then(() => mine);
+  queue.set(v.userId, tail);
+  await prev;
+  try { return await apply(v.userId, cmd); } finally { release(); if (queue.get(v.userId) === tail) queue.delete(v.userId); }
+}
+
+const queue = new Map<string, Promise<void>>();
+
+async function apply(userId: string, cmd: VisCmd) {
+  const [doc, staff] = await Promise.all([loadSets(userId), loadMission('staff')]);
   const map = presentMap(staff);
   const prods: VisProd[] = (staff?.projects ?? []).filter((p) => map[p.slug]).map((p) => ({ real: p.slug, title: p.title, alias: map[p.slug].alias, assets: map[p.slug].assets, surprise: map[p.slug].surprise }));
   const r = runVisibility(doc, prods, cmd);
   if (!r.ok || !r.doc) return NextResponse.json({ ok: false, reply: r.reply, needsConfirm: r.needsConfirm ?? false }, { headers: H });
   try {
-    const saved = await saveSets(v.userId, r.doc);
+    const saved = await saveSets(userId, r.doc);
     return NextResponse.json({ ok: true, reply: r.reply, rev: saved.rev }, { headers: H });
   } catch {
     return NextResponse.json({ ok: false, reply: 'I couldn’t save that just now; nothing changed on screen.' }, { status: 502, headers: H });

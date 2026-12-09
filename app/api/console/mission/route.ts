@@ -39,7 +39,9 @@ export async function GET(req: Request) {
   if (etagMatches(req.headers.get('if-none-match'), etag)) return new Response(null, { status: 304, headers });
 
   const sinceRaw = q.get('since');
-  if (sinceRaw != null && /^\d+$/.test(sinceRaw)) {
+  // presentation: always the full (set-filtered) payload, so a hide also removes feed items already on screen
+  // (a delta would only add; the classic console merges deltas into what it holds)
+  if (view === 'staff' && sinceRaw != null && /^\d+$/.test(sinceRaw)) {
     const since = Number(sinceRaw), cursor = data.cursor ?? 0;
     // A cursor ahead of the snapshot means the ledger was rebuilt: hand back the full state and say so.
     if (since > cursor) return NextResponse.json({ ...data, delta: false, reset: true, since }, { headers });

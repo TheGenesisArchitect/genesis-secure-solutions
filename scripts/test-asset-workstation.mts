@@ -4,6 +4,7 @@
 // projection (out/showcase.json) and fails on any protected name from present_alias.py (read at runtime, never copied).
 // Run: node scripts/test-asset-workstation.mts   (Node 24 strips the types; nothing to install)
 import { existsSync, readFileSync } from 'node:fs';
+import * as PS from '../lib/present-sets.ts';
 
 const W = await import('../lib/asset-workstation.ts');
 let pass = 0, fail = 0;
@@ -132,6 +133,24 @@ if (existsSync(`${MC}/out/showcase.json`) && existsSync(`${MC}/present_alias.py`
     if (v.hero.image && sp.visual !== true) bad.push(`${sp.slug}: image without approval`);
   }
   check(`real showcase.json: ${n} presentation workstations carry no protected name (${pats.length} patterns, approved: ${approvedSlugs.length})`, pats.length > 5 && !bad.length, bad);
+  // the payload the presentation route actually serves now: the staff snapshot's blocks under a set that aliases every
+  // production that has an alias. No protected name may appear anywhere (raw payload and every workstation), with no
+  // approved exemption: aliasing must hold even for approved productions, cross-mentions included.
+  const staff = existsSync(`${MC}/out/state.json`) ? JSON.parse(readFileSync(`${MC}/out/state.json`, 'utf8')) : null;
+  if (staff?.present_blocks) {
+    const map = PS.presentMap(staff);
+    const set = PS.newSet('all-alias', 'All alias'); set.alias = Object.entries(map).filter(([, e]) => e.alias).map(([k]) => k);
+    const pay = PS.applyPresentSet(staff, staff.present_blocks, set, map, 1);
+    const raw = re.exec(JSON.stringify(pay));
+    const bad2: string[] = raw ? [`payload: ${raw[0]}`] : [];
+    let n2 = 0;
+    for (const sp of pay.projects) for (const asset of ['trailer', 'magazine', 'soundtrack', null] as const) {
+      const v = W.buildWorkstation({ p: sp, m: pay, ws: null, asset, present: true }); n2++;
+      const hit = re.exec(JSON.stringify(v)); if (hit) bad2.push(`${sp.slug}/${asset}: ${hit[0]}`);
+      if (v.hero.image && sp.visual !== true) bad2.push(`${sp.slug}: image while aliased`);
+    }
+    check(`real blocks, every client production aliased: payload + ${n2} workstations carry no protected name (${set.alias.length} aliased)`, set.alias.length > 0 && !bad2.length && !!re.exec(JSON.stringify(PS.applyPresentSet(staff, staff.present_blocks, null, map, 0))), bad2);   // the scan has teeth: the default (real-name) payload trips it
+  }
 } else console.log('  --  real showcase check skipped (private Mission Control checkout not on this machine)');
 
 console.log(`\n${pass} passed, ${fail} failed`);
