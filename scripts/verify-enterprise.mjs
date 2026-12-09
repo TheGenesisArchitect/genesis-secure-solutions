@@ -77,9 +77,9 @@ check(await ev(`!!document.querySelector('.fg-inspector a[href^="https://genovus
 await shotW('fg-swis-1440', 1440, 1400);
 await shotW('fg-swis-1920', 1920, 1300);
 await ev(`(() => { const i = document.querySelector('#fg-q'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'inspect cp.durable'); i.form.requestSubmit(); return true; })()`);
-check(await waitFor(`/Blocked/i.test(document.querySelector('.fg-response')?.innerText || '') && /cp\\.durable/i.test(document.querySelector('.fg-inspector')?.innerText || '')`), 'Helix typed command selects the component and reports its state');
+check(await waitFor(`/Blocked/i.test(document.querySelector('.hxr-thread')?.innerText || '') && /cp\\.durable/i.test(document.querySelector('.fg-inspector')?.innerText || '')`), 'Helix typed command selects the component and reports its state (in the rail thread)');
 await ev(`(() => { const i = document.querySelector('#fg-q'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'delete everything'); i.form.requestSubmit(); return true; })()`);
-check(await waitFor(`/Asked Helix/.test(document.querySelector('.fg-response')?.innerText || '')`), 'free text goes to the one Helix (no side effects from the dock itself)');
+check(await waitFor(`[...document.querySelectorAll('.hxr-thread .helix-turn.user')].some((t) => /delete everything/.test(t.innerText)) && !document.querySelector('.helix-drawer')`), 'free text goes to the one Helix thread in the rail (no side effects from the dock itself, no drawer over the console)');
 await go('/console/enterprise/agents');
 check(await waitFor(`!!document.querySelector('.br-canvas canvas')`), 'Agent Universe: the mind renders (WebGL egg + constellations)');
 check(await ev(`document.querySelectorAll('.br-labels .br-tag:not(.star):not(.core)').length`) === 7 && await ev(`document.querySelectorAll('.br-labels .br-tag.star').length`) >= 4, 'seven department constellations and the production stars are labelled');
