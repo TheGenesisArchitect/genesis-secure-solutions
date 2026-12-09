@@ -56,7 +56,7 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
     // Helix was asked to open a page: go there now (only on a fresh answer; it's never saved, so a reload won't replay it).
     if (r.okay && r.j.fill) await applyFill(r.j.fill, r.j.save, page);
     if (r.okay && r.j.go?.href) { const go = r.j.go as { href: string; label: string }; void goViaMenu(go.href, () => router.push(go.href), go.label); }
-    setTurns((t) => [...t, r.okay ? { role: 'helix', page, text: r.j.answer, noted: r.j.noted, drafts: r.j.drafts, remember: r.j.remember, savedNote: r.j.savedNote, studioAct: r.j.studioAct } : { role: 'helix', page, text: r.j.error ?? 'Helix couldn’t answer just now.' }]);
+    setTurns((t) => [...t, r.okay ? { role: 'helix', page, text: r.j.answer, noted: r.j.noted, drafts: r.j.drafts, remember: r.j.remember, savedNote: r.j.savedNote, studioAct: r.j.studioAct, mcAct: r.j.mcAct } : { role: 'helix', page, text: r.j.error ?? 'Helix couldn’t answer just now.' }]);
     setTimeout(() => end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
   };
   // Each "Ask Helix" button press asks once, adding to the thread.
@@ -70,6 +70,13 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
     toast(r.ok ? { ok: r.say ?? 'Done.' } : { err: r.error ?? 'That didn’t work.' });
     setTurns((t) => [...t, { role: 'helix', page, text: r.ok ? `Done. ${r.say ?? ''}` : (r.error ?? 'That didn’t work.') }]);
     router.refresh();
+  };
+  // A Mission Control change (lib/helix-mc.ts): recorded only from this Yes, undoable for ten minutes after.
+  const mc = async (tool: 'mc_confirm' | 'mc_undo', token: string) => {
+    setDone((s) => new Set(s).add(token));
+    const r = await fetch('/api/helix/mc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool, args: { token } }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Mission Control didn’t answer.' }));
+    toast(r.ok ? { ok: tool === 'mc_undo' ? 'Undone.' : 'Recorded for Mission Control.' } : { err: r.error ?? 'That didn’t work.' });
+    setTurns((t) => [...t, { role: 'helix', page, text: r.ok ? (tool === 'mc_undo' ? r.done : `Done: ${r.done}`) : (r.error ?? 'That didn’t work.'), mcUndo: r.ok && r.undo ? { token: r.undo, until: r.undo_until } : undefined }]);
   };
   const keep = async (m: Memory) => { const r = await rememberEnterprise({ ...m, source: 'conversation' }); toast(r); if (r.ok) setKept((s) => new Set(s).add(m.text)); };
   return (
@@ -98,6 +105,17 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
                   <button className="btn small" type="button" onClick={() => setDone((s) => new Set(s).add(t.studioAct!.token))}>No</button>
                 </span>
               </div>
+            ) : null}
+            {t.mcAct && !done.has(t.mcAct.token) ? (
+              <div className="helix-card draft"><span><b>Shall I?</b> <span className="muted" style={{ fontSize: 12 }}>Mission Control</span><br />{t.mcAct.summary}</span>
+                <span className="row" style={{ gap: 6 }}>
+                  <button className="btn small primary" type="button" disabled={busy} onClick={() => mc('mc_confirm', t.mcAct!.token)}>Yes, record it</button>
+                  <button className="btn small" type="button" onClick={() => setDone((s) => new Set(s).add(t.mcAct!.token))}>No</button>
+                </span>
+              </div>
+            ) : null}
+            {t.mcUndo && !done.has(t.mcUndo.token) && (!t.mcUndo.until || Date.parse(t.mcUndo.until) > Date.now()) ? (
+              <button className="btn small" type="button" style={{ justifySelf: 'start' }} onClick={() => mc('mc_undo', t.mcUndo!.token)}>Undo</button>
             ) : null}
             {t.remember?.map((m, j) => (
               <div key={j} className="helix-card remember"><span><b>Remember this?</b> <span className="muted" style={{ fontSize: 12 }}>{DEPT[m.department] ?? 'General'}</span><br />{m.text}</span>{kept.has(m.text) ? <span className="chip done">Kept</span> : <button className="btn small primary" type="button" onClick={() => keep(m)}>Keep</button>}</div>

@@ -16,6 +16,8 @@ import { STORY_LOOKUPS, runStoryLookup, storyLookupRules } from '@/lib/helix-sto
 import { studioActRules } from '@/lib/helix-act-tools';
 import { studioAction } from '@/lib/helix-studio-act';
 import { deskNamed } from '@/lib/desk';
+import { MC_READS, MC_WRITES, mcRules } from '@/lib/helix-mc-tools';
+import { runMc } from '@/lib/helix-mc';
 import { after } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -38,16 +40,28 @@ export async function POST(req: Request) {
     const brief = await enterpriseBrief(supabase, { money: canSeeMoney(viewer.staff.role) });
     const pages = await helixPagesFor(viewer, 'enterprise');
     // Helix may look a prospect up first (at most two lookups), with the person's own session; results feed this answer only.
-    let ask = brief.text + textNavRules(pages) + noteRules('enterprise') + formRules(false) + prospectLookupRules(false) + storyLookupRules(false) + studioActRules(false) + onScreen(b.screen);
+    let ask = brief.text + textNavRules(pages) + noteRules('enterprise') + formRules(false) + prospectLookupRules(false) + storyLookupRules(false) + studioActRules(false) + mcRules(false) + onScreen(b.screen);
     let asked = await askHelix(ask, history, question, context, ENTERPRISE_SYSTEM);
     // A button Helix pressed in the Newsroom or UnEdit; a yes-lane one waits on a card the person taps.
     let studioAct: { summary: string; token: string } | undefined;
+    // A Mission Control change waiting on a Yes card (lib/helix-mc.ts); confirming is the person's tap, never Helix's.
+    let mcAct: { summary: string; token: string } | undefined;
     for (let round = 0; asked.lookup && round < 3; round++) {
       const tool = asked.lookup.tool;
       const isStory = (STORY_LOOKUPS as readonly string[]).includes(tool);
       const isAct = tool === 'studio_action';
-      if (!isStory && !isAct && !(PROSPECT_LOOKUPS as readonly string[]).includes(tool)) break;
+      const isMc = (MC_READS as readonly string[]).includes(tool) || (MC_WRITES as readonly string[]).includes(tool);
+      if (!isStory && !isAct && !isMc && !(PROSPECT_LOOKUPS as readonly string[]).includes(tool)) break;
       let result: Record<string, unknown>;
+      if (isMc) {
+        const r = await runMc(tool, asked.lookup.args, { id: viewer.userId, name: viewer.staff.name, role: viewer.staff.role });
+        const { token, say: _say, ...rest } = r; void _say;
+        if (r.needs_yes && token) mcAct = { summary: r.summary ?? '', token };
+        result = r.needs_yes ? { ...rest, say: `A Yes card is on screen: ${r.summary} Tell them to tap Yes to record it (nothing is recorded yet).` } : rest;
+        ask += prospectLookupBlock(tool, asked.lookup.args, result);
+        asked = await askHelix(ask, history, question, context, ENTERPRISE_SYSTEM);
+        continue;
+      }
       const desk = await deskNamed(asked.lookup.args.desk);
       if (isAct) {
         const r = await studioAction(String(asked.lookup.args.action ?? ''), asked.lookup.args, { by: viewer.userId, origin: new URL(req.url).origin, desk: { id: desk.id, slug: desk.slug } });
@@ -77,7 +91,7 @@ No more lookups: answer now with what you have.`, history, question, context, EN
     // One prospect's or client's page by name: resolved here, and only those two kinds of page.
     const opened = reply.open ? await resolveOpen(supabase, reply.open) : null;
     const go = opened && 'href' in opened && OPENABLE.test(opened.href) ? opened : pages.find((p) => p.label.toLowerCase() === reply.go?.toLowerCase());
-    return Response.json({ ...reply, open: undefined, note: undefined, go, savedNote, threadId, studioAct });
+    return Response.json({ ...reply, open: undefined, note: undefined, go, savedNote, threadId, studioAct, mcAct });
   } catch (e) {
     console.error(`[helix-enterprise] ${e instanceof Error ? e.message : e}`);
     return Response.json({ error: 'Helix couldn’t answer just now. Try again in a moment.' }, { status: 502 });

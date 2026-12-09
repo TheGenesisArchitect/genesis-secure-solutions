@@ -23,6 +23,7 @@ import { helixScope, openThread, threadTurns } from '@/lib/helix-thread';
 import { PROGRAM_NAME } from '@/lib/programs';
 import { storyLookupRules, storyTools } from '@/lib/helix-stories';
 import { studioActRules, studioActTools } from '@/lib/helix-act-tools';
+import { mcRules, mcTools } from '@/lib/helix-mc-tools';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,7 +58,7 @@ function campaignRef(raw?: string): { c: string | null; src: string | null } {
 }
 
 export async function POST(req: Request) {
-  const body = (await req.json().catch(() => ({}))) as { voice?: string; context?: string; slug?: string; threadId?: string; focus?: { kind?: string; code?: string } };
+  const body = (await req.json().catch(() => ({}))) as { present?: boolean; voice?: string; context?: string; slug?: string; threadId?: string; focus?: { kind?: string; code?: string } };
   const voice = pickVoice(body.voice);
   const context = body.context === 'bible' || body.context === 'studio' ? 'studio' : body.context === 'enterprise' ? 'enterprise' : body.context === 'agency' ? 'agency' : body.context === 'packages' ? 'packages' : 'tour';
   // What the person is looking at in the Studio (validated: a known kind and a simple code).
@@ -102,7 +103,10 @@ export async function POST(req: Request) {
     const brief = await enterpriseBrief(await userDb(), { money: canSeeMoney(viewer.staff.role) });
     tenantId = brief.houseId;
     pages = await helixPagesFor(viewer, 'enterprise');
-    setup = liveSetupWith(enterpriseVoice(brief.text, viewer.staff.name) + voiceNavRules(pages, false) + formRules(true) + prospectLookupRules(true) + storyLookupRules(true) + studioActRules(true) + (await seed('enterprise')), voiceTools([...navTools(pages, false), ...formTools(true), ...prospectTools, ...storyTools, ...studioActTools]), voice);
+    // Presentation mode (screen-share): no staff voice session at all, so neither the Mission Control hands
+    // (lib/helix-mc-tools.ts) nor the operator journal in the brief can be offered or read aloud.
+    if (body.present === true) return Response.json({ error: 'Helix answers from the presentation view while presenting.' }, { status: 403 });
+    setup = liveSetupWith(enterpriseVoice(brief.text, viewer.staff.name) + voiceNavRules(pages, false) + formRules(true) + prospectLookupRules(true) + storyLookupRules(true) + studioActRules(true) + mcRules(true) + (await seed('enterprise')), voiceTools([...navTools(pages, false), ...formTools(true), ...prospectTools, ...storyTools, ...studioActTools, ...mcTools]), voice);
   } else if (context === 'agency') {
     if (!viewer) return Response.json({ error: 'Sign in first.' }, { status: 401 });
     const m = viewer.memberships.find((x) => x.slug === body.slug);

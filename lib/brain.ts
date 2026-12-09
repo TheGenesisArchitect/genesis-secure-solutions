@@ -148,6 +148,12 @@ export function brainBriefLines(m: MissionState | null, swis: { generated_at: st
     lines.push(`- Engineering Chamber (SWIS, checked ${ago(swis.generated_at, now)}): ${swis.components.length - not.length} of ${swis.components.length} parts operational. Not operational: ${not.map((c) => `${c.name} [${c.id}] ${c.state}${c.why ? ` (${c.why.slice(0, 80)})` : ''}`).join('; ') || 'none'}.`);
     lines.push(`- Decisions waiting on the operator: ${(swis.decisions ?? []).map((d) => `${d.title} (${d.why})`).join('; ') || 'none'}.`);
   }
-  lines.push('- Delegation: you can open any Enterprise room and explain anything on it. You do not start work yourself: when asked to delegate, write the order in your answer text as a DRAFT ORDER (department, what, done-when, budget) for the operator to authorize; never put an order in drafts (drafts are only messages to people). Claude Code picks up authorized orders. To show the details of a department, open the page "Agent Universe · <name> department".');
+  const drafts = m.orders.filter((o) => o.state === 'draft');
+  if (drafts.length) lines.push(`- Draft orders waiting for the operator's approval: ${drafts.map((o) => `${o.order} (${o.project}) ${o.title ?? ''}${o.drafted_by ? `, drafted by ${o.drafted_by}` : ''}`).join('; ')}.`);
+  const verdicts = m.feed.filter((f) => f.kind === 'version.verdict').slice(0, 4);
+  if (verdicts.length) lines.push(`- Latest version verdicts: ${verdicts.map((f) => `${f.title ?? ''} (${ago(f.at, now)})`).join('; ')}.`);
+  const sovi = m.bridge?.sovi ?? [];
+  if (sovi.length) lines.push(`- From Sovi (director, non-authorizing) via the bridge, newest first: ${sovi.slice(0, 6).map((x) => `${x.created_et} ${x.kind}: ${x.summary || x.title}`.slice(0, 180)).join(' | ')}.`);
+  lines.push('- Delegation: you can open any Enterprise room and explain anything on it. You do not start work yourself: when asked to delegate, draft it with mc_draft_order (project, title, done-when, lane, budget); it stays a draft, never claimable, until the operator approves it (mc_approve_order). Never put an order in drafts (drafts are only messages to people). Claude Code picks up approved orders. To show the details of a department, open the page "Agent Universe · <name> department".');
   return lines;
 }

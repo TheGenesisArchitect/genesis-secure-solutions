@@ -32,6 +32,14 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
   const pageRef = useRef(page);
   useEffect(() => { pageRef.current = page; }, [page]);
   const pages = useRef<{ label: string; href: string }[]>([]);
+  // Enterprise presentation mode (EnterpriseWorld sends genovus:present): Mission Control tools are refused here too.
+  const presenting = useRef(false);
+  useEffect(() => {
+    presenting.current = location.pathname.startsWith('/console/enterprise') && localStorage.getItem('fg.present') === '1';
+    const on = (e: Event) => { presenting.current = !!(e as CustomEvent<boolean>).detail; };
+    window.addEventListener('genovus:present', on);
+    return () => window.removeEventListener('genovus:present', on);
+  }, []);
   const convo = context !== 'tour'; // Studio and Ask Helix: a conversation, not the guided tour
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -267,6 +275,19 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
     if (ask && context === 'agency' && ['partner_list', 'partner_card', 'partner_site', 'open_times', 'recall'].includes(name)) {
       return fetch('/api/helix/lookup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug, tool: name, args }) }).then((r) => r.json()).catch(() => ({ error: 'Helix couldn’t reach Genovus.' }));
     }
+    // Mission Control (lib/helix-mc.ts): live reads; writes put a Yes card in the thread (tap it, or a spoken yes and
+    // mc_confirm); the server signs, checks staff and roles, and writes the inbox item the studio PC applies.
+    if (ask && context === 'enterprise' && /^mc_[a-z_]+$/.test(name)) { // the server checks the exact list
+      if (presenting.current) return { ok: false, error: 'Mission Control stays private in presentation mode.' };
+      const r = await fetch('/api/helix/mc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: name, args }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Mission Control didn’t answer.' }));
+      if (r.ok && r.needs_yes && r.token) {
+        thread.setTurns((t) => [...t, { role: 'helix', text: 'Shall I?', page: pageRef.current, mcAct: { summary: r.summary, token: r.token } }]);
+        window.dispatchEvent(new CustomEvent('genovus:helix-dock', { detail: { state: 'open' } }));
+      }
+      if (r.ok && name === 'mc_confirm') thread.setTurns((t) => [...t.map((x) => (x.mcAct?.token === args.token ? { ...x, mcAct: undefined } : x)), { role: 'helix', text: `Done: ${r.done}`, page: pageRef.current, mcUndo: r.undo ? { token: r.undo, until: r.undo_until } : undefined }]);
+      if (r.ok && name === 'mc_undo') thread.setTurns((t) => [...t.map((x) => (x.mcUndo?.token === args.token ? { ...x, mcUndo: undefined } : x)), { role: 'helix', text: r.done, page: pageRef.current }]);
+      return r;
+    }
     if (name === 'take_note') {
       const r = await saveNote(args.kind ?? 'idea', args.text ?? '', args.chapter ?? toSlug(pathRef.current), 'helix');
       if (r.ok) setTab((t) => t);
@@ -398,7 +419,7 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
         setMicOn(false); micOnRef.current = false;
         setErr('Microphone is off: type your questions below.');
       }
-      const r = await fetch('/api/helix/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ voice: new URLSearchParams(location.search).get('voice') ?? undefined, context, focus, slug, threadId: ask ? thread.threadId : undefined }) });
+      const r = await fetch('/api/helix/session', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ voice: new URLSearchParams(location.search).get('voice') ?? undefined, present: presenting.current || undefined, context, focus, slug, threadId: ask ? thread.threadId : undefined }) });
       const s = await r.json();
       if (!r.ok) throw new Error(s.error ?? 'Helix could not start.');
       session.current = { id: s.sessionId, started: Date.now(), max: s.maxSeconds };

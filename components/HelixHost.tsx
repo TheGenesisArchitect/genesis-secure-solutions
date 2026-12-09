@@ -25,6 +25,9 @@ export type HelixTurn = {
   savedNote?: { href: string; kind: string; text: string };
   /** A Newsroom or UnEdit action waiting for the person's Yes (lib/helix-studio-act.ts). */
   studioAct?: { summary: string; token: string };
+  /** A Mission Control change waiting for the person's Yes (lib/helix-mc.ts), and the undo after it (ten minutes). */
+  mcAct?: { summary: string; token: string };
+  mcUndo?: { token: string; until?: string };
 };
 /**
  * `asked`: the last "Ask Helix" button press already answered, so a chat that remounts never asks it twice.

@@ -21,7 +21,9 @@ export type MProject = {
   milestones: Milestone[]; open_orders?: string[];
 };
 export type Attempt = { attempt?: string; worker?: string; claimed_at: string; last_beat: string; beats: number; ended_at?: string; result?: string; note?: string; host?: string; evidence?: Record<string, unknown> };
-export type MOrder = { order: string; project: string; title?: string; showcase?: string; state: string; lane?: string; depends?: string[]; queued_at?: string; attempts: Attempt[]; stale_for_s?: number };
+export type MOrder = { order: string; project: string; title?: string; showcase?: string; state: string; lane?: string; depends?: string[]; queued_at?: string; attempts: Attempt[]; stale_for_s?: number;
+  /** a Helix draft (state 'draft' until an approver approves it; inbox.py) */
+  drafted_by?: string; requested_by?: string; done_when?: string; budget?: string; approved_by?: string };
 export type Artifact = { ref: string; hash: string | null; bytes?: number | null };
 export type CostBasis = { basis: string; gpu?: string | null; minutes: number | null; usd: number | null };
 export type FeedItem = {
@@ -38,6 +40,8 @@ export type MissionState = {
   totals?: { events: number; verified: number; versions: number };
   // operator <-> Claude Code chat journal (staff state only): confirmed decisions and what is waiting on the operator
   journal?: { open_asks: JournalItem[]; recent: JournalItem[] };
+  // newest Sovi items from the bridge (staff state only; never in showcase.json)
+  bridge?: { sovi: { title: string; kind: string; created_et: string; summary: string }[] };
 };
 export type JournalItem = { at: string; kind: 'decision' | 'note' | 'resolved' | 'ask'; project: string; title: string; detail?: string; order?: string | null; key?: string | null };
 

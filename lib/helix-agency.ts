@@ -143,7 +143,7 @@ function parse(raw: string, model: string): HelixReply {
     save: (j as { save?: unknown }).save === true,
     note: (() => { const n = (j as { note?: { kind?: unknown; text?: unknown } }).note; return n && typeof n === 'object' && typeof n.text === 'string' && n.text.trim().length > 1 ? { kind: s(n.kind, 20), text: s(n.text, 600) } : undefined; })(),
     propose: (() => { const p = (j as { propose?: unknown }).propose; return p && typeof p === 'object' && !Array.isArray(p) ? Object.fromEntries(Object.entries(p as Record<string, unknown>).filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.slice(0, 20), String(v).slice(0, 300)]).slice(0, 8)) : undefined; })(),
-    lookup: (() => { const l = (j as { lookup?: { tool?: unknown; args?: unknown } }).lookup; return l && typeof l === 'object' && typeof l.tool === 'string' ? { tool: s(l.tool, 30), args: l.args && typeof l.args === 'object' && !Array.isArray(l.args) ? Object.fromEntries(Object.entries(l.args as Record<string, unknown>).slice(0, 8).map(([k, v]) => [k.slice(0, 20), typeof v === 'number' ? v : String(v ?? '').slice(0, 120)])) : {} } : undefined; })(),
+    lookup: (() => { const l = (j as { lookup?: { tool?: unknown; args?: unknown } }).lookup; return l && typeof l === 'object' && typeof l.tool === 'string' ? { tool: s(l.tool, 30), args: l.args && typeof l.args === 'object' && !Array.isArray(l.args) ? Object.fromEntries(Object.entries(l.args as Record<string, unknown>).slice(0, 8).map(([k, v]) => [k.slice(0, 20), typeof v === 'number' ? v : String(v ?? '').slice(0, 400)])) : {} } : undefined; })(),
     model,
   };
 }
