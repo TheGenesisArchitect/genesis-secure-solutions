@@ -68,7 +68,7 @@ function Lamp({ state, small }: { state: SwisState | string; small?: boolean }) 
   return <span className={`fg-lamp ${small ? 'sm' : ''}`} data-s={state}><i aria-hidden />{s.label}</span>;
 }
 
-export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }) {
+export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: string; uid?: string }) {
   const router = useRouter();
   // null until read from storage: nothing is fetched or shown before we know whether the screen is being presented.
   const [presentState, setPresent] = useState<boolean | null>(null);
@@ -76,6 +76,15 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   const known = presentState !== null;
   const [now, setNow] = useState(() => Date.now());
   const [sel, setSel] = useState<string | null>(null);
+  // Collapsible rails (asset workstation): each column folds to an icon strip, remembered per operator on this device;
+  // the full workstation folds both for as long as it is open, then the operator's own choice comes back.
+  const railKey = `fg.rails.${uid ?? 'anon'}`;
+  const [rails, setRails] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const [wsFull, setWsFull] = useState(false);
+  useEffect(() => { try { const r = JSON.parse(localStorage.getItem(railKey) ?? '{}'); setRails({ left: r.left === true, right: r.right === true }); } catch { /* first visit */ } }, [railKey]);
+  useEffect(() => { const f = (e: Event) => setWsFull(!!(e as CustomEvent).detail); window.addEventListener('genovus:ws-full', f); return () => window.removeEventListener('genovus:ws-full', f); }, []);
+  const fold = (side: 'left' | 'right') => { setWsFull(false); setRails((r) => { const n = { ...r, [side]: wsFull ? false : !r[side] }; localStorage.setItem(railKey, JSON.stringify(n)); return n; }); };
+  const leftFolded = rails.left || wsFull, rightFolded = rails.right || wsFull;
   const [helixMsg, setHelixMsg] = useState<string>('Helix is connected to every room, department, production and order. Type a command (open engineering · inspect cp.orders · open agents) or ask anything: he answers from the live enterprise.');
   useEffect(() => { setPresent(localStorage.getItem('fg.present') === '1'); }, []);
   // The one global Helix drawer stands down while presentation mode is on (HelixHost listens): no staff thread on a shared screen.
@@ -96,7 +105,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   const run = (raw: string) => {
     const q = raw.trim().toLowerCase();
     const comp = swis.data?.components ?? [];
-    const m = q.match(/^(open|go|show)\s+(.+)$/) || q.match(/^(inspect|select)\s+(.+)$/) || q.match(/^(replay)\s+(.+)$/);
+    const m = q.match(/^(?:workstation|ws|focus|highlight|full|glance)\b/) ? ([q] as unknown as RegExpMatchArray) : q.match(/^(open|go|show)\s+(.+)$/) || q.match(/^(inspect|select)\s+(.+)$/) || q.match(/^(replay)\s+(.+)$/);
     if (!m) {   // not a typed command: it is a question for the one Helix (the full copilot opens with it, same brief everywhere)
       if (raw.trim().length < 3) { setHelixMsg('Type a command (open, inspect, select, replay) or ask Helix a question.'); return; }
       const picked = sel ? comp.find((x) => x.id === sel) : undefined;
@@ -110,6 +119,19 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
       }
       helixAsk({ question: raw.trim(), context: `the Genovus Enterprise ${cur.name} room${where ? `; selected component: ${where}` : ''}` });
       setHelixMsg(`Asked Helix: "${raw.trim()}". The answer opens in the Helix panel.`); return;
+    }
+    // Asset workstation (Mission Control): "workstation raven trailer", "focus sound", "full", "glance", "close".
+    const wm = q.match(/^(?:workstation|ws)\s+(.+)$/) || q.match(/^(focus|highlight|full|glance)(?:\s+(.+))?$/);
+    if (wm) {
+      const isVerb = ['focus', 'highlight', 'full', 'glance'].includes(wm[1]);
+      const action = isVerb ? wm[1] : 'open';
+      const words = (isVerb ? wm[2] : wm[1]) ?? '';
+      const asset = /magazine|soundtrack|album|trailer|score/.exec(words)?.[0];
+      const production = words.replace(/\b(magazine|soundtrack|album|trailer|final|score|the|for|of)\b/g, ' ').trim();
+      if (cur.id !== 'mission') go('mission');
+      const send = () => window.dispatchEvent(new CustomEvent('genovus:workstation', { detail: { action, production: isVerb ? undefined : production || undefined, asset: isVerb ? undefined : asset, window: isVerb ? words || undefined : undefined, reply: (r: { ok: boolean; error?: string; production?: string; asset?: string; window?: string; on_screen?: string }) => setHelixMsg(r.ok ? `${r.production ?? ''} · ${r.asset ?? ''}${r.window ? ` · ${r.window}` : ''}: ${r.on_screen ?? 'open'}` : r.error ?? 'Nothing to do.') } }));
+      if (cur.id !== 'mission') setTimeout(send, 900); else send();
+      return;
     }
     const [, verb, arg] = m;
     if (verb === 'open' || verb === 'go' || verb === 'show') {
@@ -136,7 +158,7 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
   }, [rooms, present, swis.data]);
   const groups = ['Command', 'Creative', 'Experience', 'Systems'] as const;
   return (
-    <div className={`fg ${present ? 'fg-present' : 'fg-full'}`} style={{ ['--room' as string]: cur.accent }}>
+    <div className={`fg ${present ? 'fg-present' : 'fg-full'}`} style={{ ['--room' as string]: cur.accent }} data-lrail={leftFolded ? 'folded' : 'open'} data-rrail={rightFolded ? 'folded' : 'open'} data-wsfull={wsFull ? '1' : undefined}>
       <a className="fg-skip" href="#fg-work">Skip to workspace</a>
       <header className="fg-top fg-metal">
         <Link href="/console/enterprise/mission" className="fg-brand" aria-label="Genovus Enterprise home"><Wordmark size={20} /><span className="fg-label">Enterprise · Intelliware</span></Link>
@@ -147,13 +169,16 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
         </div>
       </header>
       <div className="fg-shell">
-        <nav className="fg-rail" aria-label="Enterprise rooms">
+        <nav className="fg-rail" aria-label="Enterprise rooms" data-folded={leftFolded ? '1' : '0'}>
+          <button type="button" className="fg-btn sm fg-fold" onClick={() => fold('left')} aria-expanded={!leftFolded} aria-label={leftFolded ? 'Expand the room rail' : 'Collapse the room rail'} title={wsFull ? 'Folded for the full workstation' : undefined}>
+            <span className="fg-label fg-navname">Rooms</span><span aria-hidden>{leftFolded ? '»' : '«'}</span>
+          </button>
           {groups.map((g) => (
             <div key={g}>
-              <div className="fg-group">{g}</div>
+              <div className="fg-group fg-navname">{g}</div>
               {rooms.filter((r) => r.group === g).map((r) => (
-                <Link key={r.id} href={`/console/enterprise/${r.id}`} className="fg-nav" aria-current={r.id === cur.id ? 'page' : undefined} data-kind={r.kind}>
-                  <span className="fg-glyph" aria-hidden>{r.glyph}</span>{r.name}{r.kind === 'none' ? <em className="fg-soon" title="Not built yet"><span className="fg-sr">(not built yet)</span></em> : null}
+                <Link key={r.id} href={`/console/enterprise/${r.id}`} className="fg-nav" aria-current={r.id === cur.id ? 'page' : undefined} data-kind={r.kind} aria-label={leftFolded ? r.name : undefined} title={leftFolded ? r.name : undefined}>
+                  <span className="fg-glyph" aria-hidden>{r.glyph}</span><span className="fg-navname">{r.name}</span>{r.kind === 'none' ? <em className="fg-soon" title="Not built yet"><span className="fg-sr">(not built yet)</span></em> : null}
                 </Link>
               ))}
             </div>
@@ -177,8 +202,9 @@ export function EnterpriseWorld({ rooms, room }: { rooms: Room[]; room: string }
           {cur.id === 'client' ? <ProjectGrid present={present} /> : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>
-        <aside className="fg-dock" aria-label="Helix">
-          <div className="fg-helixmark"><img src="/brand/genovus/genovus-egg.svg" alt="" width={24} height={31} /><div><b>HELIX</b><span className="fg-label">Intelligence interface</span></div></div>
+        <aside className="fg-dock" aria-label="Helix" data-folded={rightFolded ? '1' : '0'}>
+          <div className="fg-helixmark"><img src="/brand/genovus/genovus-egg.svg" alt="" width={24} height={31} /><div className="fg-docktext"><b>HELIX</b><span className="fg-label">Intelligence interface</span></div>
+            <button type="button" className="fg-btn sm fg-fold" onClick={() => fold('right')} aria-expanded={!rightFolded} aria-label={rightFolded ? 'Expand the Helix column' : 'Collapse the Helix column'}>{rightFolded ? '«' : '»'}</button></div>
           <form className="fg-well fg-pad" onSubmit={(e) => { e.preventDefault(); const f = e.currentTarget.elements.namedItem('q') as HTMLInputElement; run(f.value); f.value = ''; }}>
             <label className="fg-label" htmlFor="fg-q">Typed command</label>
             <input id="fg-q" name="q" autoComplete="off" placeholder="inspect cp.orders" />

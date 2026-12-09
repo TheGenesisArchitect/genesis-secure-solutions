@@ -56,7 +56,7 @@ check(await ev(`document.querySelectorAll('.cat-card').length >= document.queryS
 await ev(`document.querySelector('.cat-card').click()`); await sleep(300);
 check(await ev(`!!document.querySelector('.cat-detail') && /milestones/i.test(document.querySelector('.cat-detail').innerText)`), 'clicking a catalog card opens its milestones and orders');
 check(await ev(`[...document.querySelectorAll('.cat-cover img')].every((i) => !/datacenter|enterprise/.test(i.src))`), 'internal platforms use the generated Genovus cover');
-await ev(`document.querySelector('.cat-dhead button').click()`);
+await ev(`document.querySelector('.ws-acts button[aria-label="Close workstation"]').click()`);
 check(await ev(`document.querySelectorAll('.fg-rail .fg-nav').length`) === 15, 'world rail lists all 15 rooms');
 check(/Decision inbox/i.test(await ev('document.body.innerText')), 'decision inbox shows open operator decisions (staff)');
 await shotW('fg-mission-1440', 1440, 1100);
