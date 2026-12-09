@@ -464,3 +464,4 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 .sl-sheet tr[data-pass="1"] td:last-child{color:var(--healthy);font-weight:600}
 .sl-raw{max-height:220px;overflow:auto;font:500 11px var(--mono,ui-monospace);background:#0a1117;padding:8px;border-radius:3px}
 @media (max-width:760px){.sl-crit{grid-template-columns:minmax(0,1fr) 64px}.sl-crit input[type=text]{grid-column:1/-1}.sl-sheet{display:block;overflow-x:auto}}
+.sl-sheet tbody td:nth-child(2){white-space:nowrap}
