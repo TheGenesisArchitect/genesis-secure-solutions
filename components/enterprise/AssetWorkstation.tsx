@@ -190,7 +190,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
             {WINDOW_ORDER[assetKind].map((id) => { const w = view.windows.find((x) => x.id === id)!; return (
               <button key={id} type="button" role="tab" aria-selected={focus === id} className={`ws-tab ${focus === id ? 'on' : ''}`} style={{ ['--wc' as string]: w.accent }} onClick={() => setFocus(id)}>{w.glyph} {w.name.split(' · ')[0]}</button>
             ); })}
-            <span className="fg-label ws-tabnote">Full workstation · scoped to {view.hero.latest.split(' · ')[0]} · rails folded</span>
+            <span className="fg-label ws-tabnote">Full workstation{view.present ? '' : ` · scoped to ${view.hero.latest.split(' · ')[0]}`} · rails folded</span>
           </div>
         ) : null}
         <div className={`ws-focusgrid ${depth === 'full' ? 'full' : ''}`}>
@@ -301,6 +301,12 @@ function WindowBody({ w, compact, onAction }: { w: WinView; compact?: boolean; o
 }
 
 function Expanded({ w, view, ver, setVer, full, media, take, setTake }: { w: WinView; view: ReturnType<typeof buildWorkstation>; ver: string | null; setVer: (v: string | null) => void; full: boolean; media: React.MutableRefObject<HTMLMediaElement | null>; take: number; setTake: (n: number) => void }) {
+  if (view.present && (w.id === 'sound' || w.id === 'client')) return (
+    <div className="ws-well ws-exp">
+      <Facts w={w} />
+      <p className="ws-soft">{w.id === 'sound' ? 'The scoring session (versions, measurements, listens) stays private on a shared screen.' : 'What the client sees lives in their own private, access-gated room; it stays private on a shared screen.'}</p>
+    </div>
+  );
   if (w.id === 'engineering') return (
     <div className="ws-well ws-exp">
       <Spine s={w.spine ?? []} />

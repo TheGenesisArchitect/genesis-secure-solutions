@@ -151,7 +151,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   // In presentation the thumb route is staff-auth'd but the projection decides: only approved (`visual`) art may load.
   const hero: HeroView = { kind: asset.kind, title: asset.label, image, latest: NO_RECORD, meta: [], media: [], link: null, note: '' };
   if (asset.kind === 'trailer') {
-    hero.latest = latestV ? `${latestV.id} · ${ET(latestV.built_at)}` : present ? (p.latest_version ? 'latest version on record' : NO_RECORD) : p.latest_version ?? NO_RECORD;
+    hero.latest = latestV ? `${latestV.id} · ${ET(latestV.built_at)}` : present ? (p.versions ? `${p.versions} versions on record` : NO_RECORD) : p.latest_version ?? NO_RECORD;
     if (latestV) hero.meta = [
       { k: 'Running time', v: clock(latestV.duration_s) },
       { k: 'Loudness', v: latestV.lufs == null ? NO_RECORD : `${num(latestV.lufs, 'LUFS')} · ${num(latestV.tp, 'dBTP')}` },
