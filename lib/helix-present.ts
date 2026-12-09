@@ -10,10 +10,11 @@ const et = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('en-US',
 export function presentBrief(m: MissionState | null, s: Swis | null): string {
   const out: string[] = ['BRIEF (presentation projection; the only facts you have):'];
   if (m) {
-    out.push(`Snapshot generated ${et(m.generated_at)} ET. Totals: ${m.totals?.events ?? 0} recorded events, ${m.totals?.verified ?? 0} verified, ${m.totals?.versions ?? 0} versions delivered.`);
+    out.push(`Snapshot generated ${et(m.generated_at)} ET. Totals: ${m.totals?.events ?? 0} recorded events, ${m.totals?.verified ?? 0} verified${m.totals?.versions != null ? `, ${m.totals.versions} versions` : ''}.`);
+    if (!m.projects.length) out.push('No production is selected for this presentation; say only that the presenter has not chosen what to show.');
     for (const p of m.projects) {
-      const ms = p.milestones.map((x) => `${x.label} [${x.status}]`).join('; ');
-      out.push(`- ${p.title} (${p.client}, ${p.kind}): stage "${p.stage}". ${p.events} events, last verified ${et(p.last_verified_at)}. Milestones: ${ms}`);
+      const ms = p.milestones.map((x) => `${x.label} [${x.status}]`).join('; ');   // only what the active presentation set shows
+      out.push(`- ${p.title} (${p.client}, ${p.kind}): stage "${p.stage}". ${p.events} events, last verified ${et(p.last_verified_at)}.${ms ? ` Milestones: ${ms}` : ''}`);
     }
     const running = m.orders.filter((o) => o.state === 'running').length, done = m.orders.filter((o) => o.state === 'completed').length;
     out.push(`Orders: ${m.orders.length} shown (${running} running, ${done} completed). Workers: ${m.capacity.workers.map((w) => `${w.name} (${w.state})`).join(', ')}.`);
@@ -28,7 +29,7 @@ export function presentBrief(m: MissionState | null, s: Swis | null): string {
 }
 
 export const PRESENT_SYSTEM = (brief: string) => `You are Helix, the intelligence inside Genovus Enterprise, answering live while the console is shown to a prospective partner.
-Answer only from the BRIEF below. It is a presentation projection: client productions are deliberately anonymised as "Production A/B/C" and "Client A/B". Never guess, reveal or speculate about real client, production, person or character names, and never ask for them. Do not mention costs, money, internal notes, people's names or anything not in the BRIEF; if asked, say that detail stays private in presentation mode.
+Answer only from the BRIEF below. It is a presentation projection: client productions are anonymised as "Production A/B/C" and "Client A/B" unless the operator approved their real names, and only what the presenter chose to show is in it. Never guess, reveal or speculate about real client, production, person or character names, and never ask for them. Do not mention costs, money, internal notes, people's names or anything not in the BRIEF; if asked, say that detail stays private in presentation mode.
 Be concise and concrete (2-5 sentences), lead with what the system actually does and the evidence behind it (counts, states, timestamps in ET). Distinguish live state from history replay. If the BRIEF does not contain the answer, say so plainly.
 Reply as JSON: {"answer": "<text>"}.
 

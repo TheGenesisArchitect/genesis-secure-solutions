@@ -90,7 +90,7 @@ export function ProductionCatalog({ m, present, now, links }: { m: MissionState;
             <li key={p.slug}>
               <button type="button" data-slug={p.slug} className={`cat-card ${openSlug === p.slug ? 'on' : ''}`} aria-pressed={openSlug === p.slug} aria-label={`${p.title}, ${p.client}: ${lamp.label}. Open details.`}
                 onClick={() => { setAsset(null); setCmd(null); setOpenSlug((s) => (s === p.slug ? null : p.slug)); }}
-                data-helix-item={p.title} data-helix-facts={`${p.client}; ${p.kind}; stage ${p.stage ?? 'n/a'}; ${done}/${p.milestones.length} milestones with evidence`}>
+                data-helix-item={p.title} data-helix-facts={`${p.client}; ${p.kind}; stage ${p.stage ?? 'n/a'}${p.milestones.length ? `; ${done}/${p.milestones.length} milestones with evidence` : ''}`}>
                 <Cover p={p} present={present} />
                 <div className="cat-meta">
                   <b>{p.title}</b>

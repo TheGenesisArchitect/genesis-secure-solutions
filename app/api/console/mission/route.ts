@@ -1,11 +1,13 @@
 // Mission Control snapshot for the staff console (polled every 2 s while the page is visible). Staff only. `?view=present`
-// returns the presentation projection: a separate allowlisted file, never the staff state with fields hidden.
+// returns the presentation projection: a separate allowlisted file, never the staff state with fields hidden, filtered
+// by the operator's active presentation set (lib/present-sets.ts).
 //   ETag / If-None-Match  the snapshot's generated_at as a validator; an unchanged snapshot answers 304 with no body.
 //   ?since=<seq>          only feed events newer than the cursor, plus the small summary (projects, orders, capacity).
 //   ?evidence=<id>        one event's full envelope for the evidence drawer (staff view only).
 import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/session';
 import { etagMatches, loadMission, missionEtag, type FeedItem } from '@/lib/mission';
+import { presentPayload } from '@/lib/present-apply';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,9 +18,13 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const view = q.get('view') === 'present' ? 'present' : 'staff';
   const t1 = performance.now();
-  const data = await loadMission(view);
-  if (!data) return NextResponse.json({ error: 'no snapshot yet' }, { status: 503, headers: { 'cache-control': 'no-store' } });
-  const etag = missionEtag(view, data);
+  const raw = await loadMission(view);
+  if (!raw) return NextResponse.json({ error: 'no snapshot yet' }, { status: 503, headers: { 'cache-control': 'no-store' } });
+  // presentation: the operator's active presentation set is applied HERE, so hidden productions, assets and field
+  // groups never reach the browser; the validator carries the set's revision so a changed set is never served from 304
+  const p = view === 'present' ? await presentPayload(raw, v.userId) : null;
+  const data = p?.data ?? raw;
+  const etag = p ? `"mc-present-${raw.generated_at}-${p.tag}"` : missionEtag(view, data);
   const timing = `auth;dur=${(t1 - t0).toFixed(0)}, snapshot;dur=${(performance.now() - t1).toFixed(0)}`;   // where a poll's time goes
   const headers = { 'cache-control': 'no-store', etag, 'x-mc-generated-at': data.generated_at, 'server-timing': timing };
 

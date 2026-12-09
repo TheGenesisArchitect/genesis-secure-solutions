@@ -4,6 +4,7 @@
 import { getViewer } from '@/lib/session';
 import { askHelix } from '@/lib/helix-agency';
 import { loadMission } from '@/lib/mission';
+import { presentPayload } from '@/lib/present-apply';
 import { loadSwis } from '@/lib/enterprise';
 import { PRESENT_SYSTEM, presentBrief } from '@/lib/helix-present';
 
@@ -19,7 +20,8 @@ export async function POST(req: Request) {
   const clean = (v: unknown) => (typeof v === 'string' ? v.replace(/[^\w .·:/()+-]/g, '').slice(0, 120) : '');
   const room = clean(b.room), selected = clean(b.selected);
   try {
-    const [m, s] = await Promise.all([loadMission('present'), loadSwis('present')]);
+    const [raw, s] = await Promise.all([loadMission('present'), loadSwis('present')]);
+    const m = raw ? (await presentPayload(raw, viewer.userId)).data : null;   // the same set-filtered projection the screen shows
     const context = [room && `the ${room} room`, selected && `selected: ${selected}`].filter(Boolean).join('; ') || undefined;
     const r = await askHelix(presentBrief(m, s), [], question, context, PRESENT_SYSTEM);
     return Response.json({ answer: r.answer }, { headers: { 'cache-control': 'no-store' } });

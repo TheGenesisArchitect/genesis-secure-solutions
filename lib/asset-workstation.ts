@@ -10,6 +10,7 @@
 // Presentation rule: callers pass the presentation projection (showcase.json) and NO workstation payload. The model also
 // refuses staff-only fields itself when `present` is true (no journal, no worker names, no order ids, no attempt notes,
 // no costs, no Sound internals, no client links, no artwork unless the operator approved the production: `visual`).
+import { presentShows, type FieldGroup } from './present-sets.ts';
 import { computeBrain, deptById, type DeptId } from './brain.ts';
 import type { MissionState, MProject, Milestone } from '@/lib/mission';
 
@@ -47,8 +48,16 @@ const ASSET_RE: Record<Exclude<AssetKind, 'production'>, RegExp> = { trailer: /t
 /** The assets a production has, each traced to the record that proves it. Order: trailer, magazine, soundtrack. */
 export function assetsFor(p: MProject, ws: WsPayload | null): Asset[] {
   const out: Asset[] = [];
+  const tags = (p as MProject & { assets?: string[] }).assets;
   const ms = (re: RegExp) => p.milestones.find((m) => re.test(m.label) && /final/i.test(m.label)) ?? p.milestones.find((m) => re.test(m.label)) ?? null;
   const tm = ms(ASSET_RE.trailer);
+  if (Array.isArray(tags)) {   // presentation: exactly the assets the active presentation set shows, nothing inferred
+    if (tags.includes('trailer')) out.push({ kind: 'trailer', label: tm && /final/i.test(tm.label) ? 'Final trailer' : 'Trailer', source: 'presentation set', milestone: tm?.label ?? null });
+    if (tags.includes('magazine')) out.push({ kind: 'magazine', label: 'Magazine', source: 'presentation set', milestone: ms(ASSET_RE.magazine)?.label ?? null });
+    if (tags.includes('soundtrack')) out.push({ kind: 'soundtrack', label: 'Soundtrack', source: 'presentation set', milestone: ms(ASSET_RE.soundtrack)?.label ?? null });
+    if (!out.length) out.push({ kind: 'production', label: p.kind || 'Production', source: 'presentation set', milestone: null });
+    return out;
+  }
   if (ws?.sound?.versions.length) out.push({ kind: 'trailer', label: 'Final trailer', source: `score workbench · ${ws.sound.versions.length} versions`, milestone: tm?.label ?? null });
   else if (tm || has(/trailer/i, p.kind)) out.push({ kind: 'trailer', label: tm && /final/i.test(tm.label) ? 'Final trailer' : 'Trailer', source: tm ? `milestone · ${tm.label}` : `production kind · ${p.kind}`, milestone: tm?.label ?? null });
   const mm = ms(ASSET_RE.magazine);
@@ -131,14 +140,19 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   const gate = nextGate(p);
   const lastEv = lastEvidence(p);
   const done = p.milestones.filter((x) => x.status === 'evidence').length;
+  // presentation: field groups render only when the active presentation set turns them on (the server already removed
+  // the data; these guards keep the screen from drawing empty labels or zero counts in their place)
+  const shows = (g: FieldGroup) => presentShows(m, present, g);
+  const showMs = shows('milestones') && p.milestones.length > 0, showGate = showMs && shows('next_gate'), showVer = shows('versions') && p.versions != null;
+  const showHand = shows('handoffs');
 
   // ---- state line: stage · next gate · waiting on · owner ----
   const ownerOrder = live.find((o) => o.state === 'running') ?? live[0] ?? null;
   const ownerWorker = ownerOrder?.attempts[ownerOrder.attempts.length - 1]?.worker ?? null;
   const state: Fact[] = [
     { k: 'Stage', v: p.stage ?? NO_RECORD },
-    { k: 'Next gate', v: gate ? `${gate.label}${gate.gate ? ` (${/^(after|before|waiting)\b/i.test(gate.gate) ? gate.gate : `waiting on ${gate.gate}`})` : ''}` : p.milestones.length ? 'All milestones evidenced' : NO_RECORD },
   ];
+  if (!present || showGate) state.push({ k: 'Next gate', v: gate ? `${gate.label}${gate.gate ? ` (${/^(after|before|waiting)\b/i.test(gate.gate) ? gate.gate : `waiting on ${gate.gate}`})` : ''}` : p.milestones.length ? 'All milestones evidenced' : NO_RECORD });
   if (!present) {
     state.push({ k: 'Waiting on', v: asks.length ? `${asks[0].title}${asks.length > 1 ? ` (+${asks.length - 1} more)` : ''}` : 'nothing recorded', tone: asks.length ? 'warn' : undefined });
     state.push({ k: 'Owner', v: ownerOrder ? `${ownerWorker ?? 'unclaimed'} · ${ownerOrder.title ?? ownerOrder.order}` : 'no live order' });
@@ -151,7 +165,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   // In presentation the thumb route is staff-auth'd but the projection decides: only approved (`visual`) art may load.
   const hero: HeroView = { kind: asset.kind, title: asset.label, image, latest: NO_RECORD, meta: [], media: [], link: null, note: '' };
   if (asset.kind === 'trailer') {
-    hero.latest = latestV ? `${latestV.id} · ${ET(latestV.built_at)}` : present ? (p.versions ? `${p.versions} versions on record` : NO_RECORD) : p.latest_version ?? NO_RECORD;
+    hero.latest = latestV ? `${latestV.id} · ${ET(latestV.built_at)}` : present ? (showVer && p.versions ? `${p.versions} versions on record` : 'in production') : p.latest_version ?? NO_RECORD;
     if (latestV) hero.meta = [
       { k: 'Running time', v: clock(latestV.duration_s) },
       { k: 'Loudness', v: latestV.lufs == null ? NO_RECORD : `${num(latestV.lufs, 'LUFS')} · ${num(latestV.tp, 'dBTP')}` },
@@ -161,8 +175,8 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
     hero.note = present ? 'The cut plays in the client’s private room; this screen shows its structure and status.' : ws?.room ? 'The trailer plays in the client room on motion.genovus.io (access-code gated); no in-page copy is on record.' : 'No playable copy is on record for this console yet.';
   } else if (asset.kind === 'magazine') {
     const mm = p.milestones.find((x) => x.label === asset.milestone) ?? null;
-    hero.latest = mm ? `${mm.label} · ${mm.status === 'evidence' ? `${mm.evidence_count} records · ${ET(mm.last_at)}` : mm.status}` : NO_RECORD;
-    hero.meta = mm ? [{ k: 'Evidence', v: `${mm.evidence_count} records` }, { k: 'Last', v: ET(mm.last_at) }] : [];
+    hero.latest = mm ? `${mm.label} · ${mm.status === 'evidence' ? `${mm.evidence_count} records · ${ET(mm.last_at)}` : mm.status}` : present ? 'in production' : NO_RECORD;
+    hero.meta = mm && !present ? [{ k: 'Evidence', v: `${mm.evidence_count} records` }, { k: 'Last', v: ET(mm.last_at) }] : [];
     hero.link = !present && (ws?.magazine || ws?.room) ? { href: ws.magazine ?? ws.room!, label: ws.magazine ? 'Open the magazine ↗' : 'Open the client room ↗' } : null;
     hero.note = present ? 'The magazine lives in the client’s private room.' : ws?.magazine ? 'The magazine spread lives on motion.genovus.io (password gated).' : 'No magazine address is on record; the client room link is the nearest record.';
   } else if (asset.kind === 'soundtrack') {
@@ -174,7 +188,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
     hero.link = !present && takes.find((t) => t.listen)?.listen ? { href: takes.find((t) => t.listen)!.listen!, label: 'Listening Room ↗' } : null;
     hero.note = 'Takes stream from private storage to staff only; nothing here is released to the client.';
   } else {
-    hero.latest = present ? (p.versions ? `${p.versions} versions on record` : NO_RECORD) : p.latest_version ?? NO_RECORD;
+    hero.latest = present ? (showVer && p.versions ? `${p.versions} versions on record` : 'in production') : p.latest_version ?? NO_RECORD;
     hero.note = 'No asset record (trailer, magazine or soundtrack) exists for this production yet.';
   }
 
@@ -182,16 +196,17 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   const kw = asset.kind === 'production' ? null : ASSET_RE[asset.kind];
   const eng: WinView = {
     id: 'engineering', name: WINDOW_NAME.engineering, glyph: WINDOW_GLYPH.engineering, accent: WINDOW_ACCENT.engineering,
-    tag: p.milestones.length ? `${done} / ${p.milestones.length}` : NO_RECORD,
+    tag: p.milestones.length ? `${done} / ${p.milestones.length}` : present ? '' : NO_RECORD,
     spine: p.milestones.map((x) => x.status),
-    facts: [
-      { k: 'Next gate', v: gate ? gate.label : p.milestones.length ? 'none open' : NO_RECORD },
-      { k: 'Last evidence', v: lastEv ? `${lastEv.label} · ${ET(lastEv.last_at)}` : NO_RECORD, tone: 'soft' },
+    facts: present && !showMs ? [{ k: 'Plan vs build', v: 'Tracked milestone by milestone', tone: 'soft' }] : [
+      ...(!present || showGate ? [{ k: 'Next gate', v: gate ? gate.label : p.milestones.length ? 'none open' : NO_RECORD }] : []),
+      { k: 'Last evidence', v: lastEv ? `${lastEv.label} · ${ET(lastEv.last_at)}` : NO_RECORD, tone: 'soft' as const },
     ],
     action: { label: 'Open plan vs build' },
     milestones: p.milestones.map((x) => ({ label: x.label, status: x.status, at: x.last_at, gate: x.gate ?? null, evidence: x.evidence_count, related: !!kw && kw.test(x.label) })),
-    helixFacts: `${done} of ${p.milestones.length} milestones with evidence; next gate ${gate?.label ?? 'none'}; last evidence ${lastEv?.label ?? 'none'}`,
+    helixFacts: present && !showMs ? 'milestones not shown in this presentation' : `${done} of ${p.milestones.length} milestones with evidence;${!present || showGate ? ` next gate ${gate?.label ?? 'none'};` : ''} last evidence ${lastEv?.label ?? 'none'}`,
   };
+  if (present && !showGate) eng.milestones = eng.milestones?.map((x) => ({ ...x, gate: null }));
 
   const soundWin: WinView = present
     ? { id: 'sound', name: WINDOW_NAME.sound, glyph: WINDOW_GLYPH.sound, accent: WINDOW_ACCENT.sound, tag: 'private', facts: [{ k: 'Scoring session', v: 'Stays private on a shared screen', tone: 'soft' }], action: { label: 'Private in presentation' }, helixFacts: 'private in presentation mode' }
@@ -227,7 +242,13 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   const hand = allHand.slice(-4).reverse();
   const edgeMap = new Map<string, { a: DeptId; b: DeptId; n: number }>();
   for (const h of allHand) { const [a, b] = [h.from, h.to].sort() as [DeptId, DeptId]; const e = edgeMap.get(`${a}|${b}`) ?? { a, b, n: 0 }; e.n++; edgeMap.set(`${a}|${b}`, e); }
-  const agents: WinView = {
+  const agents: WinView = present && !showHand ? {
+    id: 'agents', name: WINDOW_NAME.agents, glyph: WINDOW_GLYPH.agents, accent: WINDOW_ACCENT.agents, tag: '',
+    constellation: [], edges: [], handoffs: [],
+    facts: [{ k: 'Departments', v: 'Work in parallel; every step leaves evidence', tone: 'soft' }],
+    action: { label: 'Open in Agent Universe', href: `/console/enterprise/agents` },
+    helixFacts: 'department and handoff stats not shown in this presentation',
+  } : {
     id: 'agents', name: WINDOW_NAME.agents, glyph: WINDOW_GLYPH.agents, accent: WINDOW_ACCENT.agents,
     tag: node?.weights.length ? `${node.weights.length} dept${node.weights.length > 1 ? 's' : ''}` : NO_RECORD,
     constellation: (node?.weights ?? []).slice(0, 5).map(([id, n]) => ({ id, name: deptById(id)!.name, color: deptById(id)!.color, weight: n })),
@@ -240,7 +261,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
 
   const published = m.feed.filter((f) => f.project === p.slug && f.kind === 'version.published').sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
   const client: WinView = present
-    ? { id: 'client', name: `${WINDOW_NAME.client} · ${p.client}`, glyph: WINDOW_GLYPH.client, accent: WINDOW_ACCENT.client, tag: 'private room', facts: [{ k: 'What the client sees', v: 'Their own private, access-gated room', tone: 'soft' }, { k: 'Versions delivered', v: String(p.versions) }], action: { label: 'Private in presentation' }, helixFacts: `${p.versions} versions delivered to the client's private room` }
+    ? { id: 'client', name: `${WINDOW_NAME.client} · ${p.client}`, glyph: WINDOW_GLYPH.client, accent: WINDOW_ACCENT.client, tag: 'private room', facts: [{ k: 'What the client sees', v: 'Their own private, access-gated room', tone: 'soft' }], action: { label: 'Private in presentation' }, helixFacts: 'the client works in their own private room' }
     : {
         id: 'client', name: `${WINDOW_NAME.client} · ${p.client}`, glyph: WINDOW_GLYPH.client, accent: WINDOW_ACCENT.client, tag: 'client room',
         facts: [
@@ -265,10 +286,11 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
     ...(sound?.versions ?? []).map((v) => ({ label: v.id, at: v.built_at, status: 'version' as const, x: x(v.built_at) })),
   ];
 
+  // each proof appears only when its field group is shown; otherwise the step reads as a plain line (no count, no placeholder)
   const veil = present ? [
-    { step: 'One record for every asset', line: `${assets.map((a) => a.label).join(', ')}: each carries its whole history.`, proof: p.versions ? `${p.versions} versions on record` : NO_RECORD },
-    { step: 'The rooms work on it', line: 'Departments work in parallel; every step leaves evidence behind.', proof: node?.weights.length ? `${node.weights.length} departments · ${allHand.length} handoffs recorded` : NO_RECORD },
-    { step: 'Gates before anything ships', line: gate ? `Next gate: ${gate.label}.` : 'Every milestone is evidenced.', proof: p.milestones.length ? `${done} of ${p.milestones.length} milestones with evidence` : NO_RECORD },
+    { step: 'One record for every asset', line: `${assets.map((a) => a.label).join(', ')}: each carries its whole history.`, proof: showVer && p.versions ? `${p.versions} versions on record` : '' },
+    { step: 'The rooms work on it', line: 'Departments work in parallel; every step leaves evidence behind.', proof: showHand && node?.weights.length ? `${node.weights.length} departments · ${allHand.length} handoffs recorded` : '' },
+    { step: 'Gates before anything ships', line: showGate && gate ? `Next gate: ${gate.label}.` : 'Nothing ships before its gate is evidenced.', proof: showMs ? `${done} of ${p.milestones.length} milestones with evidence` : '' },
     { step: 'Helix knows it', line: 'Helix reads the same record, so it brings up the right cut, score and note.', proof: 'acts only with a signed yes' },
     { step: 'You see it in your Creative Studio', line: 'Watch, comment and request in a private room; your Helix knows only your productions.', proof: `${live.length ? `${live.length} order${live.length > 1 ? 's' : ''} in motion now` : 'nothing in motion right now'}` },
   ] : [];

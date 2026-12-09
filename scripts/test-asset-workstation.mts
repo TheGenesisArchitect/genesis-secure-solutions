@@ -82,7 +82,15 @@ for (const asset of ['trailer', 'magazine', 'soundtrack', null] as const) {
   check(`present (${asset ?? 'default'}): no Waiting on / Owner in the state line`, !v.state.some((f) => f.k === 'Waiting on' || f.k === 'Owner'));
 }
 const veilV = W.buildWorkstation({ p: p as never, m, ws: null, present: true, now: NOW });
-check('present: Behind the veil has five record-backed steps; staff view has none', veilV.veil.length === 5 && veilV.veil[0].proof === '12 versions on record' && staff.veil.length === 0, veilV.veil);
+check('present (no field groups shown): Behind the veil has five steps with no counts; staff view has none',
+  veilV.veil.length === 5 && veilV.veil.slice(0, 3).every((x) => x.proof === '') && !JSON.stringify(veilV.veil).includes('12 versions') && staff.veil.length === 0, veilV.veil);
+check('present (no field groups shown): no version count, no next gate anywhere on screen',
+  !JSON.stringify({ ...veilV, strip: null }).match(/12 versions|Versions delivered|Next gate:/) && !veilV.state.some((f) => f.k === 'Next gate') && !veilV.windows.find((w) => w.id === 'client')!.facts.some((f) => /version/i.test(f.k)));
+const allOn = W.buildWorkstation({ p: p as never, m: { ...m, present_set: { name: 'x', fields: ['versions', 'next_gate', 'handoffs', 'milestones'], rev: 1 } } as never, ws: null, present: true, now: NOW });
+check('present (set shows versions + gates): the veil proof reads the count; next gate is on the state line',
+  allOn.veil[0].proof === '12 versions on record' && allOn.state.some((f) => f.k === 'Next gate'), allOn.veil);
+check('present: the client window never claims a delivered-version count (no client-delivery record exists)',
+  !allOn.windows.find((w) => w.id === 'client')!.facts.some((f) => /delivered/i.test(f.k)));
 const approved = W.buildWorkstation({ p: prod({ visual: true }) as never, m, ws: null, present: true, now: NOW });
 check('present: an approved (visual) production may show its artwork', approved.hero.image === '/api/console/thumb/studio-alpha');
 

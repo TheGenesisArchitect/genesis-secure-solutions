@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { helixAsk } from '@/components/HelixDrawer';
+import { presentShows, type FieldGroup } from '@/lib/present-sets';
 import { DEPARTMENTS, computeBrain, deptById, deptFacts, orderDept, type Brain, type DeptId, type DeptStat, type Handoff, type ProjectNode } from '@/lib/brain';
 import type { MissionState, MOrder } from '@/lib/mission';
 
@@ -155,7 +156,7 @@ export function EnterpriseBrain({ m, present, now, roomHref }: { m: MissionState
         <div className="br-hud tl">
           <span className="fg-label">The Intellectual Mesh</span>
           <b>{active} of {DEPARTMENTS.length} departments working now</b>
-          <span title="A handoff is inferred when consecutive recorded events on the same production come from different departments within 6 hours.">{h24} inferred handoffs in 24 h · {brain.handoffs.length} in the record</span>
+          {presentShows(m, present, 'handoffs') ? <span title="A handoff is inferred when consecutive recorded events on the same production come from different departments within 6 hours.">{h24} inferred handoffs in 24 h · {brain.handoffs.length} in the record</span> : null}
         </div>
         <div className="br-hud tr">
           {replaying ? (
@@ -203,6 +204,7 @@ function Drawer({ open, brain, m, present, now, close, replay, roomHref, openNod
   useEffect(() => { ref.current?.focus(); setCopied(false); }, [open]);
   const copy = async (text: string) => { try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* clipboard blocked */ } };
 
+  const sh = (g: FieldGroup) => presentShows(m, present, g);   // presentation: only the field groups the active set shows
   let body: React.ReactNode = null, title = '', color = '#F58C36', facts = '', kicker = '';
   if (open.kind === 'helix') {
     title = 'Helix'; kicker = 'Orchestration core';
@@ -210,7 +212,7 @@ function Drawer({ open, brain, m, present, now, close, replay, roomHref, openNod
     body = (
       <>
         <p className="br-lede">Helix is connected to the whole mesh: the live departments, {brain.projects.length} productions, {m.orders.length} orders and the Engineering Chamber. Ask him anything here, by typing or by voice.</p>
-        <div className="br-kpis"><Kpi label="Departments" value={DEPARTMENTS.length} /><Kpi label="Working now" value={brain.stats.filter((s) => s.state === 'active').length} /><Kpi label="Orders open" value={m.orders.filter((o) => o.state !== 'completed' && o.state !== 'cancelled').length} /><Kpi label="Handoffs 24 h" value={brain.handoffs.filter((h) => now - Date.parse(h.at) < 86_400_000).length} /></div>
+        <div className="br-kpis"><Kpi label="Departments" value={DEPARTMENTS.length} /><Kpi label="Working now" value={brain.stats.filter((s) => s.state === 'active').length} /><Kpi label="Orders open" value={m.orders.filter((o) => o.state !== 'completed' && o.state !== 'cancelled').length} />{sh('handoffs') ? <Kpi label="Handoffs 24 h" value={brain.handoffs.filter((h) => now - Date.parse(h.at) < 86_400_000).length} /> : null}</div>
         <div className="br-actions">
           <button type="button" className="fg-btn primary" onClick={() => helixAsk({ question: 'Brief me on the whole enterprise: what is moving, what is stuck, and the one thing I should do next.', context: 'Agent Universe (the enterprise brain)' })}>Brief me</button>
           {!present ? <button type="button" className="fg-btn" onClick={() => window.dispatchEvent(new CustomEvent('genovus:helix-dock', { detail: { state: 'open' } }))}>Talk to Helix</button> : null}
@@ -231,7 +233,7 @@ function Drawer({ open, brain, m, present, now, close, replay, roomHref, openNod
           <Kpi label="Success" value={s.successRate == null ? '—' : `${Math.round(s.successRate * 100)}%`} hint={`${s.completed} done · ${s.failed} failed`} />
           <Kpi label="Verified" value={s.verified} hint="evidence records" />
           {s.gpuMinutes != null ? <Kpi label="GPU time" value={`${Math.round(s.gpuMinutes)} min`} hint="measured, all productions" /> : <Kpi label="Last activity" value={ago(s.lastAt, now)} />}
-          <Kpi label="Handoffs" value={`${s.inFrom.reduce((a, [, n]) => a + n, 0)} in · ${s.outTo.reduce((a, [, n]) => a + n, 0)} out`} />
+          {sh('handoffs') ? <Kpi label="Handoffs" value={`${s.inFrom.reduce((a, [, n]) => a + n, 0)} in · ${s.outTo.reduce((a, [, n]) => a + n, 0)} out`} /> : null}
         </div>
         {!present && s.agents.length ? <div className="br-sec"><span className="fg-label">Who works here ({s.agents.length})</span><div className="br-chips">{s.agents.map((a) => <span key={a}>{a}</span>)}</div></div> : null}
         <div className="br-sec"><span className="fg-label">Work</span>
@@ -239,9 +241,9 @@ function Drawer({ open, brain, m, present, now, close, replay, roomHref, openNod
             <ul className="br-list">{m.orders.filter((o) => orderDept(o) === d.id).slice(0, 6).map((o) => <OrderRow key={o.order} o={o} now={now} present={present} />)}</ul>
           ) : <p>No orders in this department right now.</p>}
         </div>
-        <div className="br-sec"><span className="fg-label">Connected to</span>
+        {sh('handoffs') ? <div className="br-sec"><span className="fg-label">Connected to</span>
           <div className="br-chips">{[...new Map([...s.inFrom, ...s.outTo].map(([k]) => [k, k])).keys()].map((k) => <button key={k} type="button" style={{ ['--c' as string]: deptById(k)!.color }} onClick={() => openNode(k)}>{deptById(k)!.name}</button>)}{!s.inFrom.length && !s.outTo.length ? <span>No recorded handoffs yet.</span> : null}</div>
-        </div>
+        </div> : null}
         <div className="br-sec"><span className="fg-label">Recent evidence</span>
           <ul className="br-ev">{s.recent.map((e) => <li key={e.id ?? `${e.at}${e.kind}`}><span className="fg-lvl" data-l={e.level}>{e.level}</span><span>{present ? e.text ?? e.kind : e.title ?? e.kind}</span><em>{ago(e.at, now)}</em></li>)}</ul>
         </div>
@@ -259,24 +261,24 @@ function Drawer({ open, brain, m, present, now, close, replay, roomHref, openNod
     if (!pn) return null;
     const p = pn.p; title = p.title; color = p.accent ?? '#ffffff'; kicker = `${p.client} · ${p.kind}`;
     const done = p.milestones.filter((x) => x.status === 'evidence').length;
-    facts = `stage ${p.stage ?? 'n/a'}; ${done}/${p.milestones.length} milestones with evidence; ${p.versions} versions; last verified ${ago(p.last_verified_at, now)}; ${pn.open} open orders`;
+    facts = `stage ${p.stage ?? 'n/a'}; ${sh('milestones') ? `${done}/${p.milestones.length} milestones with evidence; ` : ''}${p.versions != null ? `${p.versions} versions; ` : ''}last verified ${ago(p.last_verified_at, now)}; ${pn.open} open orders`;
     const tot = pn.weights.reduce((a, [, w]) => a + w, 0) || 1;
     body = (
       <>
         <div className="br-kpis">
           <Kpi label="Stage" value={p.stage ?? '—'} />
-          <Kpi label="Milestones" value={`${done} of ${p.milestones.length || '—'}`} hint="with evidence" />
-          <Kpi label="Versions" value={p.versions} />
+          {sh('milestones') ? <Kpi label="Milestones" value={`${done} of ${p.milestones.length || '—'}`} hint="with evidence" /> : null}
+          {p.versions != null ? <Kpi label="Versions" value={p.versions} /> : null}
           <Kpi label="Last verified" value={ago(p.last_verified_at, now)} />
           {!present && p.gpu_minutes != null ? <Kpi label="GPU time" value={`${Math.round(p.gpu_minutes)} min`} hint={p.gpu_usd != null ? `$${p.gpu_usd.toFixed(2)} measured` : undefined} /> : null}
           <Kpi label="Open orders" value={pn.open} />
         </div>
-        <div className="br-sec"><span className="fg-label">Departments that worked it</span>
+        {sh('handoffs') ? <div className="br-sec"><span className="fg-label">Departments that worked it</span>
           {pn.weights.map(([k, w]) => <button key={k} type="button" className="br-bar" style={{ ['--c' as string]: deptById(k)!.color }} onClick={() => openNode(k)}><span>{deptById(k)!.name}</span><i style={{ width: `${Math.round((w / tot) * 100)}%` }} /><em className="num">{w}</em></button>)}
-        </div>
-        <div className="br-sec"><span className="fg-label">Milestones</span>
+        </div> : null}
+        {sh('milestones') ? <div className="br-sec"><span className="fg-label">Milestones</span>
           <ul className="br-list">{p.milestones.map((x) => <li key={x.label} className="br-order"><Lamp state={x.status === 'evidence' ? 'operational' : x.status === 'active' ? 'building' : x.status === 'attention' ? 'blocked' : 'planned'} label={x.status} /><div><b>{x.label}</b><span>{x.evidence_count} evidence · {ago(x.last_at, now)}</span></div></li>)}</ul>
-        </div>
+        </div> : null}
         <div className="br-sec"><span className="fg-label">Orders</span><ul className="br-list">{m.orders.filter((o) => o.project === p.slug).slice(0, 6).map((o) => <OrderRow key={o.order} o={o} now={now} present={present} />)}</ul></div>
         <div className="br-actions">
           <Link className="fg-btn primary" href="/console/mission">Open in Mission Control</Link>

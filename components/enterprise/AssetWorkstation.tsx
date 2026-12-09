@@ -163,7 +163,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
             {view.veil.length ? (
               <ol className="ws-veil" aria-label="Behind the veil: why Genovus Just Knows">
                 <li className="ws-veilhead"><span className="fg-label ws-amber">Behind the veil</span><b>Why Genovus Just Knows</b></li>
-                {view.veil.map((v, i) => <li key={v.step}><i>{i + 1}</i><div><b>{v.step}</b><span>{v.line}</span><em>{v.proof}</em></div></li>)}
+                {view.veil.map((v, i) => <li key={v.step}><i>{i + 1}</i><div><b>{v.step}</b><span>{v.line}</span>{v.proof ? <em>{v.proof}</em> : null}</div></li>)}
               </ol>
             ) : null}
             <span className="fg-label">Work on this production</span>
@@ -319,7 +319,7 @@ function Expanded({ w, view, ver, setVer, full, media, take, setTake }: { w: Win
             {x.related ? <em className="fg-label">this asset</em> : null}
           </li>
         ))}
-        {!w.milestones?.length ? <li>{NO_RECORD}</li> : null}
+        {!w.milestones?.length && !view.present ? <li>{NO_RECORD}</li> : null}
       </ol>
       {full ? <a className="fg-btn sm" href="/console/enterprise/swis">Open the Engineering Chamber (platform blueprint)</a> : null}
     </div>
@@ -399,7 +399,7 @@ function Strip({ view, feed, present, now }: { view: ReturnType<typeof buildWork
   const curT = cur ? Date.parse(cur.at) : Infinity;
   return (
     <footer className="ws-strip" aria-label="Milestones and versions">
-      <span className="fg-label ws-striplabel">Milestones + versions<em>{view.strip.evidence} of {view.strip.total || '—'} evidenced{view.strip.gated ? ` · ${view.strip.gated} gated` : ''}</em></span>
+      <span className="fg-label ws-striplabel">{present && !view.strip.total ? 'History' : 'Milestones + versions'}{present && !view.strip.total ? null : <em>{view.strip.evidence} of {view.strip.total || '—'} evidenced{view.strip.gated ? ` · ${view.strip.gated} gated` : ''}</em>}</span>
       <div className="ws-track">
         <i className="ws-rule" />
         {view.strip.marks.map((k, i) => (

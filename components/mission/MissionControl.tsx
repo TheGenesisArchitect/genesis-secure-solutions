@@ -166,7 +166,8 @@ export function MissionControl() {
 function Totals({ data, projects, present }: { data: MissionState; projects: MProject[]; present: boolean }) {
   const events = projects.reduce((a, p) => a + p.events, 0);
   const verified = projects.reduce((a, p) => a + (p.levels.verified ?? 0) + (p.levels.published ?? 0), 0);
-  const versions = projects.reduce((a, p) => a + p.versions, 0);
+  // a presentation set can hide version counts: then the payload has none and the tile is not drawn at all
+  const versions = projects.every((p) => p.versions != null) ? projects.reduce((a, p) => a + (p.versions ?? 0), 0) : null;
   const known = projects.filter((p) => p.gpu_minutes != null);
   const gpu = known.length ? known.reduce((a, p) => a + (p.gpu_minutes ?? 0), 0) : null;   // null: no metered session recorded
   const running = data.orders.filter((o) => o.state === 'running').length;
@@ -174,7 +175,7 @@ function Totals({ data, projects, present }: { data: MissionState; projects: MPr
     { k: 'Productions', v: projects.length },
     { k: 'Recorded events', v: events.toLocaleString() },
     { k: 'Verified or published', v: verified.toLocaleString() },
-    { k: 'Versions delivered to rooms', v: versions },
+    ...(versions != null ? [{ k: 'Versions delivered to rooms', v: versions }] : []),
     { k: 'GPU minutes metered', v: dash(gpu, (n) => Math.round(n).toLocaleString()) },
     { k: 'Orders running now', v: running },
   ];
@@ -224,8 +225,8 @@ function ProjectCard({ p, n, on, onPick, orders, now }: { p: MProject; n: number
       <div className="mc-stage">{p.stage ?? '—'}</div>
       {p.milestones.length ? <Track ms={p.milestones} /> : null}
       <dl>
-        <div><dt>Milestones with evidence</dt><dd>{done} of {p.milestones.length}</dd></div>
-        <div><dt>Versions</dt><dd>{p.versions}</dd></div>
+        {p.milestones.length ? <div><dt>Milestones with evidence</dt><dd>{done} of {p.milestones.length}</dd></div> : null}
+        {p.versions != null ? <div><dt>Versions</dt><dd>{p.versions}</dd></div> : null}
         <div><dt>Last verified</dt><dd>{ago(p.last_verified_at, now)}</dd></div>
       </dl>
       {live.length ? (

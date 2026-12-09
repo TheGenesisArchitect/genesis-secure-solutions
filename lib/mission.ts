@@ -17,7 +17,8 @@ export type MProject = {
   /** presentation projection only: the operator approved this production's real name and artwork for a shared screen */
   visual?: boolean;
   levels: Partial<Record<Level, number>>; last_verified_at: string | null; last_verified?: string | null; last_activity_at?: string | null;
-  versions: number; latest_version?: string | null; gpu_minutes: number | null; gpu_usd?: number | null; gpu_sessions?: number;
+  /** absent in a presentation whose set hides version counts */
+  versions?: number; latest_version?: string | null; gpu_minutes: number | null; gpu_usd?: number | null; gpu_sessions?: number;
   milestones: Milestone[]; open_orders?: string[];
 };
 export type Attempt = { attempt?: string; worker?: string; claimed_at: string; last_beat: string; beats: number; ended_at?: string; result?: string; note?: string; host?: string; evidence?: Record<string, unknown> };
@@ -37,7 +38,9 @@ export type MissionState = {
   contract_version?: number; event_schema?: string; cursor?: number; stale_after_s?: number; refs_index?: Record<string, FeedItem>;
   generated_at: string; mode?: 'presentation'; ledger_events?: number; levels?: Partial<Record<Level, number>>; sources?: Record<string, number>;
   projects: MProject[]; orders: MOrder[]; feed: FeedItem[]; capacity: { workers: Worker[]; parallel_note: string; reviewer?: string; authority?: string };
-  totals?: { events: number; verified: number; versions: number };
+  totals?: { events: number; verified: number; versions?: number };
+  /** presentation only: the operator's active presentation set applied server-side (lib/present-sets.ts) */
+  present_set?: { name: string | null; fields: ('versions' | 'next_gate' | 'handoffs' | 'milestones')[]; rev: number };
   // operator <-> Claude Code chat journal (staff state only): confirmed decisions and what is waiting on the operator
   journal?: { open_asks: JournalItem[]; recent: JournalItem[] };
   // newest Sovi items from the bridge (staff state only; never in showcase.json)

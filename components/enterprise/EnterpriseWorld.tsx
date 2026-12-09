@@ -10,6 +10,8 @@ import { Wordmark } from '@/components/Wordmark';
 import { helixAsk } from '@/components/HelixDrawer';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
 import { SonicWorkbench } from '@/components/enterprise/SonicWorkbench';
+import { PresentationSets } from '@/components/enterprise/PresentationSets';
+import { presentShows } from '@/lib/present-sets';
 import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
 import { ProjectGrid } from '@/components/enterprise/ProjectGrid';
 import { ProductionCatalog } from '@/components/enterprise/ProductionCatalog';
@@ -248,20 +250,23 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
   const running = m.orders.filter((o) => o.state === 'running');
   const prods = m.projects.filter((p) => present || p.sample !== false);
   const counts = s ? RANK.map((k) => [k, s.components.filter((c) => c.state === k).length] as const).filter(([, n]) => n) : [];
+  const showMs = presentShows(m, present, 'milestones');
   const decisions = s?.decisions ?? [];   // operator decisions come from the private snapshot, never this public file
   return (
     <>
+    {!present ? <PresentationSets /> : null}
+    {present && !m.projects.length ? <p className="fg-state ps-empty">Nothing is selected for this presentation yet.</p> : null}
     <ProductionCatalog m={m} present={present} now={now} links={present ? undefined : s?.links} />
     <div className="fg-grid2">
       <Instrument title="Mission table" aside={`${prods.length} productions`}>
         <table className="fg-table">
-          <thead><tr><th>Production</th><th>Stage</th><th>Evidence</th><th>Last verified</th></tr></thead>
+          <thead><tr><th>Production</th><th>Stage</th>{showMs ? <th>Evidence</th> : null}<th>Last verified</th></tr></thead>
           <tbody>
             {prods.map((p) => (
-              <tr key={p.slug} data-helix-item={p.title} data-helix-facts={`${p.client}; stage ${p.stage ?? 'n/a'}; ${p.milestones.filter((x) => x.status === 'evidence').length}/${p.milestones.length} milestones with evidence; last verified ${ago(p.last_verified_at, now)}`}>
+              <tr key={p.slug} data-helix-item={p.title} data-helix-facts={`${p.client}; stage ${p.stage ?? 'n/a'}; ${showMs ? `${p.milestones.filter((x) => x.status === 'evidence').length}/${p.milestones.length} milestones with evidence; ` : ''}last verified ${ago(p.last_verified_at, now)}`}>
                 <td><b>{p.title}</b><span>{p.client}</span></td>
                 <td>{p.stage ?? '—'}</td>
-                <td className="num">{p.milestones.filter((x) => x.status === 'evidence').length} of {p.milestones.length || '—'}</td>
+                {showMs ? <td className="num">{p.milestones.filter((x) => x.status === 'evidence').length} of {p.milestones.length || '—'}</td> : null}
                 <td className="num">{ago(p.last_verified_at, now)}</td>
               </tr>
             ))}
