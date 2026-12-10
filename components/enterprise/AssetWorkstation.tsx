@@ -49,6 +49,8 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
   const [take, setTake] = useState(0);
   const media = useRef<HTMLMediaElement | null>(null);
   const root = useRef<HTMLElement>(null);
+  // Opening a production brings its workstation into view (it renders below the catalog, out of sight on a laptop screen).
+  useEffect(() => { const id = requestAnimationFrame(() => root.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })); return () => cancelAnimationFrame(id); }, []);
   const view = useMemo(() => buildWorkstation({ p, m, ws, asset, present, now }), [p, m, ws, asset, present, now]);
   const assetKind = view.asset.kind;
   const assetKey = view.asset.key;
