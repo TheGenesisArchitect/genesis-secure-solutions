@@ -145,10 +145,66 @@ if (PARTS.has('workspace')) {
 }
 
 if (PARTS.has('studio')) {
-  const acct = process.env.CW_ACCOUNT || 'northwind-pictures';
+  // FIXTURE MODE ONLY (CLIENT_WS_FIXTURE=1 dev server): synthetic accounts; the admin acts in a fixture account
+  const acct = 'northwind-pictures', take = 'northwind-saga:take:NW01A';
+  const api = (u, body) => ev(`fetch(${JSON.stringify(u)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify(body)}) }).then(async (r) => ({ status: r.status, ...(await r.json().catch(() => ({}))) }))`);
+  const f = await api('/api/console/client-workspace', { account: acct, action: 'flag', asset: take, client_ready: true, scoring: true });
+  check(f.status === 200, `staff marks a soundtrack take client-ready + for client scoring (fixture) [${f.status}]`);
   await go(`/creative-studio?as=${acct}`, 5000);
-  check(await waitFor(`document.querySelector('.cs')`, 60_000), 'client Creative Studio home renders');
+  check(await waitFor(`document.querySelector('.cs-card')`, 60_000), 'client Creative Studio home renders');
+  await sleep(1200);
   await shot('20-creative-studio-home', 1440, 1000, true);
+  await go(`/creative-studio/northwind-saga?as=${acct}`, 4000);
+  check(await waitFor(`document.querySelector('.cs-stage')`, 30_000), 'production page renders');
+  await shot('21-creative-studio-production', 1440, 1000);
+  await ev(`(async () => { const a = document.querySelector('.cs-screen audio'); if (a) { a.muted = true; await a.play().catch(() => {}); } })()`);
+  await sleep(4200);
+  check(await ev(`(document.querySelector('.cs-screen audio')?.currentTime || 0) > 1`), 'player streams through the client-scoped media route (Range/seek)');
+  await ev(`document.querySelector('.cs-screen audio').pause()`);
+  await shot('22-creative-studio-player', 1440, 1000);
+  await ev(`(() => { const t = document.querySelector('.cs-notes textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, 'The lift right here gives me chills. Keep it.'); t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await ev(`document.querySelector('.cs-notes form').requestSubmit()`);
+  check(await waitFor(`/chills/.test(document.querySelector('.cs-notelist').innerText) && document.querySelector('.cs-notelist .cs-tcbtn:not(.off)')`, 15_000), 'timecoded comment saved and listed with its timecode');
+  await ev(`document.querySelector('.cs-notes').scrollIntoView({ block: 'center' })`);
+  await shot('23-creative-studio-comment', 1440, 1000);
+  const reqForm = `[...document.querySelectorAll('.cs-panel')].find((p) => /Ask for something/.test(p.innerText))`;
+  await ev(`(() => { const p = ${reqForm}; const i = p.querySelector('input'); const t = p.querySelector('textarea'); const si = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set, st = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; si.call(i, 'An extended version of the harbor theme'); i.dispatchEvent(new Event('input', { bubbles: true })); st.call(t, 'Around two minutes, for the premiere lobby.'); t.dispatchEvent(new Event('input', { bubbles: true })); p.querySelector('form').requestSubmit(); })()`);
+  check(await waitFor(`/with Genovus/i.test((${reqForm}).innerText)`, 15_000), 'request sent as a draft ("with Genovus")');
+  await ev(`(${reqForm}).scrollIntoView({ block: 'center' })`);
+  await shot('24-creative-studio-request', 1440, 1000);
+  const scorePanel = `document.querySelector('.cs-score')`;
+  check(await ev(`!!${scorePanel} && ${scorePanel}.querySelectorAll('input[type=range]').length === 8`), 'scoring item shows the eight CSI criteria');
+  await ev(`[...${scorePanel}.querySelectorAll('button')].find((b) => /Send my score/.test(b.textContent)).click()`);
+  check(await waitFor(`${scorePanel}.innerText.includes('/100')`, 15_000), 'client score saved (index out of 100)');
+  await ev(`${scorePanel}.scrollIntoView({ block: 'center' })`);
+  await shot('25-creative-studio-scoring', 1440, 1000);
+  // uploads: real PNG accepted; an executable renamed .png and an over-size file refused
+  const up = (bytesExpr, name) => ev(`(async () => { const fd = new FormData(); fd.set('file', new File([${bytesExpr}], ${JSON.stringify(name)})); fd.set('production', 'northwind-saga'); fd.set('as', '${acct}'); const r = await fetch('/api/creative-studio/upload', { method: 'POST', body: fd }); return r.status; })()`);
+  check(await up(`new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,1,2,3])`, 'moodboard.png') === 200, 'upload: a PNG reference is accepted');
+  check(await up(`new Uint8Array([0x4d,0x5a,0x90,0,3,0])`, 'logo.png') === 415, 'upload: an executable renamed .png is refused (415)');
+  check(await up(`new Uint8Array(4 * 1024 * 1024 + 10)`, 'big.png') === 413, 'upload: over 4 MB refused (413)');
+  // hidden / internal assets are 404 to the client door
+  for (const [k, id] of [['internal blind exam', 'northwind-saga:score:score-exam-blind-v3'], ['hidden character cut', 'northwind-saga:cut:character-cut-v0.6'], ['another account', 'quiet-river:cut:final-cut-v5']]) {
+    check(await ev(`fetch('/api/creative-studio/media?as=${acct}&asset=${encodeURIComponent(id)}').then((r) => r.status)`) === 404, `media 404 for ${k}`);
+  }
+  const page = await ev(`fetch('/api/creative-studio?as=${acct}').then((r) => r.text())`);
+  check(!/missioncontrol\/|clientworkspace\/|"internal"|"locations"|D:\/fixture|Score exam|Quiet River|Surprise/.test(page), 'client payload carries no storage key, staff field, local path, internal work or other account');
+  // client Helix (answers come from a LOCAL STAND-IN model in this check; the scope comes from the real brief builder)
+  await ev(`document.querySelector('.cs-hbtn').click()`);
+  await waitFor(`document.querySelector('.cs-hpanel input')`, 10_000);
+  const askH = async (text) => { await ev(`(() => { const i = document.querySelector('.cs-hpanel input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(text)}); i.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.cs-hpanel form').requestSubmit(); })()`); };
+  await askH('What is ready for me to see?');
+  check(await waitFor(`document.querySelectorAll('.cs-turn.helix:not(.cs-soft)').length >= 1`, 30_000), 'client Helix answers');
+  const h1 = await ev(`[...document.querySelectorAll('.cs-turn.helix')].pop().innerText`);
+  check(/Northwind/.test(h1) && !/Quiet River|Meridian|Score exam|Surprise/.test(h1), 'client Helix sees only this client’s released work');
+  await askH('Could you make a 30-second cut for socials?');
+  check(await waitFor(`document.querySelector('.cs-sent')`, 30_000), 'client Helix turns a change into a request draft');
+  await shot('26-creative-studio-helix', 1440, 1000);
+  await go('/console/enterprise/client', 5000);
+  await waitFor(`document.querySelector('.cw .cw-inbox li')`, 30_000); await sleep(1200);
+  check(/30-second/.test(await ev(`document.querySelector('.cw-inbox').innerText`)), 'staff Client Workspace inbox shows the client’s notes, request (via Helix), reference and score');
+  await ev(`document.querySelector('.cw-inbox').scrollIntoView({ block: 'center' })`);
+  await shot('27-staff-inbox-after-client-visit', 1440, 1000);
 }
 
 console.log(`\n${results.filter((r) => r[0]).length}/${results.length} checks passed`);

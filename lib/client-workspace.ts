@@ -158,7 +158,7 @@ export function normalizeState(raw: unknown, account: string): WorkspaceState {
 
 export type ClientAsset = { id: string; kind: AssetKind; kind_label: string; label: string; version: string | null; duration_s: number | null; status: string | null; detail: string | null; play: { type: MediaRef['type']; src: string } | null; link: { label: string; href: string } | null; files: ClientFile[]; scoring: boolean; my_score: Score | null };
 export type ClientProduction = { slug: string; title: string; kind: string; stage: string | null; accent: string | null; summary: string | null; links: { label: string; href: string }[]; assets: ClientAsset[]; comments: Comment[]; requests: ClientRequest[] };
-export type ClientView = { account: { key: string; name: string }; productions: ClientProduction[]; uploads: Omit<Upload, 'key'>[]; requests: ClientRequest[]; generated_at: string };
+export type ClientView = { account: { slug: string; name: string }; productions: ClientProduction[]; uploads: Omit<Upload, 'key'>[]; requests: ClientRequest[]; generated_at: string };
 
 const accountOf = (pf: Portfolio, key: string) => pf.accounts.find((a) => a.key === key) ?? null;
 /** Every asset of the account (staff use), each with its flag. */
@@ -196,7 +196,7 @@ export function clientView(pf: Portfolio, key: string, st: WorkspaceState, me?: 
     p.requests = st.requests.filter((r) => r.production === p.slug);
   }
   return {
-    account: { key: a.key, name: a.name }, productions, generated_at: pf.generated_at,
+    account: { slug: a.key, name: a.name }, productions, generated_at: pf.generated_at,
     uploads: st.uploads.filter((u) => u.production === null || shown.has(u.production)).map(({ key: _k, ...u }) => u),
     requests: st.requests.filter((r) => r.production === null || shown.has(r.production)),
   };

@@ -22,7 +22,7 @@ export const FIXTURE_REGISTRY: Registry = {
       people: [{ role: 'client', name: 'Sample client' }],
       assets: [
         { id: 'final-trailer-v1.4', kind: 'trailer', title: 'Final trailer · v1.4', version: 'v1.4', status: 'in client room', detail: 'Locked picture with the Genovus mix.',
-          media: { type: 'video', key: 'fixture/northwind-saga/final-trailer-v1.4.mp4', mime: 'video/mp4' }, client_ready: true, checked: 'fixture' },
+          plays_in: { label: 'Review room', href: 'https://motion.genovus.io/' }, client_ready: true, checked: 'fixture' },
         { id: 'character-cut-v0.6', kind: 'cut', title: 'Character trailer · The Artist', version: 'v0.6', status: 'ready for review', media: { type: 'video', key: 'fixture/northwind-saga/character-cut-v0.6.mp4', mime: 'video/mp4' }, client_ready: false, checked: 'fixture' },
         { id: 'living-magazine', kind: 'magazine', title: 'Living Magazine · Issue 01', version: 'Issue 01', status: 'live', plays_in: { label: 'Magazine', href: 'https://motion.genovus.io/' }, client_ready: true, checked: 'fixture' },
         { id: 'score-exam-blind-v3', kind: 'score', title: 'Score exam · blind set v3', version: 'v3.0', status: 'internal exam', internal: true, internal_why: 'blind exam set', media: { type: 'audio', key: 'fixture/northwind-saga/blind-v3.m4a', mime: 'audio/mp4' }, checked: 'fixture' },
