@@ -12,6 +12,7 @@ import { useHelixThread } from '@/components/HelixHost';
 import { HelixRailSlot, RAIL_VOICE, voiceCmd, type RailVoice } from '@/components/HelixRail';
 import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/SonicForge';
 import { SonicWorkbench } from '@/components/enterprise/SonicWorkbench';
+import { SoundLab } from '@/components/enterprise/SoundLab';
 import { PresentationSets, PRESENT_SET_CHANGED } from '@/components/enterprise/PresentationSets';
 import { parseVisibility, type VisCmd } from '@/lib/present-command';
 import { presentShows } from '@/lib/present-sets';
@@ -339,6 +340,9 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
           {cur.id === 'swis' ? <SwisRoom s={swis.data} err={swis.err} present={present} sel={sel} setSel={setSel} now={now} /> : null}
           {cur.id === 'agents' ? <AgentsUniverse m={mission.data} now={now} present={present} roomHref={roomHref} /> : null}
           {cur.id === 'sound' && known && !present ? <SonicWorkbench present={present} /> : null}
+          {/* Laboratory (GEN-SONIC-LAB-019): staff only, never mounted while presenting */}
+          {cur.id === 'sound' && known && !present ? <h2 className="fg-label lab-head">Laboratory · private research drills</h2> : null}
+          {cur.id === 'sound' && known && !present ? <SoundLab /> : null}
           {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
           {cur.id === 'editorial' ? <EditorialBridge present={present} /> : null}
           {cur.id === 'client' && !present && swis.data?.links?.client ? <p className="pg-live"><a className="fg-btn" href={swis.data.links.client} target="_blank" rel="noreferrer">Live client rooms (access-code gated) ↗</a> <span className="fg-label">real client work stays in its own rooms until the Grid is mapped to them</span></p> : null}

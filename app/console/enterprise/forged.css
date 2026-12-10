@@ -465,3 +465,26 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 .sl-raw{max-height:220px;overflow:auto;font:500 11px var(--mono,ui-monospace);background:#0a1117;padding:8px;border-radius:3px}
 @media (max-width:760px){.sl-crit{grid-template-columns:minmax(0,1fr) 64px}.sl-crit input[type=text]{grid-column:1/-1}.sl-sheet{display:block;overflow-x:auto}}
 .sl-sheet tbody td:nth-child(2){white-space:nowrap}
+
+/* Sound Suite · Laboratory (GEN-SONIC-LAB-019): reference card left, our original drill right; stacks when narrow */
+.lab-head{margin:18px 0 6px}
+.lab-room{display:grid;gap:12px;min-width:0}
+.lab-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:12px;align-items:start}
+.lab-ref,.lab-drill{border:1px solid #3d4a54;border-radius:4px;padding:10px 12px;background:#0d151b;display:grid;gap:6px;min-width:0}
+.lab-ref{border-left:3px solid #8CB7CF}
+.lab-ref h3,.lab-drill h3{margin:0;font-size:15px}
+.lab-ours{display:grid;gap:10px;min-width:0}
+.lab-brief{margin:0;font-size:12.5px;color:var(--muted)}
+.lab-warn{margin:0;font-size:12px;color:var(--warning)}
+.lab-badge{display:inline-block;padding:1px 7px;border-radius:3px;font:600 10.5px var(--mono,ui-monospace);border:1px solid #56626b;color:var(--muted)}
+.lab-badge[data-s=pending]{border-color:var(--warning);color:var(--warning)}
+.lab-badge[data-s=review_ready]{border-color:var(--healthy);color:var(--healthy)}
+.lab-drill[data-status=pending]{opacity:.8;border-style:dashed}
+.lab-file{margin:0;display:grid;gap:4px}
+.lab-file figcaption{font-size:12px}.lab-file figcaption span{color:var(--muted)}
+.lab-file audio{width:100%}.lab-file video{width:100%;max-height:360px;background:#000;border-radius:3px}
+.lab-hash{font-size:10.5px;color:#7d8a94}
+.lab-crit{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12px}.lab-crit span{color:var(--muted)}
+.lab-cues{margin:4px 0 0;padding-left:18px;font-size:12px;display:grid;gap:2px}
+.lab-letters{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+@media (max-width:900px){.lab-pair{grid-template-columns:1fr}}

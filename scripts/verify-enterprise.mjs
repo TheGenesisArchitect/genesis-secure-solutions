@@ -188,7 +188,12 @@ const cards = await ev(`[...document.querySelectorAll('.cat-card .cat-meta b')].
 check(Array.isArray(ppay.projects) && JSON.stringify(cards) === JSON.stringify(ppay.projects.map((p) => p.title)) && !/gpu_usd|"journal"|"bridge"|Agent: /.test(JSON.stringify(ppay)) && !('present_blocks' in ppay),
   `presentation catalog: exactly the set-filtered payload (${cards.length} productions), no internal categories`);
 check((await ev(`fetch('/api/console/sonicforge?view=present').then((r) => r.text())`)) === '{"mode":"presentation","withheld":true}', 'presentation Sound Suite API withholds the film entirely');
+// Sound Laboratory (GEN-SONIC-LAB-019): staff-only research; never in a presentation payload or on a presented screen
+check((await ev(`fetch('/api/console/soundlab?view=present').then((r) => r.text())`)) === '{"mode":"presentation","withheld":true}', 'presentation Laboratory API withholds everything');
+check((await ev(`fetch('/api/console/soundlab/media?f=drills/x.m4a&view=present').then((r) => r.status)`)) === 404, 'presentation Laboratory media -> 404');
+check(!/sound-lab|soundlab|Laboratory/i.test(JSON.stringify(ppay)), 'presentation catalog payload never names the Sound Laboratory');
 await go('/console/enterprise/sound'); await waitFor(`document.querySelectorAll('.sf-key').length === 13`);
+check(await ev(`!document.querySelector('.lab-room') && !/Laboratory/.test(document.querySelector('.fg').innerText)`), 'presentation Sound Suite: the Laboratory is not mounted');
 check(await ev(`document.querySelectorAll('.sf-key').length === 13 && !document.querySelector('.sf-sec') && !document.querySelector('.sf-audio') && !/Character motifs/i.test(document.querySelector('.fg').innerText)`), 'presentation Sound Suite: FORGE-001 plays live; Score Map, motifs and auditions withheld');
 const papi = await ev(`fetch('/api/console/swis?view=present').then((r) => r.text())`);
 check(papi.includes('"mode":"presentation"') && !/https?:|"why"|"health"|"evidence":/.test(papi), 'presentation SWIS API serves the allowlisted projection');

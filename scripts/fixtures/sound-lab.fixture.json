@@ -1,0 +1,22 @@
+{
+ "schema": "sonic.lab/1", "lab": "sound-lab", "order": "FIXTURE", "generated_at": "2026-12-10T00:00:00Z", "tenant_id": "genovus",
+ "note": "SYNTHETIC test fixture: no real media, no real reference.",
+ "references": [{ "id": "ref-fixture", "title": "Fixture reference", "year": 2000, "title_check": null,
+   "credits": [{ "role": "Composer", "name": "Fixture Person", "source_label": "example", "source_url": "https://example.com/credits" }],
+   "techniques": [{ "id": "t1", "name": "Silence", "what_to_listen_for": "where the room drops out" }],
+   "prompts": [{ "id": "p1", "prompt": "Note the first full silence", "at": null, "status": "pending human listen" }],
+   "official_links": [{ "label": "Official page", "url": "https://example.com/official", "verified": false, "checked_at": null }],
+   "rights": "lawful listening/analysis only - no download, hosting, excerpt or imitation", "paired_drills": ["dr-one", "dr-missing"] }],
+ "drills": [
+  { "id": "dr-one", "category": "sound_design", "title": "Fixture drill", "version": "v1.0", "status": "review_ready", "technique_ref": "ref-fixture", "brief": "synthetic",
+    "criteria": [{ "id": "sync", "label": "Sync", "question": "Do sounds land on picture?", "target": 8 }, { "id": "silence", "label": "Silence", "question": "Is silence deliberate?", "target": 8 }],
+    "files": [{ "role": "full mix", "label": "Mix v1.0", "path": "drills/fx_mix_v1.0.mp4", "type": "video/mp4", "sha256": "aa", "bytes": 10, "duration_s": 20, "lufs": -23 }],
+    "cue_map": [{ "at_s": 1.5, "event": "door" }], "recipe_path": "recipes/fx.json", "provenance": "synthetic", "scores": null },
+  { "id": "dr-two", "category": "motif", "title": "Pending drill", "version": "v1.0", "status": "pending", "technique_ref": null, "brief": "not rendered",
+    "criteria": [{ "id": "memorable", "label": "Memorable", "question": "Recall?", "target": 8 }], "files": [], "cue_map": [], "recipe_path": "-", "provenance": "-", "scores": null }
+ ],
+ "blind": [{ "set_id": "set-fx", "title": "fixture set", "drill_ids": ["dr-one"], "letters": ["A", "B"], "files": { "A": "blind/set-fx/A.m4a", "B": "blind/set-fx/B.m4a" },
+   "level_match": { "target_I_LUFS": -23, "spread_LU": 0.1, "tolerance_LU": 0.5 },
+   "criteria": [{ "id": "sync", "label": "Sync", "question": "Do sounds land?", "target": 8 }, { "id": "silence", "label": "Silence", "question": "Deliberate?", "target": 8 }],
+   "instructions": "Listen to both letters, score each." }]
+}
