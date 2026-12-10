@@ -89,7 +89,7 @@ export function SoundLab() {
         <div className="sw-row"><span className="lab-badge" data-s={d.status}>{d.status === 'pending' ? 'PENDING' : 'Ready for blind review'}</span><span className="fg-label">{CAT[d.category] ?? d.category} · {d.version}</span></div>
         <h3>{d.title}</h3>
         <p className="lab-brief">{d.brief}</p>
-        {d.status === 'pending' ? <p className="sw-small">Nothing to play yet: this drill is not complete.</p> : d.files.map((f) => <Player key={f.path} f={f} />)}
+        {d.status === 'pending' ? <p className="sw-small">Nothing to play on this card: it is not complete (see the brief above for what exists and what is held).</p> : d.files.map((f) => <Player key={f.path} f={f} />)}
         {d.cue_map.length ? <details><summary>Cue map ({d.cue_map.length})</summary><ol className="lab-cues">{d.cue_map.map((c, i) => <li key={i}><code>{clock(c.at_s)}</code> {c.event}</li>)}</ol></details> : null}
         <details><summary>Competency criteria (0–10, target 8 · human scores only)</summary><ul className="lab-crit">{d.criteria.map((c) => <li key={c.id}><b>{c.label}</b> <span>{c.question}</span></li>)}</ul></details>
         <p className="sw-small">Scores: {d.scores == null ? 'none yet (human blind review)' : '—'} · Recipe <code>{d.recipe_path}</code> · {d.provenance}</p>
