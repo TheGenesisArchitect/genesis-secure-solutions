@@ -49,3 +49,18 @@ export const FIXTURE_MISSION = {
     { slug: 'quiet-river', title: 'Quiet River', client: 'Meridian Films', kind: 'feature post', stage: 'Finishing', accent: '#8ED0B4' },
   ],
 };
+
+/** Synthetic workspace state for the presentation replica (read-only; flags keyed like the real portfolio ids). */
+export function fixtureState(account: string) {
+  const who = { id: 'fixture-client', name: 'Sample client' };
+  const at = (m: number) => new Date(Date.parse(FIXTURE_AS_OF) - m * 60_000).toISOString().replace('.000Z', 'Z');
+  if (account !== 'northwind-pictures') return { schema: 'clientworkspace.state/1' as const, account, flags: {}, comments: [], requests: [], visits: [], scores: [], uploads: [], helix: [], staff_read_at: null };
+  return {
+    schema: 'clientworkspace.state/1' as const, account,
+    flags: { 'northwind-saga:take:NW01A': { client_ready: true, scoring: true, by: 'Sample producer', at: at(300) } },
+    comments: [{ id: 'c_fx1', production: 'northwind-saga', asset: 'northwind-saga:trailer:final-trailer-v1.4', at_s: 64, text: 'Love the silence before the title card. Can the last hit land a beat later?', by: who, from: 'client' as const, at: at(40) }],
+    requests: [{ id: 'r_fx1', production: 'northwind-saga', asset: null, title: 'Magazine: a page for the harbor theme', detail: 'A short feature on how the harbor theme was written.', by: who, via: 'helix' as const, status: 'draft' as const, at: at(25) }],
+    visits: [{ who, at: at(20), path: '/creative-studio/northwind-saga' }],
+    scores: [], uploads: [], helix: [], staff_read_at: at(600),
+  };
+}

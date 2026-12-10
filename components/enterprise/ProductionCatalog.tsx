@@ -39,6 +39,12 @@ export function ProductionCatalog({ m, present, now, links }: { m: MissionState;
   const [asset, setAsset] = useState<AssetKind | null>(null);
   const [cmd, setCmd] = useState<WsCommand | null>(null);
   const [full, setFull] = useState(false);
+  // deep link from the Client Workspace / Files: /console/enterprise/mission?ws=<slug>&asset=<registry asset id>
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const ws = q.get('ws'), as = q.get('asset');
+    if (ws && /^[a-z0-9][a-z0-9-]{0,39}$/.test(ws)) { setOpenSlug(ws); if (as && /^[A-Za-z0-9._-]{1,60}$/.test(as)) setAsset(as as AssetKind); }
+  }, []);
   const panel = useRef<HTMLDivElement>(null);
   const opened = prods.find((p) => p.slug === openSlug) ?? null;
   const openedSlug = opened?.slug;

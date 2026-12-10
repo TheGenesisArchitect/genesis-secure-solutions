@@ -17,6 +17,7 @@ import { parseVisibility, type VisCmd } from '@/lib/present-command';
 import { presentShows } from '@/lib/present-sets';
 import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
 import { ProjectGrid } from '@/components/enterprise/ProjectGrid';
+import { ClientWorkspace } from '@/components/enterprise/ClientWorkspace';
 import { ProductionCatalog } from '@/components/enterprise/ProductionCatalog';
 import { EnterpriseBrain, brainNodeFor } from '@/components/enterprise/EnterpriseBrain';
 import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
@@ -341,6 +342,8 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
           {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
           {cur.id === 'editorial' ? <EditorialBridge present={present} /> : null}
           {cur.id === 'client' && !present && swis.data?.links?.client ? <p className="pg-live"><a className="fg-btn" href={swis.data.links.client} target="_blank" rel="noreferrer">Live client rooms (access-code gated) ↗</a> <span className="fg-label">real client work stays in its own rooms until the Grid is mapped to them</span></p> : null}
+          {cur.id === 'client' ? <ClientWorkspace present={present} /> : null}
+          {cur.id === 'client' ? <h2 className="cw-gridhead fg-label">Project Grid · the GRID-016 model over synthetic data</h2> : null}
           {cur.id === 'client' ? <ProjectGrid present={present} /> : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>

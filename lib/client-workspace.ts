@@ -16,6 +16,7 @@
 // - The client projection carries no costs, lint, hashes, Blob keys, journal, worker or Sovi text.
 import type { MissionState } from '@/lib/mission';
 import { linkHref, type Registry } from './production-registry.ts';
+import { clientFiles, type ClientFile } from './asset-files.ts';
 
 // ---------------------------------------------------------------- portfolio record (assembled server-side) ----
 
@@ -39,6 +40,8 @@ export type PortfolioAsset = {
   default_ready: boolean;
   /** staff only */
   source: string; locations: { kind: string; label: string; path?: string; drive_id?: string }[]; delivered: { to: string; at?: string; files?: number }[];
+  /** Drive files in folders already shared with the client (download links); emitted only while the asset is client-visible */
+  client_files: ClientFile[];
 };
 export type Production = {
   slug: string; title: string; kind: string; stage: string | null; accent: string | null; summary: string | null;
@@ -90,7 +93,7 @@ export function buildPortfolio(input: { registry: Registry | null; mission: Pick
           const why = a.internal ? a.internal_why ?? 'marked internal' : internalWhy(t.id, t.title, t.take);
           assets.push({ id: assetId(slug, 'take', t.id), production: slug, kind: 'take', label: [t.title, t.take].filter(Boolean).join(' · ') || t.id, version: t.take, status: a.status ?? null,
             detail: a.detail ?? null, duration_s: n(t.duration_s), media: t.audio ? { type: 'audio', key: `missioncontrol/sonicforge/audio/${t.id}.mp3`, mime: 'audio/mpeg' } : null,
-            link: null, internal: !!why, internal_why: why, default_ready: false, source: `registry · ${a.id}`, locations: [], delivered: [] });
+            link: null, internal: !!why, internal_why: why, default_ready: false, source: `registry · ${a.id}`, locations: [], delivered: [], client_files: [] });
         }
         continue;
       }
@@ -102,6 +105,7 @@ export function buildPortfolio(input: { registry: Registry | null; mission: Pick
         media: a.media?.key ? { type: a.media.type, key: a.media.key, mime: a.media.mime ?? (a.media.type === 'audio' ? 'audio/mp4' : 'video/mp4') } : null,
         link: href ? { label: a.plays_in!.label, href } : null, internal: !!why, internal_why: why, default_ready: a.client_ready === true && !why,
         source: `registry${a.checked ? ` · ${a.checked}` : ''}`, locations: a.locations ?? [], delivered: a.delivered ?? [],
+        client_files: why ? [] : clientFiles(r, a, true),
       });
     }
     productions[slug] = {
@@ -152,7 +156,7 @@ export function normalizeState(raw: unknown, account: string): WorkspaceState {
 
 // ---------------------------------------------------------------- the client projection (the one filter) ----
 
-export type ClientAsset = { id: string; kind: AssetKind; kind_label: string; label: string; version: string | null; duration_s: number | null; status: string | null; detail: string | null; play: { type: MediaRef['type']; src: string } | null; link: { label: string; href: string } | null; scoring: boolean; my_score: Score | null };
+export type ClientAsset = { id: string; kind: AssetKind; kind_label: string; label: string; version: string | null; duration_s: number | null; status: string | null; detail: string | null; play: { type: MediaRef['type']; src: string } | null; link: { label: string; href: string } | null; files: ClientFile[]; scoring: boolean; my_score: Score | null };
 export type ClientProduction = { slug: string; title: string; kind: string; stage: string | null; accent: string | null; summary: string | null; links: { label: string; href: string }[]; assets: ClientAsset[]; comments: Comment[]; requests: ClientRequest[] };
 export type ClientView = { account: { key: string; name: string }; productions: ClientProduction[]; uploads: Omit<Upload, 'key'>[]; requests: ClientRequest[]; generated_at: string };
 
@@ -180,7 +184,7 @@ export function clientView(pf: Portfolio, key: string, st: WorkspaceState, me?: 
       return {
         id: x.id, kind: x.kind, kind_label: KIND_LABEL[x.kind], label: x.label, version: x.version, duration_s: x.duration_s, status: x.status, detail: x.detail,
         play: x.media ? { type: x.media.type, src: `/api/creative-studio/media?asset=${encodeURIComponent(x.id)}` } : null,
-        link: x.link, scoring, my_score: scoring && me ? st.scores.find((s) => s.asset === x.id && s.by.id === me) ?? null : null,
+        link: x.link, files: x.client_files, scoring, my_score: scoring && me ? st.scores.find((s) => s.asset === x.id && s.by.id === me) ?? null : null,
       };
     });
     if (!assets.length) continue;   // a production with nothing released stays invisible (surprises stay surprises)
@@ -321,13 +325,14 @@ export function addRequest(pf: Portfolio, ctx: ClientCtx, st: WorkspaceState, b:
   return { status: 200, body: { ok: true, request: r }, state: { ...st, requests: [r, ...st.requests].slice(0, 1000) } };
 }
 
-/** Creative Sound Index form for client scoring (the same five criteria the studio scores blind; 0–10 each). */
-export const CSI_CRITERIA = [   // CSI v1 (the Sound Suite's blind rubric, sonic.media/1 manifest)
-  { id: 'emotional_impact', label: 'Emotional impact' }, { id: 'music_progression', label: 'Music progression' }, { id: 'ear_candy', label: 'Ear candy' },
-  { id: 'dialogue', label: 'Dialogue clarity' }, { id: 'foley_realism', label: 'Foley realism' }, { id: 'dynamics_silence', label: 'Dynamics + silence' },
-  { id: 'sonic_identity', label: 'Sonic identity' }, { id: 'technical_mixing', label: 'Technical mixing' },
+/** Creative Sound Index v1 for client scoring: the Sound Suite's own eight criteria and weights (0–10 each; index out of
+ *  100 = sum(weight × score) / 10, the same formula Mission Control's inbox recomputes for blind sets). */
+export const CSI_CRITERIA = [
+  { id: 'emotional_impact', label: 'Emotional impact', w: 20 }, { id: 'music_progression', label: 'Music progression', w: 20 }, { id: 'ear_candy', label: 'Ear candy', w: 15 },
+  { id: 'dialogue', label: 'Dialogue clarity', w: 10 }, { id: 'foley_realism', label: 'Foley realism', w: 10 }, { id: 'dynamics_silence', label: 'Dynamics + silence', w: 10 },
+  { id: 'sonic_identity', label: 'Sonic identity', w: 10 }, { id: 'technical_mixing', label: 'Technical mixing', w: 5 },
 ] as const;
-export const csiTotal = (s: Pick<Score, 'criteria'>) => Math.round((CSI_CRITERIA.reduce((t, c) => t + (s.criteria[c.id] ?? 0), 0) / (CSI_CRITERIA.length * 10)) * 100);
+export const csiTotal = (s: Pick<Score, 'criteria'>) => Math.round(CSI_CRITERIA.reduce((t, c) => t + c.w * (s.criteria[c.id] ?? 0), 0) / 10 * 10) / 10;
 
 export function addScore(pf: Portfolio, ctx: ClientCtx, st: WorkspaceState, b: { asset?: unknown; criteria?: unknown; note?: unknown }, now: string, salt = ''): Result {
   if (!ctx.canWrite) return { status: 403, body: { error: 'Preview is read-only.' } };

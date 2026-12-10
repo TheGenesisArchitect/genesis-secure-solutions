@@ -121,7 +121,7 @@ check(/SYNTHETIC FIXTURE/.test(await ev('document.body.innerText')), 'Editorial 
   if (!rafOk) console.log('SKIP  Editorial transport playback (animation frames paused: verify window hidden or occluded)');
   else check(fp >= 18 && fp <= 30, `Editorial transport: L plays at ~23.976 fps and K stops (${fp} frames in ~1.1 s)`);
 }
-// Client Studio = Project Grid over the SYNTHETIC fixture (GEN-PROJECT-GRID-016 P0-B): tree, keyboard, View as (G03/G04)
+// Client Workspace room: the Client Workspace (registry) above the Project Grid over the SYNTHETIC fixture (GEN-PROJECT-GRID-016 P0-B): tree, keyboard, View as (G03/G04)
 const pgItem = (label) => `[...document.querySelectorAll('.pg [role=treeitem]')].find((x) => x.querySelector(':scope > .pg-row .pg-name')?.textContent === ${JSON.stringify(label)})`;
 const pgNames = (level) => ev(`[...document.querySelectorAll('.pg [role=treeitem]${level ? `[aria-level="${level}"]` : ''}')].map((x) => x.querySelector(':scope > .pg-row .pg-name').textContent)`);
 const pgOpen = async (label) => { await ev(`${pgItem(label)}?.querySelector(':scope > .pg-row').click()`); await sleep(250); };
@@ -131,7 +131,8 @@ const pgProject = async (acct, proj) => {
   await ev(`document.querySelector('.pg-card[data-project="${proj}"]').click()`); await sleep(250);
 };
 await go('/console/enterprise/client');
-check(await waitFor(`document.querySelectorAll('.pg [role=tree] [role=treeitem]').length >= 8`) && /Project Grid · synthetic fixture · no client data · invoices are drafts/i.test(await ev('document.body.innerText')), 'Client Studio: Project Grid tree renders, labelled synthetic fixture / no client data / invoices are drafts');
+check(await waitFor(`document.querySelectorAll('.pg [role=tree] [role=treeitem]').length >= 8`) && /Project Grid · synthetic fixture · no client data · invoices are drafts/i.test(await ev('document.body.innerText')), 'Client Workspace room: Project Grid tree renders, labelled synthetic fixture / no client data / invoices are drafts');
+check(await waitFor(`document.querySelector('.cw .cw-acct') || /No client accounts on record/.test(document.querySelector('.cw')?.innerText || '')`), 'Client Workspace: client accounts list renders above the Project Grid');
 check(await ev(`[...document.querySelectorAll('.pg [role=treeitem][aria-level="2"] > .pg-row')].every((r) => /\\d+f · \\d+v · .+ · .+ago/.test(r.querySelector('.pg-meta').textContent))`), 'every tree node shows counts, storage and freshness');
 await pgProject('acct-northwind', 'prj-low-tide');
 check((await pgNames(2)).includes('Source Vault') && (await pgNames(2)).includes('Commercial & Billing'), 'switcher: Northwind Pictures / Low Tide loads its own tree');

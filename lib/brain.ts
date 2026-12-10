@@ -23,7 +23,7 @@ export const DEPARTMENTS: Dept[] = [
   { id: 'production', name: 'Production', who: 'Cuts, beat maps, client builds', color: '#9FB3E8', owns: 'Turning direction into cuts, scores and client-ready versions.', room: 'motion', roomLabel: 'Motion Studio', ask: 'What is Production working on for each client, and what is late?' },
   { id: 'datacenter', name: 'Data Center', who: 'GPU room · Studio PC', color: '#8FD0C8', owns: 'Compute: GPU sessions, renders and their measured cost.', room: 'data', roomLabel: 'Data Center', ask: 'How is the Data Center running: sessions, failures, capacity and spend?' },
   { id: 'quality', name: 'Quality', who: 'Contract · Validation · Story agents', color: '#9BD99A', owns: 'Checks before anything ships: contracts, validation, story logic.', room: 'swis', roomLabel: 'Engineering Chamber', ask: 'What did Quality check, what failed its gate, and what needs a re-check?' },
-  { id: 'delivery', name: 'Client Delivery', who: 'Client rooms · receipts', color: '#E6A0C4', owns: 'Versions published to clients and the receipts sent back to Direction.', room: 'client', roomLabel: 'Client Studio', ask: 'What did clients receive recently, and who is waiting on us?' },
+  { id: 'delivery', name: 'Client Delivery', who: 'Client rooms · receipts', color: '#E6A0C4', owns: 'Versions published to clients and the receipts sent back to Direction.', room: 'client', roomLabel: 'Client Workspace', ask: 'What did clients receive recently, and who is waiting on us?' },
 ];
 export const deptById = (id?: string | null) => DEPARTMENTS.find((d) => d.id === id);
 

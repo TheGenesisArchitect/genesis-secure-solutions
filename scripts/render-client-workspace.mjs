@@ -130,6 +130,18 @@ if (PARTS.has('workspace')) {
   check(await waitFor(`document.querySelector('.cw')`, 60_000), 'staff Client Workspace renders');
   await sleep(2000);
   await shot('10-staff-client-workspace', 1440, 1100, true);
+  const t = await ev(`document.querySelector('.cw').innerText`);
+  check(/Shown|Hidden/.test(t) && /inbox/i.test(t), 'staff Client Workspace: client-ready switches + inbox');
+  check(await ev(`[...document.querySelectorAll('.cw .cw-acts a')].some((a) => a.href.includes('/console/enterprise/mission?ws='))`), 'staff Client Workspace: links to the asset workstation');
+  const opened = await ev(`(() => { const b = [...document.querySelectorAll('.cw .cw-acts button')].find((x) => x.textContent.trim() === 'Files'); b?.click(); return !!b; })()`);
+  if (opened) { check(await waitFor(`document.querySelector('.cw .ws-files')`, 15_000), 'staff Client Workspace: Files panel opens per asset'); await ev(`document.querySelector('.cw .ws-files').scrollIntoView({ block: 'start' })`); await shot('11-staff-client-workspace-files', 1440, 1000); }
+  await ev(`localStorage.setItem('fg.present','1')`);
+  await go('/console/enterprise/client', 5000);
+  await waitFor(`document.querySelector('.cw .cw-acct')`, 30_000); await sleep(1500);
+  const pt = await ev(`document.querySelector('.cw').innerText`);
+  check(/synthetic/i.test(pt) && !(await ev(`!!document.querySelector('.cw .ws-files, .cw .cw-acts a')`)), 'presentation: Client Workspace is the synthetic replica (no Files, no workstation links)');
+  await shot('12-staff-client-workspace-presentation', 1440, 1000);
+  await ev(`localStorage.setItem('fg.present','0')`);
 }
 
 if (PARTS.has('studio')) {
