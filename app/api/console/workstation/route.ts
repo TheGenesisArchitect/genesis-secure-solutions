@@ -17,6 +17,7 @@ import { getViewer } from '@/lib/session';
 import type { WsPayload, WsTake, WsVersion } from '@/lib/asset-workstation';
 import { accountFor, isRegistry, linkHref } from '@/lib/production-registry';
 import { workstationClientOverlay } from '@/lib/client-workspace-server';
+import { withFixture, wsMediaFixture } from '@/lib/workstation-media-dev';
 
 export const dynamic = 'force-dynamic';
 const H = { 'cache-control': 'no-store' };
@@ -63,7 +64,7 @@ export async function GET(req: Request) {
     blobJson<RawForge>('missioncontrol/sonicforge.json'),
     blobJson<unknown>('missioncontrol/registry.json'),
   ]);
-  const registry = isRegistry(rawReg) ? rawReg : null;
+  const registry = isRegistry(rawReg) ? withFixture(rawReg, wsMediaFixture()) : null;   // the fixture is local-dev only
   const reg = registry?.productions[slug] ?? null;
   const acct = accountFor(registry, slug);
   const regLink = (kind: string) => { const l = reg?.links?.find((x) => x.kind === kind); return l ? linkHref(l) : null; };

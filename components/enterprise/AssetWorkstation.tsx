@@ -259,6 +259,17 @@ function Hero({ view, media, take, setTake, loading }: { view: ReturnType<typeof
   const [imgOk, setImgOk] = useState(true);
   useEffect(() => setImgOk(true), [h.image]);
   const src = h.media[take] ?? h.media[0];
+  if (src?.type === 'video') {   // the registry's review copy plays as the hero surface (poster = the hero artwork)
+    return (
+      <div className="ws-hero ws-hero-video" data-kind={h.kind}>
+        <video key={src.src} ref={(el) => { media.current = el; }} src={src.src} poster={h.image && imgOk ? h.image : undefined} controls preload="metadata" playsInline aria-label={`Play ${src.label}`} />
+        <div className="ws-herofoot">
+          <div className="ws-heroline"><span className="fg-label ws-amber">{h.title} · {loading ? 'loading the record…' : h.latest}</span>{h.link ? <a className="fg-label ws-link" href={h.link.href} target="_blank" rel="noreferrer">{h.link.label}</a> : null}</div>
+          <p className="ws-heronote">{h.note}</p>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="ws-hero" data-kind={h.kind}>
       {h.image && imgOk ? <img src={h.image} alt="" onError={() => setImgOk(false)} /> : <div className="ws-gen" aria-hidden><b>{view.production.replace(/^the\s+/i, '').slice(0, 1).toUpperCase()}</b></div>}

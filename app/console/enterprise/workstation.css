@@ -65,6 +65,11 @@
 .ws-link:hover{color:#F58C36 !important}
 .ws-heronote{margin:0;font-size:12px;color:#C7CED3;max-width:56ch}
 .ws-player{display:flex;gap:8px;align-items:center}
+.ws-hero-video{min-height:0;display:flex;flex-direction:column}
+.ws-hero-video video{display:block;width:100%;aspect-ratio:16/9;max-height:62vh;background:#000;object-fit:contain}
+.ws-hero-video .ws-herofoot{position:static;padding:10px 14px 12px;background:#0a0f14}
+.ws-focus .ws-hero-video{min-height:0}
+.ws-focus .ws-hero-video video{max-height:34vh}
 .ws-player audio{flex:1;min-width:0;height:34px;filter:invert(.88) hue-rotate(180deg) saturate(.6)}
 .ws-player select{background:#111c25;border:1px solid #536572;color:#E8EDF1;border-radius:4px;min-height:34px;max-width:46%}
 .ws-side{border:1px solid #2c3842;border-radius:6px;background:#0f161c;padding:10px 12px;display:flex;flex-direction:column;gap:7px;min-width:0}

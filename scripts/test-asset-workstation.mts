@@ -95,6 +95,65 @@ check('delivery hero shows delivered-to + files', dv.hero.meta.some((f) => f.k =
 const pv = W.buildWorkstation({ p: pf2 as never, m: staffState(pf2) as never, ws: { reg: regFeature } as never, present: true, now: NOW });
 check('present: no registry links/tools/people on a shared screen', pv.links.length === 0 && pv.tools.length === 0 && pv.people.length === 0);
 
+// ---- registry review copy plays in the hero (staff stream /api/console/workstation/media) ----
+const WM = await import('../lib/workstation-media.ts');
+const KEY = 'missioncontrol/media/harbor-appeal/final-cut-v5/review_720p.mp4';
+const regFeatureMedia = { ...regFeature, assets: regFeature.assets.map((a) => (a.id === 'final-cut-v5' ? { ...a, media: { type: 'video' as const, key: KEY, mime: 'video/mp4' } } : a)) };
+const wsMedia = { slug: 'harbor-appeal', room: null, magazine: null, album: null, takes: [], sound: null, reg: regFeatureMedia };
+const fm = W.buildWorkstation({ p: pf2 as never, m: staffState(pf2) as never, ws: wsMedia as never, present: false, now: NOW });
+check('review copy: the final cut plays in the hero as video through the staff route (key never in the src)',
+  fm.hero.media.length === 1 && fm.hero.media[0].type === 'video' && fm.hero.media[0].src === '/api/console/workstation/media?p=harbor-appeal&asset=final-cut-v5' && !JSON.stringify(fm.hero.media).includes('review_720p'), fm.hero.media);
+check('review copy: the Editors Bridge link stays as the secondary way to play', fm.hero.link?.href === 'https://rooms.example/', fm.hero.link);
+const fmp = W.buildWorkstation({ p: pf2 as never, m: staffState(pf2) as never, ws: wsMedia as never, present: true, now: NOW });
+check('review copy: presentation plays nothing (same registry, present)', fmp.hero.media.length === 0 && !/\/api\/console\/workstation/.test(JSON.stringify(fmp)));
+const badKey = { ...regFeature, assets: regFeature.assets.map((a) => (a.id === 'final-cut-v5' ? { ...a, media: { type: 'video' as const, key: 'missioncontrol/media/other-title/final.mp4' } } : a)) };
+check('review copy: a key outside this production’s media prefix is not offered as a player', W.buildWorkstation({ p: pf2 as never, m: staffState(pf2) as never, ws: { ...wsMedia, reg: badKey } as never, present: false, now: NOW }).hero.media.length === 0);
+check('mediaKeyOk: traversal, blind letters, other prefixes, odd types refused', !WM.mediaKeyOk('harbor-appeal', { id: 'x', media: { type: 'video', key: 'missioncontrol/media/harbor-appeal/../other/a.mp4' } })
+  && !WM.mediaKeyOk('harbor-appeal', { id: 'x', media: { type: 'video', key: 'missioncontrol/media/harbor-appeal/blind/A.mp4' } })
+  && !WM.mediaKeyOk('harbor-appeal', { id: 'x', media: { type: 'video', key: 'missioncontrol/registry.json' } })
+  && !WM.mediaKeyOk('harbor-appeal', { id: 'x', media: { type: 'video', key: 'missioncontrol/media/harbor-appeal-2/a.mp4' } })
+  && !WM.mediaKeyOk('harbor-appeal', { id: 'x', media: { type: 'image' as never, key: KEY } })
+  && WM.mediaKeyOk('harbor-appeal', { id: 'x', media: { type: 'video', key: KEY } }));
+
+// handler: real auth / key / presentation / Range paths against a synthetic 1000-byte object
+const SIZE = 1000, bytes = new Uint8Array(SIZE).map((_, i) => i % 251);
+const blobCalls: string[] = [];
+const fakeBlob = async (key: string, range: string | null) => {
+  blobCalls.push(key);
+  if (key !== KEY) return null;
+  const r = WM.sliceRange(range, SIZE);
+  const body = r ? bytes.slice(r.start, r.end + 1) : bytes;
+  const headers = new Headers({ 'content-type': 'application/octet-stream', 'content-length': String(body.length), ...(r ? { 'content-range': `bytes ${r.start}-${r.end}/${SIZE}` } : {}) });
+  return { statusCode: 200, stream: new Blob([body]).stream(), headers };
+};
+const regOf = (reg: typeof regFeatureMedia) => ({ schema: 'genovus.registry/1' as const, productions: { 'harbor-appeal': reg } });
+const deps = (o: Partial<Parameters<typeof WM.wsMediaHandler>[1]> = {}) => ({ viewer: async () => ({ staff: { role: 'admin' } }), registry: async () => regOf(regFeatureMedia) as never, blob: fakeBlob, ...o });
+const call = (qs: string, init: RequestInit = {}, d = deps()) => WM.wsMediaHandler(new Request(`http://x${WM.WS_MEDIA_ROUTE}?${qs}`, init), d);
+const ok = 'p=harbor-appeal&asset=final-cut-v5';
+check('route: unauthenticated → 401', (await call(ok, {}, deps({ viewer: async () => null }))).status === 401);
+check('route: a signed-in non-staff viewer → 401', (await call(ok, {}, deps({ viewer: async () => ({ staff: null }) }))).status === 401);
+check('route: unknown asset → 404', (await call('p=harbor-appeal&asset=nope')).status === 404);
+check('route: unknown production → 404', (await call('p=other-title&asset=final-cut-v5')).status === 404);
+check('route: asset with no media (the 4K delivery) → 404', (await call('p=harbor-appeal&asset=v5-4k-delivery')).status === 404);
+check('route: bad ids → 400', (await call('p=../x&asset=final-cut-v5')).status === 400 && (await call('p=harbor-appeal&asset=a/b')).status === 400);
+blobCalls.length = 0;
+check('route: a registry key outside missioncontrol/media/<p>/ is refused without touching Blob', (await call(ok, {}, deps({ registry: async () => regOf(badKey as never) as never }))).status === 404 && blobCalls.length === 0);
+check('route: a key the query names is ignored (only the registry decides)', (await call(`${ok}&key=missioncontrol/registry.json`)).status === 200 && blobCalls.every((k) => k === KEY));
+check('route: presentation → 404 (the presentation workstation never plays media)', (await call(`${ok}&view=present`)).status === 404);
+const full = await call(ok);
+check('route: no Range → 200, whole object, private cache, mime from the registry', full.status === 200 && (await full.arrayBuffer()).byteLength === SIZE && full.headers.get('cache-control') === 'private, max-age=300' && full.headers.get('content-type') === 'video/mp4' && full.headers.get('accept-ranges') === 'bytes');
+const r1 = await call(ok, { headers: { range: 'bytes=100-199' } });
+const b1 = new Uint8Array(await r1.arrayBuffer());
+check('route: Range 100-199 → 206, content-range bytes 100-199/1000, 100 bytes from offset 100', r1.status === 206 && r1.headers.get('content-range') === 'bytes 100-199/1000' && r1.headers.get('content-length') === '100' && b1.length === 100 && b1[0] === 100 % 251 && b1[99] === 199 % 251, [r1.status, r1.headers.get('content-range')]);
+const r2 = await call(ok, { headers: { range: 'bytes=-50' } });
+check('route: suffix Range -50 → 206 bytes 950-999/1000', r2.status === 206 && r2.headers.get('content-range') === 'bytes 950-999/1000' && (await r2.arrayBuffer()).byteLength === 50);
+const r3 = await call(ok, { headers: { range: 'bytes=900-' } });
+check('route: open Range 900- → 206 bytes 900-999/1000 (capped window past the end clamps)', r3.status === 206 && r3.headers.get('content-range') === 'bytes 900-999/1000');
+check('capRange: open-ended ranges get a window; closed + suffix pass; junk is dropped',
+  WM.capRange('bytes=0-') === `bytes=0-${WM.RANGE_WINDOW - 1}` && WM.capRange('bytes=10-20') === 'bytes=10-20' && WM.capRange('bytes=-5') === 'bytes=-5' && WM.capRange('bytes=0-1,5-9') === null && WM.capRange('items=0-') === null);
+const hd = await call(ok, { method: 'HEAD', headers: { range: 'bytes=0-9' } });
+check('route: HEAD answers headers only (206 + content-range, no body)', hd.status === 206 && hd.headers.get('content-range') === 'bytes 0-9/1000' && hd.body === null);
+
 // ---- presentation (the model must refuse staff fields even if a caller hands them over) ----
 const leaksOf = (v: ReturnType<typeof W.buildWorkstation>) => W.presentLeaks(v, {
   workers: ['Agent: Zephyr Final', 'Zephyr'], orderIds: ['NORTHWIND-FINAL-1209', 'NORTHWIND-OLD'], journal: ['Operator blind listen', 'internal director note', 'Sovi says'],

@@ -14,6 +14,7 @@ import { internalOn, presentShows, windowShown, type FieldGroup } from './presen
 import { computeBrain, deptById, type DeptId } from './brain.ts';
 import type { MissionState, MProject, Milestone } from '@/lib/mission';
 import { linkHref, type RegAsset, type RegProduction } from './production-registry.ts';
+import { wsMediaSrc } from './workstation-media.ts';
 
 export const NO_RECORD = 'no record yet';
 
@@ -210,7 +211,10 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
     const href = r.plays_in ? linkHref(r.plays_in) : null;
     hero.link = href ? { href, label: `Play in the ${r.plays_in!.label} ↗` } : null;
     if (r.kind === 'soundtrack') hero.media = (ws?.takes ?? []).filter((t) => t.audio).map((t) => ({ type: 'audio' as const, src: t.audio!, label: `${t.track ?? t.title} · ${t.take ?? t.id}` }));
-    hero.note = r.detail ?? (href ? `Plays in the ${r.plays_in!.label}.` : 'No playable copy is on record for this console yet.');
+    // the registry's own review copy (private Blob under missioncontrol/media/<slug>/) plays in the hero; staff only
+    const own = !present && r.media ? wsMediaSrc(p.slug, r) : null;
+    if (own && !hero.media.length) hero.media = [{ type: r.media!.type, src: own, label: `${r.title}${r.version ? ` · ${r.version}` : ''}` }];
+    hero.note = r.detail ?? (own ? `Review copy plays here${href ? `; the full master plays in the ${r.plays_in!.label}` : ''}.` : href ? `Plays in the ${r.plays_in!.label}.` : 'No playable copy is on record for this console yet.');
   } else if (asset.kind === 'trailer') {
     hero.latest = latestV ? `${latestV.id} · ${ET(latestV.built_at)}` : present ? (showVer && p.versions ? `${p.versions} versions on record` : 'in production') : p.latest_version ?? NO_RECORD;
     if (latestV) hero.meta = [

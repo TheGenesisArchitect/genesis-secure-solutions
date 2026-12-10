@@ -2,7 +2,9 @@
 // Creative Studio. Signs in as a staff admin with a one-time magic link (like verify-enterprise.mjs) against a dev
 // server the caller already started; never types or prints credentials. Screens go to OUT.
 //   node --env-file=.env.local scripts/render-client-workspace.mjs <outDir> [part...]
-//   parts: workstation (real registry: needs a normal dev server), workspace + studio (needs CLIENT_WS_FIXTURE=1 dev)
+//   parts: workstation (real registry: needs a normal dev server), workspace + studio (needs CLIENT_WS_FIXTURE=1 dev),
+//          player (the feature's final cut plays in the hero; before the review copy is uploaded run the dev server with
+//          WS_MEDIA_FIXTURE=<slug>/<asset>=<local mp4>; shot name: CW_PLAYER_SHOT)
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -90,6 +92,19 @@ if (PARTS.has('workstation')) {
   await shot('03-trailer-workstation-final-trailer', 1440, 1100, true);
   await openWs(B, 'Companion soundtrack');
   await shot('04-trailer-workstation-soundtrack', 1440, 1100, true);
+}
+
+if (PARTS.has('player')) {
+  await openWs(A);
+  check(await waitFor(`document.querySelector('.ws-hero video')?.readyState >= 1`, 60_000), 'feature title: the final cut is a video player in the hero (metadata loaded)');
+  const vs = await ev(`(() => { const v = document.querySelector('.ws-hero video'); return { src: v.currentSrc, dur: v.duration, poster: !!v.poster, controls: v.controls }; })()`);
+  console.log('  hero video:', JSON.stringify({ ...vs, src: vs.src.replace(/^https?:\/\/[^/]+/, '') }));
+  check(vs.src.includes('/api/console/workstation/media?') && vs.dur > 0 && vs.controls, 'feature title: player streams from the staff workstation media route with a real duration');
+  check(await ev(`[...document.querySelectorAll('.ws-hero a')].some((a) => /Editors Bridge/.test(a.textContent))`), 'feature title: Play in the Editors Bridge stays as the secondary link');
+  await ev(`(() => { const v = document.querySelector('.ws-hero video'); v.currentTime = Math.min(4, v.duration / 3); })()`);
+  await sleep(1500);
+  await ev(`document.querySelector('.ws').scrollIntoView({ block: 'start' })`);
+  await shot(process.env.CW_PLAYER_SHOT || '30-feature-final-cut-player', 1440, 1000);
 }
 
 if (PARTS.has('files')) {
