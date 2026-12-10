@@ -24,7 +24,7 @@ export function ClientWorkspace({ present }: { present: boolean }) {
   const pq = present ? '&view=present' : '';
 
   const loadList = useCallback(() => fetch(`/api/console/client-workspace?x=1${pq}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-    .then((j) => { if (j.replica !== Boolean(pq)) return; setList(j); setSel((s) => (j.accounts?.some((a: StaffAccountSummary) => a.key === s) ? s : j.accounts?.[0]?.key ?? null)); }).catch(() => setErr('The Client Workspace could not be read just now.')), [pq]);
+    .then((j) => { if (j.replica !== Boolean(pq)) return; setErr(null); setList(j); setSel((s) => (j.accounts?.some((a: StaffAccountSummary) => a.key === s) ? s : j.accounts?.[0]?.key ?? null)); }).catch(() => setErr('The Client Workspace could not be read just now.')), [pq]);
   const loadOne = useCallback((k: string) => fetch(`/api/console/client-workspace?account=${encodeURIComponent(k)}${pq}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
     .then((j: Detail) => { if (j.replica === Boolean(pq) && j.view?.account.key === k) { setD(j); setErr(null); } }).catch(() => setErr('That account could not be read just now.')), [pq]);
   useEffect(() => { setSel(null); setD(null); void loadList(); }, [loadList]);

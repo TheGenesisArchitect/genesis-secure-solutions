@@ -155,18 +155,21 @@ function Notes({ a, notes, t, canWrite, seek, post }: { a: ClientAsset; notes: C
 }
 
 function Scoring({ a, canWrite, post }: { a: ClientAsset; canWrite: boolean; post: (c: Record<string, number>, note: string) => Promise<{ ok: boolean; error?: string; total?: number }> }) {
-  const [c, setC] = useState<Record<string, number>>(() => Object.fromEntries(CSI_CRITERIA.map((x) => [x.id, a.my_score?.criteria[x.id] ?? 8])));
+  const [c, setC] = useState<Record<string, number | null>>(() => Object.fromEntries(CSI_CRITERIA.map((x) => [x.id, a.my_score?.criteria[x.id] ?? null])));
+  const rated = CSI_CRITERIA.filter((x) => c[x.id] != null).length;
+  const complete = rated === CSI_CRITERIA.length;
   const [note, setNote] = useState(a.my_score?.note ?? '');
   const [msg, setMsg] = useState<string | null>(a.my_score ? 'Your score is in. You can change it any time.' : null);
   return (
     <section className="cs-panel cs-score" aria-label="Score this piece">
       <h3>Score this piece</h3>
-      <p className="cs-soft">Genovus sent this for your score: the same eight things our studio scores, 0 to 10.</p>
+      <p className="cs-soft">Genovus sent this for your score: the same eight things our studio scores, 0 to 10. Nothing is pre-filled; rate all eight.</p>
       <div className="cs-sliders">{CSI_CRITERIA.map((x) => (
-        <label key={x.id}><span>{x.label}</span><input type="range" min={0} max={10} step={1} value={c[x.id]} disabled={!canWrite} onChange={(e) => setC({ ...c, [x.id]: Number(e.target.value) })} /><b>{c[x.id]}</b></label>
+        <label key={x.id}><span>{x.label}</span><input type="range" min={0} max={10} step={1} value={c[x.id] ?? 5} data-unrated={c[x.id] == null ? '' : undefined} style={c[x.id] == null ? { opacity: 0.35 } : undefined} disabled={!canWrite} onChange={(e) => setC({ ...c, [x.id]: Number(e.target.value) })} onClick={(e) => { if (c[x.id] == null) setC({ ...c, [x.id]: Number((e.target as HTMLInputElement).value) }); }} aria-valuetext={c[x.id] == null ? 'not rated' : String(c[x.id])} /><b>{c[x.id] ?? '—'}</b></label>
       ))}</div>
       <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Anything to add?" disabled={!canWrite} aria-label="Score note" />
-      <button className="cs-btn" type="button" disabled={!canWrite} onClick={async () => { const r = await post(c, note); setMsg(r.ok ? `Thank you. Your score: ${r.total}/100.` : r.error ?? 'Not saved.'); }}>Send my score</button>
+      <button className="cs-btn" type="button" disabled={!canWrite || !complete} onClick={async () => { if (!complete) return; const r = await post(c as Record<string, number>, note); setMsg(r.ok ? `Thank you. Your score: ${r.total}/100.` : r.error ?? 'Not saved.'); }}>Send my score</button>
+      {!complete ? <p className="cs-soft">{rated} of {CSI_CRITERIA.length} rated</p> : null}
       {msg ? <p className="cs-soft" role="status">{msg}</p> : null}
     </section>
   );
