@@ -1,0 +1,120 @@
+// Render check (local dev only) for the asset workstation registry view, the staff Client Workspace and the client
+// Creative Studio. Signs in as a staff admin with a one-time magic link (like verify-enterprise.mjs) against a dev
+// server the caller already started; never types or prints credentials. Screens go to OUT.
+//   node --env-file=.env.local scripts/render-client-workspace.mjs <outDir> [part...]
+//   parts: workstation (real registry: needs a normal dev server), workspace + studio (needs CLIENT_WS_FIXTURE=1 dev)
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawn } from 'node:child_process';
+import { createClient } from '@supabase/supabase-js';
+
+const OUT = process.argv[2] || path.join(os.tmpdir(), 'genovus-cw-render');
+const PARTS = new Set(process.argv.slice(3).length ? process.argv.slice(3) : ['workstation']);
+// Production slugs come from the environment (this repo is public: no client titles in code).
+const A = process.env.CW_FEATURE_SLUG || 'feature-title', B = process.env.CW_TRAILER_SLUG || 'trailer-title';
+const ORIGIN = `http://localhost:${process.env.CW_PORT || 8814}`;
+if (/prod/i.test(process.env.VERCEL_ENV ?? '')) throw new Error('refusing: production environment');
+fs.mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const check = (ok, what) => { results.push([ok, what]); console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) process.exitCode = 1; };
+const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const must = (r, w) => { if (r.error) throw new Error(`${w}: ${r.error.message}`); return r.data; };
+
+const CH = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const port = Number(process.env.CW_CDP || 9614), profile = fs.mkdtempSync(path.join(os.tmpdir(), 'genovus-cw-'));
+const chrome = spawn(CH, ['--headless=new', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+let list; for (let i = 0; i < 60; i++) { try { list = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (list.find((x) => x.type === 'page')) break; } catch {} await sleep(250); }
+const ws = new WebSocket(list.find((x) => x.type === 'page').webSocketDebuggerUrl);
+let id = 0; const pend = new Map(); const on = new Map();
+ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); } else if (m.method) on.get(m.method)?.(m.params); };
+await new Promise((r) => (ws.onopen = r));
+const cdp = (method, params = {}) => new Promise((r) => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+export const ev = async (x) => (await cdp('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true })).result?.result?.value;
+await cdp('Page.enable');
+const go = async (u, wait = 2500) => { const l = new Promise((r) => on.set('Page.loadEventFired', r)); await cdp('Page.navigate', { url: ORIGIN + u }); await Promise.race([l, sleep(90_000)]); await sleep(wait); };
+const shot = async (name, w = 1440, h = 1000, full = false) => {
+  await cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
+  await sleep(700);
+  let clip;
+  if (full) { const H = await ev('Math.min(4200, document.documentElement.scrollHeight)'); clip = { x: 0, y: 0, width: w, height: H, scale: 1 }; }
+  fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png', ...(clip ? { clip, captureBeyondViewport: true } : {}) })).result.data, 'base64'));
+  console.log(`  shot ${name}.png`);
+};
+const waitFor = async (expr, ms = 30_000) => { for (let t = 0; t < ms; t += 300) { if (await ev(`!!(${expr})`)) return true; await sleep(300); } return false; };
+const text = () => ev('document.body.innerText');
+
+// ---- sign in as a staff admin (one-time link, spent by the Continue button) ----
+await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+const admin = must(await db.from('staff').select('user_id').eq('role', 'admin').limit(1).single(), 'admin');
+const email = must(await db.auth.admin.getUserById(admin.user_id), 'email').user.email;
+const link = must(await db.auth.admin.generateLink({ type: 'magiclink', email }), 'link');
+await go(`/auth/continue?t=${encodeURIComponent(link.properties.hashed_token)}&next=${encodeURIComponent('/console/enterprise')}`, 4000);
+await ev(`(() => { const b = [...document.querySelectorAll('button')].find((x) => /Continue/.test(x.textContent)); b && b.click(); return !!b; })()`);
+for (let i = 0; i < 80 && !(await ev('location.pathname')).startsWith('/console'); i++) await sleep(250);
+check((await ev('location.pathname')).startsWith('/console'), 'signed in as staff admin');
+await ev(`localStorage.setItem('fg.present','0')`);
+
+const openWs = async (slug, chip) => {
+  await go('/console/enterprise/mission', 5000);
+  await waitFor(`document.querySelector('.cat-card[data-slug="${slug}"]')`, 60_000);
+  await ev(`document.querySelector('.cat-card[data-slug="${slug}"]').click()`);
+  await waitFor(`document.querySelector('.ws .ws-chip')`, 30_000);
+  await sleep(2500);
+  if (chip) { await ev(`[...document.querySelectorAll('.ws .ws-chip')].find((b) => b.textContent.includes(${JSON.stringify(chip)}))?.click()`); await sleep(1200); }
+  await ev(`document.querySelector('.ws').scrollIntoView({ block: 'start' })`);
+  await sleep(600);
+};
+
+if (PARTS.has('workstation')) {
+  await openWs(A);
+  const chips = await ev(`[...document.querySelectorAll('.ws .ws-chip')].map((b) => b.textContent.trim())`);
+  console.log('  feature chips:', JSON.stringify(chips));
+  check(!chips.some((c) => /soundtrack/i.test(c)), 'feature title: no soundtrack chip (another title’s album is gone)');
+  check(chips.some((c) => /Final cut v5/i.test(c)), 'feature title: final cut v5 with credits is the lead asset');
+  check(await ev(`!!document.querySelector('.ws-tools') && /Editors Bridge/.test(document.querySelector('.ws-tools').innerText)`), 'feature title: Tools-in-use strip lists the Editors Bridge');
+  check(await ev(`[...document.querySelectorAll('.ws-links a')].some((a) => a.href.includes('drive.google.com/drive/folders/'))`), 'feature title: Links panel has Drive folders');
+  check(!(await ev(`[...document.querySelectorAll('a')].some((a) => /vercel\\.app/.test(a.href))`)), 'feature title: no *.vercel.app links');
+  check(!(await ev(`!!document.querySelector('[data-ws-window="sound"]')`)), 'feature title: no Sound window (title does not use the Sound Suite)');
+  await shot('01-feature-workstation-final-cut', 1440, 1100, true);
+  await openWs(A, '4K delivery');
+  check(/outside editor/.test(await text()) && /56 files/.test(await text()), 'feature title: 4K delivery shows delivered to the outside editor, 56 files');
+  await shot('02-feature-workstation-4k-delivery', 1440, 1100, true);
+  await openWs(B);
+  const rchips = await ev(`[...document.querySelectorAll('.ws .ws-chip')].map((b) => b.textContent.trim())`);
+  console.log('  trailer chips:', JSON.stringify(rchips));
+  check(rchips.some((c) => /Final trailer/.test(c)) && rchips.some((c) => /soundtrack/i.test(c)), 'trailer title: final trailer + its own soundtrack');
+  check(await ev(`!!document.querySelector('[data-ws-window="sound"]')`), 'trailer title: Sound window present (uses the Sound Suite)');
+  await shot('03-trailer-workstation-final-trailer', 1440, 1100, true);
+  await openWs(B, 'Companion soundtrack');
+  await shot('04-trailer-workstation-soundtrack', 1440, 1100, true);
+}
+
+if (PARTS.has('files')) {
+  await openWs(A, '4K delivery');
+  await ev(`document.querySelector('.ws-files')?.scrollIntoView({ block: 'start' })`);
+  check(await waitFor(`document.querySelectorAll('.ws-files [role=treeitem]').length > 5`, 20_000), 'feature Files panel: tree renders');
+  await shot('05-feature-files-4k-package', 1440, 1100);
+  await openWs(B, 'Final delivery package');
+  await ev(`document.querySelector('.ws-files')?.scrollIntoView({ block: 'start' })`);
+  check(await waitFor(`document.querySelectorAll('.ws-files [role=treeitem]').length > 2`, 20_000), 'trailer Files panel: v2.3 package renders');
+  await shot('06-trailer-files-final-package', 1440, 1100);
+}
+
+if (PARTS.has('workspace')) {
+  await go('/console/enterprise/client', 5000);
+  check(await waitFor(`document.querySelector('.cw')`, 60_000), 'staff Client Workspace renders');
+  await sleep(2000);
+  await shot('10-staff-client-workspace', 1440, 1100, true);
+}
+
+if (PARTS.has('studio')) {
+  const acct = process.env.CW_ACCOUNT || 'northwind-pictures';
+  await go(`/creative-studio?as=${acct}`, 5000);
+  check(await waitFor(`document.querySelector('.cs')`, 60_000), 'client Creative Studio home renders');
+  await shot('20-creative-studio-home', 1440, 1000, true);
+}
+
+console.log(`\n${results.filter((r) => r[0]).length}/${results.length} checks passed`);
+ws.close(); chrome.kill();

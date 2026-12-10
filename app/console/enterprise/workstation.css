@@ -240,3 +240,8 @@
 .ws-copy{background:none;border:1px solid #3a4652;border-radius:4px;color:#A7B4BF;font-size:11px;min-height:26px;padding:0 8px;cursor:pointer}
 .ws-copy:hover{color:#fff;border-color:#F58C36}
 .ws-people{margin:0 0 10px}
+.ws-title{max-width:520px;min-width:0}
+.ws-title h2{overflow-wrap:anywhere}
+.ws-chip{white-space:nowrap}
+.ws-meta dd{overflow-wrap:anywhere}
+.ws-links,.ws-links ul,.ws-links li{min-width:0;max-width:100%;box-sizing:border-box}

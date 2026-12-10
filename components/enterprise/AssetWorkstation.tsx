@@ -143,7 +143,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
             <span key={a.key} className="ws-chip-wrap ps-eye-host">
             <button type="button" role="tab" aria-selected={a.key === assetKey} className={`ws-chip ${a.key === assetKey ? 'on' : ''}`} title={`From: ${a.source}`}
               onClick={() => { setAsset(a.key); setDepth('glance'); setFocus(null); }}>
-              <span aria-hidden>{a.kind === 'trailer' ? '▶' : a.kind === 'magazine' ? '▤' : a.kind === 'soundtrack' ? '≋' : a.kind === 'cut' ? '▣' : a.kind === 'delivery' ? '⇪' : a.kind === 'document' ? '▧' : '◇'}</span>{a.label}
+              <span aria-hidden>{a.kind === 'trailer' ? '▶' : a.kind === 'magazine' ? '▤' : a.kind === 'soundtrack' ? '≋' : a.kind === 'cut' ? '▣' : a.kind === 'delivery' ? '⇪' : a.kind === 'document' ? '▧' : '◇'}</span>{a.label.split(' · ')[0]}
             </button>
             {a.kind !== 'production' ? <PresentEye present={present} label={a.label} cmd={{ action: 'hide', target: a.kind, production: view.production }} /> : null}
             </span>
