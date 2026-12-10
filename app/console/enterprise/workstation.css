@@ -222,3 +222,21 @@
 .helix-pill-present { opacity: .35; width: 44px; padding: 6px; }
 .helix-pill-present:hover, .helix-pill-present[aria-expanded="true"] { opacity: 1; }
 .helix-drawer.helix-present { max-height: 260px; }
+
+/* Asset + tool registry (operator 2026-12-09): which console tools this production uses, and where its work lives */
+.ws-tools{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:8px}
+.ws-tools>.fg-label{margin-right:4px}
+.ws-tool{display:inline-flex;align-items:center;gap:6px;min-height:30px;padding:0 10px;border:1px solid #3a4652;border-radius:999px;background:#0f161c;color:#E8EDF1;font-size:12.5px;text-decoration:none;transition:border-color .15s,background .15s}
+.ws-tool:hover,.ws-tool:focus-visible{border-color:#F58C36;background:#1a1510}
+.ws-tool.off{opacity:.6}
+.ws-tool em{font-style:normal;font:500 9.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#E6AD79;border:1px solid #5a4632;border-radius:3px;padding:2px 4px}
+.ws-links{display:grid;gap:6px;margin:4px 0 12px}
+.ws-links ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.ws-links li{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #2b3640;border-radius:6px;background:#0c1217}
+.ws-links li a{flex:1;min-width:0;display:flex;gap:8px;align-items:center;color:#E8EDF1;text-decoration:none;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-links li a:hover{color:#FFC58C}
+.ws-links li a i{font-style:normal;color:#F58C36;width:14px;text-align:center}
+.ws-clientbadge{font-style:normal;font:500 9.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:#8ED0B4;border:1px solid #2f5a4a;border-radius:3px;padding:2px 4px}
+.ws-copy{background:none;border:1px solid #3a4652;border-radius:4px;color:#A7B4BF;font-size:11px;min-height:26px;padding:0 8px;cursor:pointer}
+.ws-copy:hover{color:#fff;border-color:#F58C36}
+.ws-people{margin:0 0 10px}

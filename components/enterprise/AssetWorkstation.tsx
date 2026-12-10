@@ -17,6 +17,7 @@ export type WsDepth = 'glance' | 'focus' | 'full';
 export type WsCommand = { nonce: number; asset?: AssetKind | null; window?: WindowId | null; depth?: WsDepth; highlight?: boolean; reply?: (r: Record<string, unknown>) => void };
 
 const ET = (iso?: string | null) => (iso ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) + ' ET' : NO_RECORD);
+const LINK_GLYPH: Record<string, string> = { bay: '▤', client_room: '▥', audit: '▧', magazine: '▤', drive: '◫', delivery: '⇪', listen: '≋' };
 const STATUS: Record<string, string> = { evidence: 'Evidence', active: 'In work', queued: 'Queued', attention: 'Needs attention', planned: 'Planned', gated: 'Gated', version: 'Score build' };
 
 function usePayload(slug: string, present: boolean) {
@@ -39,7 +40,7 @@ function usePayload(slug: string, present: boolean) {
 
 export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsset }: { p: MProject; m: MissionState; present: boolean; now: number; onClose: () => void; cmd?: WsCommand | null; initialAsset?: AssetKind | null }) {
   const { data: ws, state: loadState } = usePayload(p.slug, present);
-  const [asset, setAsset] = useState<AssetKind | null>(initialAsset ?? null);
+  const [asset, setAsset] = useState<string | null>(initialAsset ?? null);
   const [depth, setDepth] = useState<WsDepth>('glance');
   const [focus, setFocus] = useState<WindowId | null>(null);
   const [lit, setLit] = useState<WindowId | null>(null);
@@ -49,6 +50,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
   const root = useRef<HTMLElement>(null);
   const view = useMemo(() => buildWorkstation({ p, m, ws, asset, present, now }), [p, m, ws, asset, present, now]);
   const assetKind = view.asset.kind;
+  const assetKey = view.asset.key;
 
   // A production change starts at glance with its first asset.
   useEffect(() => { setAsset(initialAsset ?? null); setDepth('glance'); setFocus(null); setVer(null); setTake(0); }, [p.slug, initialAsset]);
@@ -138,10 +140,10 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
         </div>
         <div className="ws-assets" role="tablist" aria-label="Assets">
           {view.assets.map((a) => (
-            <span key={a.kind} className="ws-chip-wrap ps-eye-host">
-            <button type="button" role="tab" aria-selected={a.kind === assetKind} className={`ws-chip ${a.kind === assetKind ? 'on' : ''}`} title={`From: ${a.source}`}
-              onClick={() => { setAsset(a.kind); setDepth('glance'); setFocus(null); }}>
-              <span aria-hidden>{a.kind === 'trailer' ? '▶' : a.kind === 'magazine' ? '▤' : a.kind === 'soundtrack' ? '≋' : '◇'}</span>{a.label}
+            <span key={a.key} className="ws-chip-wrap ps-eye-host">
+            <button type="button" role="tab" aria-selected={a.key === assetKey} className={`ws-chip ${a.key === assetKey ? 'on' : ''}`} title={`From: ${a.source}`}
+              onClick={() => { setAsset(a.key); setDepth('glance'); setFocus(null); }}>
+              <span aria-hidden>{a.kind === 'trailer' ? '▶' : a.kind === 'magazine' ? '▤' : a.kind === 'soundtrack' ? '≋' : a.kind === 'cut' ? '▣' : a.kind === 'delivery' ? '⇪' : a.kind === 'document' ? '▧' : '◇'}</span>{a.label}
             </button>
             {a.kind !== 'production' ? <PresentEye present={present} label={a.label} cmd={{ action: 'hide', target: a.kind, production: view.production }} /> : null}
             </span>
@@ -157,6 +159,14 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
         <ul className="ws-state" aria-label="State">
           {view.state.map((f) => <li key={f.k} data-tone={f.tone}><span className="fg-label">{f.k}</span> {f.v}</li>)}
         </ul>
+        {view.tools.length ? (
+          <nav className="ws-tools" aria-label="Tools in use on this production">
+            <span className="fg-label">Tools in use</span>
+            {view.tools.map((t) => t.href
+              ? <a key={t.id} className={`ws-tool ${t.internal ? 'int' : ''}`} href={t.href} target={t.external ? '_blank' : undefined} rel={t.external ? 'noreferrer' : undefined} title={t.use} data-helix-item={`Tool · ${t.label}`} data-helix-facts={t.use}>{t.label}{t.external ? ' ↗' : ''}{t.internal ? <em>staff</em> : null}</a>
+              : <span key={t.id} className="ws-tool off" title={t.use}>{t.label}</span>)}
+          </nav>
+        ) : null}
       </header>
 
       {depth !== 'full' ? (
@@ -170,9 +180,22 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
                 {view.veil.map((v, i) => <li key={v.step}><i>{i + 1}</i><div><b>{v.step}</b><span>{v.line}</span>{v.proof ? <em>{v.proof}</em> : null}</div></li>)}
               </ol>
             ) : null}
+            {view.links.length ? (
+              <div className="ws-links" aria-label="Links">
+                <span className="fg-label">Links · bay · Drive · client room · delivery</span>
+                <ul>{view.links.map((l) => (
+                  <li key={l.kind + l.href + l.label} data-kind={l.kind}>
+                    <a href={l.href} target={/^https:/.test(l.href) ? '_blank' : undefined} rel="noreferrer" title={l.note ?? l.href}><i aria-hidden>{LINK_GLYPH[l.kind] ?? '↗'}</i>{l.label}</a>
+                    {l.client ? <em className="ws-clientbadge" title="The client reaches this">client</em> : null}
+                    <button type="button" className="ws-copy" aria-label={`Copy link: ${l.label}`} onClick={() => void navigator.clipboard?.writeText(l.href)}>Copy</button>
+                  </li>
+                ))}</ul>
+              </div>
+            ) : null}
+            {view.people.length ? <p className="ws-soft ws-people">{view.people.map((x) => `${x.role}: ${x.name}`).join(' · ')}</p> : null}
             <span className="fg-label">Work on this production</span>
             {view.orders.length ? <ul className="ws-orders">{view.orders.slice(0, 4).map((o) => <li key={o.label}><i data-s={o.state} aria-hidden />{o.label}<em>{o.state}</em></li>)}</ul> : <p className="ws-soft">No live order.</p>}
-            <p className="ws-soft ws-trace">Every value traces to a record: {present ? 'the presentation projection of the Mission ledger' : 'the Mission ledger, orders, score lint reports and the client-room registry'}. Empty reads “{NO_RECORD}”.</p>
+            <p className="ws-soft ws-trace">Every value traces to a record: {present ? 'the presentation projection of the Mission ledger' : 'the Mission ledger, orders, score lint reports and the asset + tool registry'}. Empty reads “{NO_RECORD}”.</p>
           </aside>
         </div>
       ) : null}

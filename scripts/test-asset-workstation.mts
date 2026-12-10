@@ -47,7 +47,7 @@ const payload = {
 const p = prod();
 const m = staffState(p) as never;
 const staff = W.buildWorkstation({ p: p as never, m, ws: payload as never, present: false, now: NOW });
-check('staff: assets from records (trailer via score workbench, magazine via milestone, soundtrack via takes)', staff.assets.map((a) => a.kind).join(',') === 'trailer,magazine,soundtrack', staff.assets);
+check('staff: no registry → assets only from this production’s own records (takes in the payload are NOT a soundtrack chip)', staff.assets.map((a) => a.kind).join(',') === 'trailer,magazine', staff.assets);
 check('staff: hero = latest score version (selected), not a literal', staff.hero.latest.startsWith('os-v2.3'), staff.hero.latest);
 check('staff: trailer is not an in-page player; it links to the client room', staff.hero.media.length === 0 && staff.hero.link?.href === payload.room);
 check('staff: trailer leads with Engineering then Sound', staff.windows.map((w) => w.id).join(',') === 'engineering,sound,agents,client');
@@ -66,8 +66,34 @@ check('staff: no costs anywhere in the workstation', !/\$|12\.34|gpu/i.test(JSON
 
 const mag = W.buildWorkstation({ p: p as never, m, ws: payload as never, asset: 'magazine', present: false, now: NOW });
 check('magazine leads with Client', mag.windows[0].id === 'client' && mag.hero.link?.href === payload.magazine);
-const st = W.buildWorkstation({ p: p as never, m, ws: payload as never, asset: 'soundtrack', present: false, now: NOW });
-check('soundtrack leads with Sound and has an in-page audio player', st.windows[0].id === 'sound' && st.hero.media[0]?.type === 'audio');
+// ---- asset + tool registry (operator 2026-12-09: no attribution by guess; tools differ per production) ----
+const regTrailer = { title: 'Northwind Saga', tools: [{ id: 'sound', label: 'Sound Suite', href: '/console/enterprise/sound?p=studio-alpha' }],
+  links: [{ kind: 'client_room', label: 'Client room', href: 'https://rooms.example/northwind/', client: true }],
+  assets: [{ id: 'final-trailer-v1.4', kind: 'trailer', title: 'Final trailer · v1.4', version: 'v1.4', status: 'in client room', client_ready: true, plays_in: { label: 'Client room', href: 'https://rooms.example/northwind/' }, checked: 't' },
+    { id: 'soundtrack', kind: 'soundtrack', title: 'Companion soundtrack', checked: 't', takes: [{ id: 'NS01A', title: 'Opening', take: 'take A', duration_s: 55, audio: '/api/console/sonicforge/audio?id=NS01A' }] }] };
+const withReg = { ...payload, reg: regTrailer };
+const st = W.buildWorkstation({ p: p as never, m, ws: withReg as never, asset: 'soundtrack', present: false, now: NOW });
+check('registry soundtrack leads with Sound and has an in-page audio player', st.windows[0].id === 'sound' && st.hero.media[0]?.type === 'audio', st.hero);
+const rv = W.buildWorkstation({ p: p as never, m, ws: withReg as never, present: false, now: NOW });
+check('registry: chips are exactly the registry assets', rv.assets.map((a) => a.key).join(',') === 'final-trailer-v1.4,soundtrack', rv.assets);
+check('registry: hero plays in the room the registry names', rv.hero.link?.href === 'https://rooms.example/northwind/' && /v1\.4/.test(rv.hero.latest), rv.hero);
+check('registry: tools strip + links panel come from the registry', rv.tools.length === 1 && rv.links.some((l) => l.kind === 'client_room' && l.client), rv.links);
+check('registry: client window = what the registry marks client-ready', rv.windows.find((w) => w.id === 'client')!.facts[0].v.includes('Final trailer · v1.4'));
+// a feature-post title that uses the bay + Drive delivery, not the Sound Suite, even when the snapshot lists a site-root room
+const regFeature = { title: 'Harbor Appeal', tools: [{ id: 'editors-bridge', label: 'Editors Bridge', href: 'https://rooms.example/', external: true }, { id: 'drive-delivery', label: 'Drive delivery', href: 'https://drive.google.com/drive/folders/X1' }],
+  links: [{ kind: 'bay', label: 'Editors Bridge', href: 'https://rooms.example/', client: true }, { kind: 'delivery', label: 'Delivery folder', drive_id: 'DRV123' }],
+  assets: [{ id: 'final-cut-v5', kind: 'cut', title: 'Final cut v5 · with credits', version: 'v5.0', status: 'in finishing', plays_in: { label: 'Editors Bridge', href: 'https://rooms.example/' }, client_ready: true, checked: 't' },
+    { id: 'v5-4k-delivery', kind: 'delivery', title: '4K delivery', status: 'delivered', files: 56, delivered: [{ to: 'outside editor', at: '2026-12-09T20:49:03Z', files: 56 }], checked: 't' }] };
+const pf2 = prod({ slug: 'harbor-appeal', title: 'Harbor Appeal', kind: 'feature post' });
+const fv = W.buildWorkstation({ p: pf2 as never, m: staffState(pf2) as never, ws: { slug: 'harbor-appeal', room: 'https://rooms.example/', magazine: null, album: null, takes: payload.takes, sound: null, reg: regFeature } as never, present: false, now: NOW });
+check('REGRESSION: another title’s takes never become this title’s soundtrack', !fv.assets.some((a) => a.kind === 'soundtrack') && fv.hero.media.length === 0, fv.assets);
+check('feature post: final cut with credits leads; delivery chip present', fv.asset.key === 'final-cut-v5' && fv.assets.some((a) => a.kind === 'delivery'), fv.assets);
+check('feature post: no Sound window when the title does not use the Sound Suite', !fv.windows.some((w) => w.id === 'sound'), fv.windows.map((w) => w.id));
+check('feature post: Drive delivery folder link resolves to drive.google.com', fv.links.some((l) => l.href === 'https://drive.google.com/drive/folders/DRV123'));
+const dv = W.buildWorkstation({ p: pf2 as never, m: staffState(pf2) as never, ws: { slug: 'harbor-appeal', room: null, magazine: null, album: null, takes: [], sound: null, reg: regFeature } as never, asset: 'v5-4k-delivery', present: false, now: NOW });
+check('delivery hero shows delivered-to + files', dv.hero.meta.some((f) => f.k === 'Delivered' && /outside editor/.test(f.v) && /56 files/.test(f.v)), dv.hero.meta);
+const pv = W.buildWorkstation({ p: pf2 as never, m: staffState(pf2) as never, ws: { reg: regFeature } as never, present: true, now: NOW });
+check('present: no registry links/tools/people on a shared screen', pv.links.length === 0 && pv.tools.length === 0 && pv.people.length === 0);
 
 // ---- presentation (the model must refuse staff fields even if a caller hands them over) ----
 const leaksOf = (v: ReturnType<typeof W.buildWorkstation>) => W.presentLeaks(v, {

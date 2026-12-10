@@ -2,16 +2,21 @@
 // A trimmed summary of private Blob records the console already holds, so the workstation never downloads the whole
 // Sonic Mastery workbench (stems, peaks, contract events) just to draw a glance:
 //   missioncontrol/sonicworkbench/<slug>.json  score versions: lint loudness, findings, blind CSI (null until a person scores)
-//   missioncontrol/sonicforge.json             Sonic Forge auditions (the soundtrack takes), attached to a production only
-//                                              when a take's listen address sits under that production's client room
-//   missioncontrol/swis.json (links)           the production's client room address
+//   missioncontrol/registry.json               the asset + tool registry (genovus.registry/1): this production's assets,
+//                                              links (bay, client room, Drive, delivery), tools in use, people, and its
+//                                              soundtrack takes (from that production's OWN Sound media manifest).
+//                                              Nothing is attributed by URL any more: a client-room address that is a
+//                                              prefix of every room (the site root) once handed one title another's album.
+//   missioncontrol/sonicforge.json             take details (status, loudness) for takes the registry names
+//   clientworkspace/<account>/state.json       Client Workspace overlay: client-ready ids, unread notes, last visit
 // `?view=present` returns nothing about any production (fail closed): the presentation workstation reads only the
 // presentation projection.
 import { NextResponse } from 'next/server';
 import { get } from '@vercel/blob';
 import { getViewer } from '@/lib/session';
-import { loadSwis } from '@/lib/enterprise';
 import type { WsPayload, WsTake, WsVersion } from '@/lib/asset-workstation';
+import { accountFor, isRegistry, linkHref } from '@/lib/production-registry';
+import { workstationClientOverlay } from '@/lib/client-workspace-server';
 
 export const dynamic = 'force-dynamic';
 const H = { 'cache-control': 'no-store' };
@@ -53,12 +58,16 @@ export async function GET(req: Request) {
   if (!SLUG.test(slug)) return NextResponse.json({ error: 'bad production' }, { status: 400, headers: H });
   if (!process.env.BLOB_READ_WRITE_TOKEN) return NextResponse.json({ error: 'not connected' }, { status: 503, headers: H });
 
-  const [bench, forge, swis] = await Promise.all([
+  const [bench, forge, rawReg] = await Promise.all([
     blobJson<RawBench>(`missioncontrol/sonicworkbench/${slug}.json`),
     blobJson<RawForge>('missioncontrol/sonicforge.json'),
-    loadSwis('staff'),
+    blobJson<unknown>('missioncontrol/registry.json'),
   ]);
-  const room = swis?.links?.[slug] ?? null;
+  const registry = isRegistry(rawReg) ? rawReg : null;
+  const reg = registry?.productions[slug] ?? null;
+  const acct = accountFor(registry, slug);
+  const regLink = (kind: string) => { const l = reg?.links?.find((x) => x.kind === kind); return l ? linkHref(l) : null; };
+  const room = regLink('client_room');
   const benchOk = bench && (bench.production?.slug ?? bench.project_id) === slug;   // scope check: the file is about this production
   const versions: WsVersion[] = benchOk ? (bench.versions ?? []).map((x) => ({
     id: String(x.id), built_at: x.built_at ?? null, duration_s: n(x.duration_s),
@@ -69,18 +78,23 @@ export async function GET(req: Request) {
   const selected = benchOk ? bench.selected ?? null : null;
   const sel = benchOk ? (bench.versions ?? []).find((x) => x.id === selected) : undefined;
 
-  // Takes belong to this production only when their listen address is inside its client room (a record, not a guess).
-  const inRoom = (u?: string) => !!room && !!u && u.startsWith(room);
-  const takes: WsTake[] = (forge?.auditions ?? []).filter((a) => inRoom(a.listen)).map((a) => ({
-    id: a.id, title: a.title, track: a.track ?? null, take: a.take ?? null, status: a.status ?? null, duration_s: n(a.duration_s),
-    lufs: n(a.lufs), tp: n(a.true_peak), listen: a.listen ?? null,
-    audio: /^[A-Z0-9]{3,8}$/.test(a.id) && a.status === 'rendered' ? `/api/console/sonicforge/audio?id=${a.id}` : null,
-  }));
-  const magazine = takes.map((t) => t.listen).find((u) => !!u && /\/magazine\/?$/.test(u)) ?? null;
+  // Takes belong to this production only when ITS registry entry lists them (from its own Sound media manifest).
+  const named = new Map((reg?.assets ?? []).filter((a) => a.kind === 'soundtrack').flatMap((a) => a.takes ?? []).map((t) => [t.id, t]));
+  const takes: WsTake[] = [...named.values()].map((t) => {
+    const a = (forge?.auditions ?? []).find((x) => x.id === t.id);
+    return {
+      id: t.id, title: t.title ?? a?.title ?? t.id, track: a?.track ?? null, take: t.take ?? a?.take ?? null, status: a?.status ?? (t.audio ? 'rendered' : null),
+      duration_s: n(t.duration_s ?? a?.duration_s), lufs: n(a?.lufs), tp: n(a?.true_peak), listen: a?.listen ?? null,
+      audio: /^[A-Z0-9]{3,8}$/.test(t.id) && t.audio ? `/api/console/sonicforge/audio?id=${t.id}` : null,
+    };
+  });
+  const magazine = regLink('magazine');
   const album = takes.length ? (typeof forge?.album === 'string' ? forge.album : forge?.album?.title ?? null) : null;
+  const client = acct ? await workstationClientOverlay(acct.key, slug, reg).catch(() => null) : null;
 
   const body: WsPayload = {
-    slug, room, magazine, album, takes,
+    slug, room, magazine, album, takes, reg, client,
+    account: acct ? { name: acct.name, drive: acct.drive ?? [] } : null,
     sound: versions.length ? { generated_at: bench!.generated_at ?? null, selected, versions, stages: (bench!.stages ?? []).map((s) => ({ id: s.id, label: s.label, status: s.status })), csi_rubric: bench!.csi?.rubric ?? null, peaks: shrink(sel?.peaks?.mix) } : null,
   };
   return NextResponse.json(body, { headers: H });

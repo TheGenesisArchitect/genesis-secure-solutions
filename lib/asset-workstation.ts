@@ -13,6 +13,7 @@
 import { internalOn, presentShows, windowShown, type FieldGroup } from './present-sets.ts';
 import { computeBrain, deptById, type DeptId } from './brain.ts';
 import type { MissionState, MProject, Milestone } from '@/lib/mission';
+import { linkHref, type RegAsset, type RegProduction } from './production-registry.ts';
 
 export const NO_RECORD = 'no record yet';
 
@@ -24,10 +25,16 @@ export type WsVersion = {
 };
 export type WsTake = { id: string; title: string; track: string | null; take: string | null; status: string | null; duration_s: number | null; lufs: number | null; tp: number | null; listen: string | null; audio: string | null };
 export type WsSound = { generated_at: string | null; selected: string | null; versions: WsVersion[]; stages: { id: string; label: string; status: string }[]; csi_rubric: string | null; peaks: number[] | null };
-export type WsPayload = { slug: string; sound: WsSound | null; takes: WsTake[]; album: string | null; room: string | null; magazine: string | null; withheld?: boolean };
+/** `reg`: this production's entry in the asset + tool registry (missioncontrol/registry.json); null = no record.
+ *  Takes, room and magazine come ONLY from it (or the production's own Sound media manifest), never from URL guesses. */
+export type WsPayload = { slug: string; sound: WsSound | null; takes: WsTake[]; album: string | null; room: string | null; magazine: string | null; withheld?: boolean;
+  reg?: RegProduction | null; account?: { name: string; drive: { label: string; id: string; client?: boolean }[] } | null;
+  /** Client Workspace overlay (private Blob state): what the client sees now, unread notes, last visit */
+  client?: { visible: string[]; unread: number; last_visit: string | null } | null };
 
-export type AssetKind = 'trailer' | 'magazine' | 'soundtrack' | 'production';
-export type Asset = { kind: AssetKind; label: string; source: string; milestone: string | null };
+export type AssetKind = 'trailer' | 'magazine' | 'soundtrack' | 'cut' | 'delivery' | 'document' | 'production';
+/** `key`: the registry asset id (or the kind for record-derived assets); chips and Helix select by key, then by kind. */
+export type Asset = { key: string; kind: AssetKind; label: string; source: string; milestone: string | null; reg?: RegAsset };
 export type WindowId = 'engineering' | 'sound' | 'agents' | 'client';
 export const WINDOW_IDS: WindowId[] = ['engineering', 'sound', 'agents', 'client'];
 export const WINDOW_NAME: Record<WindowId, string> = { engineering: 'Engineering Chamber', sound: 'Sound Studio', agents: 'Agent Universe', client: 'Client side' };
@@ -40,30 +47,44 @@ export const WINDOW_ORDER: Record<AssetKind, WindowId[]> = {
   magazine: ['client', 'engineering', 'agents', 'sound'],
   soundtrack: ['sound', 'client', 'agents', 'engineering'],
   production: ['engineering', 'agents', 'client', 'sound'],
+  cut: ['client', 'engineering', 'agents', 'sound'],
+  delivery: ['client', 'engineering', 'agents', 'sound'],
+  document: ['engineering', 'client', 'agents', 'sound'],
 };
 
 const has = (re: RegExp, s?: string | null) => !!s && re.test(s);
-const ASSET_RE: Record<Exclude<AssetKind, 'production'>, RegExp> = { trailer: /trailer/i, magazine: /magazine/i, soundtrack: /soundtrack|album|score/i };
+const ASSET_RE: Record<'trailer' | 'magazine' | 'soundtrack', RegExp> = { trailer: /trailer/i, magazine: /magazine/i, soundtrack: /soundtrack|album|score/i };
 
-/** The assets a production has, each traced to the record that proves it. Order: trailer, magazine, soundtrack. */
+const REG_KIND: Record<string, AssetKind> = { trailer: 'trailer', cut: 'cut', magazine: 'magazine', soundtrack: 'soundtrack', delivery: 'delivery', document: 'document', score: 'trailer', still: 'document' };
+const LABEL: Record<AssetKind, string> = { trailer: 'Trailer', magazine: 'Magazine', soundtrack: 'Soundtrack', cut: 'Cut', delivery: 'Delivery', document: 'Document', production: 'Production' };
+/** The assets a production has, each traced to the record that proves it. With a registry entry the chips are EXACTLY
+ *  its assets (nothing inferred). Without one, only this production's own records count (its score workbench and its
+ *  milestones); another production's media is never attributed by URL. */
 export function assetsFor(p: MProject, ws: WsPayload | null): Asset[] {
   const out: Asset[] = [];
   const tags = (p as MProject & { assets?: string[] }).assets;
   const ms = (re: RegExp) => p.milestones.find((m) => re.test(m.label) && /final/i.test(m.label)) ?? p.milestones.find((m) => re.test(m.label)) ?? null;
   const tm = ms(ASSET_RE.trailer);
   if (Array.isArray(tags)) {   // presentation: exactly the assets the active presentation set shows, nothing inferred
-    if (tags.includes('trailer')) out.push({ kind: 'trailer', label: tm && /final/i.test(tm.label) ? 'Final trailer' : 'Trailer', source: 'presentation set', milestone: tm?.label ?? null });
-    if (tags.includes('magazine')) out.push({ kind: 'magazine', label: 'Magazine', source: 'presentation set', milestone: ms(ASSET_RE.magazine)?.label ?? null });
-    if (tags.includes('soundtrack')) out.push({ kind: 'soundtrack', label: 'Soundtrack', source: 'presentation set', milestone: ms(ASSET_RE.soundtrack)?.label ?? null });
-    if (!out.length) out.push({ kind: 'production', label: p.kind || 'Production', source: 'presentation set', milestone: null });
+    if (tags.includes('trailer')) out.push({ key: 'trailer', kind: 'trailer', label: tm && /final/i.test(tm.label) ? 'Final trailer' : 'Trailer', source: 'presentation set', milestone: tm?.label ?? null });
+    if (tags.includes('magazine')) out.push({ key: 'magazine', kind: 'magazine', label: 'Magazine', source: 'presentation set', milestone: ms(ASSET_RE.magazine)?.label ?? null });
+    if (tags.includes('soundtrack')) out.push({ key: 'soundtrack', kind: 'soundtrack', label: 'Soundtrack', source: 'presentation set', milestone: ms(ASSET_RE.soundtrack)?.label ?? null });
+    if (!out.length) out.push({ key: 'production', kind: 'production', label: p.kind || 'Production', source: 'presentation set', milestone: null });
     return out;
   }
-  if (ws?.sound?.versions.length) out.push({ kind: 'trailer', label: 'Final trailer', source: `score workbench · ${ws.sound.versions.length} versions`, milestone: tm?.label ?? null });
-  else if (tm || has(/trailer/i, p.kind)) out.push({ kind: 'trailer', label: tm && /final/i.test(tm.label) ? 'Final trailer' : 'Trailer', source: tm ? `milestone · ${tm.label}` : `production kind · ${p.kind}`, milestone: tm?.label ?? null });
+  if (ws?.reg) {
+    for (const a of ws.reg.assets ?? []) {
+      const kind = REG_KIND[a.kind] ?? 'document';
+      out.push({ key: a.id, kind, label: a.title || LABEL[kind], source: `asset registry${a.checked ? ` · checked: ${a.checked}` : ''}`, milestone: null, reg: a });
+    }
+    if (!out.length) out.push({ key: 'production', kind: 'production', label: p.kind || 'Production', source: 'asset registry (no assets listed)', milestone: null });
+    return out;
+  }
+  if (ws?.sound?.versions.length) out.push({ key: 'trailer', kind: 'trailer', label: 'Final trailer', source: `score workbench · ${ws.sound.versions.length} versions`, milestone: tm?.label ?? null });
+  else if (tm || has(/trailer/i, p.kind)) out.push({ key: 'trailer', kind: 'trailer', label: tm && /final/i.test(tm.label) ? 'Final trailer' : 'Trailer', source: tm ? `milestone · ${tm.label}` : `production kind · ${p.kind}`, milestone: tm?.label ?? null });
   const mm = ms(ASSET_RE.magazine);
-  if (mm) out.push({ kind: 'magazine', label: 'Magazine', source: `milestone · ${mm.label}`, milestone: mm.label });
-  if (ws?.takes.length) out.push({ kind: 'soundtrack', label: 'Soundtrack', source: `Sonic Forge · ${ws.takes.length} takes`, milestone: ms(ASSET_RE.soundtrack)?.label ?? null });
-  if (!out.length) out.push({ kind: 'production', label: p.kind || 'Production', source: 'production record', milestone: null });
+  if (mm) out.push({ key: 'magazine', kind: 'magazine', label: 'Magazine', source: `milestone · ${mm.label}`, milestone: mm.label });
+  if (!out.length) out.push({ key: 'production', kind: 'production', label: p.kind || 'Production', source: 'production record', milestone: null });
   return out;
 }
 
@@ -120,18 +141,24 @@ export type WorkstationView = {
   orders: { label: string; state: string }[];
   /** presentation only (vision v0.2 board 9, "Behind the veil"): why Genovus Just Knows, each step backed by the projection */
   veil: { step: string; line: string; proof: string }[];
+  /** staff only, from the asset + tool registry: where the work lives and which console tools this production uses */
+  links: { kind: string; label: string; href: string; client: boolean; note?: string }[];
+  tools: { id: string; label: string; href: string | null; external: boolean; internal: boolean; use: string }[];
+  people: { role: string; name: string; note?: string }[];
+  summary: string | null;
 };
 
 const nextGate = (p: MProject) => p.milestones.find((m) => m.status !== 'evidence') ?? null;
 const lastEvidence = (p: MProject) => p.milestones.filter((m) => m.status === 'evidence' && m.last_at).sort((a, b) => (b.last_at ?? '').localeCompare(a.last_at ?? ''))[0] ?? null;
 
 /** Build the whole workstation for one production + asset. `ws` must be null in presentation (the route withholds it). */
-export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPayload | null; asset?: AssetKind | null; present: boolean; now?: number }): WorkstationView {
+export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPayload | null; asset?: AssetKind | string | null; present: boolean; now?: number }): WorkstationView {
   const { p, m, present } = input;
   const now = input.now ?? Date.now();
   const ws = present ? null : input.ws;   // fail closed: never read the staff payload on a shared screen
   const assets = assetsFor(p, ws);
-  const asset = assets.find((a) => a.kind === input.asset) ?? assets[0];
+  const asset = assets.find((a) => a.key === input.asset) ?? assets.find((a) => a.kind === input.asset) ?? assets[0];
+  const reg = present ? null : ws?.reg ?? null;
   const sound = ws?.sound ?? null;
   const latestV = sound ? sound.versions.find((v) => v.id === sound.selected) ?? [...sound.versions].sort((a, b) => (b.built_at ?? '').localeCompare(a.built_at ?? ''))[0] ?? null : null;
   const orders = m.orders.filter((o) => o.project === p.slug && !['cancelled', 'declined'].includes(o.state));
@@ -167,7 +194,22 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   const image = present ? (p.visual === true ? `/api/console/thumb/${encodeURIComponent(p.slug)}` : null) : `/api/console/thumb/${encodeURIComponent(p.slug)}`;
   // In presentation the thumb route is staff-auth'd but the projection decides: only approved (`visual`) art may load.
   const hero: HeroView = { kind: asset.kind, title: asset.label, image, latest: NO_RECORD, meta: [], media: [], link: null, note: '' };
-  if (asset.kind === 'trailer') {
+  if (asset.reg) {
+    const r = asset.reg;
+    hero.latest = [r.version, r.status].filter(Boolean).join(' · ') || NO_RECORD;
+    const last = (r.delivered ?? []).slice(-1)[0];
+    hero.meta = [
+      { k: 'Status', v: r.status ?? NO_RECORD },
+      ...(r.files ? [{ k: 'Files', v: String(r.files) }] : []),
+      ...(last ? [{ k: 'Delivered', v: `${last.to}${last.at ? ` · ${/T/.test(last.at) ? ET(last.at) : last.at}` : ''}${last.files ? ` · ${last.files} files` : ''}` }] : []),
+      ...(r.locations ?? []).slice(0, 3).map((l) => ({ k: l.kind === 'drive' ? 'Drive' : l.kind === 'local' ? 'On the studio PC' : 'Stored', v: l.kind === 'drive' ? l.label : `${l.label}${l.path ? ` · ${l.path.split('/').slice(-2).join('/')}` : ''}`, tone: 'soft' as const })),
+      { k: 'Client sees it', v: ws?.client ? (ws.client.visible.includes(r.id) ? 'yes · client-ready' : 'no') : r.client_ready ? 'yes · client-ready (registry)' : r.internal ? `no · internal (${r.internal_why ?? 'staff only'})` : 'no' },
+    ];
+    const href = r.plays_in ? linkHref(r.plays_in) : null;
+    hero.link = href ? { href, label: `Play in the ${r.plays_in!.label} ↗` } : null;
+    if (r.kind === 'soundtrack') hero.media = (ws?.takes ?? []).filter((t) => t.audio).map((t) => ({ type: 'audio' as const, src: t.audio!, label: `${t.track ?? t.title} · ${t.take ?? t.id}` }));
+    hero.note = r.detail ?? (href ? `Plays in the ${r.plays_in!.label}.` : 'No playable copy is on record for this console yet.');
+  } else if (asset.kind === 'trailer') {
     hero.latest = latestV ? `${latestV.id} · ${ET(latestV.built_at)}` : present ? (showVer && p.versions ? `${p.versions} versions on record` : 'in production') : p.latest_version ?? NO_RECORD;
     if (latestV) hero.meta = [
       { k: 'Running time', v: clock(latestV.duration_s) },
@@ -196,7 +238,7 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
   }
 
   // ---- windows ----
-  const kw = asset.kind === 'production' ? null : ASSET_RE[asset.kind];
+  const kw = (ASSET_RE as Record<string, RegExp>)[asset.kind] ?? null;
   const eng: WinView = {
     id: 'engineering', name: WINDOW_NAME.engineering, glyph: WINDOW_GLYPH.engineering, accent: WINDOW_ACCENT.engineering,
     tag: p.milestones.length ? `${done} / ${p.milestones.length}` : present ? '' : NO_RECORD,
@@ -277,8 +319,24 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
         helixFacts: `client sees ${p.latest_version ?? 'nothing on record'}; last published ${published ? ET(published.at) : 'never'}; unread notes and last visit have no record yet`,
       };
 
+  if (reg) {   // the registry says what the client sees, where, and what is waiting
+    const reach = (reg.links ?? []).filter((l) => l.client && linkHref(l));
+    const room = (reg.links ?? []).find((l) => l.kind === 'client_room' && linkHref(l)) ?? reach[0] ?? null;
+    const sees = (reg.assets ?? []).filter((a) => (ws?.client ? ws.client.visible.includes(a.id) : a.client_ready === true));
+    client.tag = room ? 'client room' : 'no room on record';
+    client.facts = [
+      { k: 'What the client sees now', v: sees.length ? sees.map((a) => `${a.title}${a.version ? ` (${a.version})` : ''}`).join(' · ') : 'nothing marked client-ready' },
+      { k: 'Client reaches it at', v: reach.length ? reach.map((l) => l.label).join(' · ') : NO_RECORD },
+      { k: 'Unread notes', v: ws?.client ? String(ws.client.unread) : NO_RECORD, tone: ws?.client?.unread ? 'warn' : 'soft' },
+      { k: 'Last visit', v: ws?.client?.last_visit ? ET(ws.client.last_visit) : NO_RECORD, tone: 'soft' },
+    ];
+    client.action = room ? { label: `Open ${room.label} ↗`, href: linkHref(room)!, external: /^https:/.test(linkHref(room)!) } : { label: 'No client room on record' };
+    client.helixFacts = `client sees ${sees.map((a) => a.title).join(', ') || 'nothing marked client-ready'}; reaches it at ${reach.map((l) => l.label).join(', ') || 'no room on record'}; unread notes ${ws?.client?.unread ?? 'no record'}; last visit ${ws?.client?.last_visit ?? 'no record'}`;
+  }
   const byId: Record<WindowId, WinView> = { engineering: eng, sound: soundWin, agents, client };
-  const windows = WINDOW_ORDER[asset.kind].filter((id) => windowShown(m, present, id)).map((id) => byId[id]);   // presentation: hidden windows are not drawn
+  // A production shows the Sound window only when it uses the Sound Suite (or the asset is a soundtrack): tools differ per title.
+  const usesSound = !reg || (reg.tools ?? []).some((t) => t.id === 'sound') || asset.kind === 'soundtrack' || !!sound;
+  const windows = WINDOW_ORDER[asset.kind].filter((id) => windowShown(m, present, id) && (id !== 'sound' || usesSound)).map((id) => byId[id]);   // presentation: hidden windows are not drawn
 
   // ---- strip: milestones placed by their evidence time, gated ones at the end; score builds as version ticks ----
   const times = [...p.milestones.map((x) => x.last_at), ...(sound?.versions.map((v) => v.built_at) ?? [])].filter((t): t is string => !!t).map(Date.parse);
@@ -300,6 +358,13 @@ export function buildWorkstation(input: { p: MProject; m: MissionState; ws: WsPa
 
   return {
     veil,
+    links: reg ? [
+      ...(reg.links ?? []).map((l) => ({ kind: l.kind, label: l.label, href: linkHref(l), client: l.client === true, note: l.note })).filter((l): l is { kind: string; label: string; href: string; client: boolean; note: string | undefined } => !!l.href),
+      ...(ws?.account?.drive ?? []).map((d) => ({ kind: 'drive', label: d.label, href: linkHref({ drive_id: d.id })!, client: d.client === true, note: undefined })),
+    ] : [],
+    tools: reg ? (reg.tools ?? []).map((t) => ({ id: t.id, label: t.label, href: t.href ? linkHref({ href: t.href }) : null, external: t.external === true, internal: t.internal === true, use: t.use ?? '' })) : [],
+    people: reg ? reg.people ?? [] : [],
+    summary: reg?.summary ?? null,
     slug: p.slug, production: p.title, client: p.client, asset, assets, present, state, hero, windows,
     strip: { marks, from: times.length ? new Date(t0).toISOString() : null, gated: p.milestones.filter((y) => y.status === 'gated').length, evidence: done, total: p.milestones.length },
     orders: live.map((o) => ({ label: present && !internalOn(m, present, 'plumbing') ? o.title ?? 'Production order' : `${o.order}${o.title ? ` · ${o.title}` : ''}`, state: o.state })),
@@ -321,6 +386,9 @@ export function resolveProduction(projects: { slug: string; title: string }[], r
 /** Words → an asset kind ("final trailer", "the magazine", "soundtrack", "score" means the trailer's score window). */
 export function resolveAsset(raw: unknown): AssetKind | null {
   const s = String(raw ?? '').toLowerCase();
+  if (/deliver|package|prores|overlay/.test(s)) return 'delivery';
+  if (/final cut|credits|cut|film/.test(s)) return 'cut';
+  if (/audit|document|report/.test(s)) return 'document';
   if (/magazine|spread|one.?sheet/.test(s)) return 'magazine';
   if (/soundtrack|album|takes?\b|tracks?\b/.test(s)) return 'soundtrack';
   if (/trailer|cut|score/.test(s)) return 'trailer';
