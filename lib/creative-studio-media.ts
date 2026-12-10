@@ -14,3 +14,11 @@ export function soundListenAllows(m: MediaManifest | null, key: string): boolean
   return m.items.some((i) => !i.sealed_by && !i.internal_control && (i.files.audio?.path === file || i.files.video?.path === file));
 }
 export const rangeOk = (h: string | null) => (h && /^bytes=(\d{1,15}-\d{0,15}|-\d{1,15})$/.test(h.trim()) ? h.trim() : null);
+
+/** Registry-declared review copies (staff + client players) live under missioncontrol/media/<slug>/review/…; they are
+ *  named by the hand-kept registry, not the Sound Listen manifest, so the manifest check does not apply to them.
+ *  Blind files never qualify, wherever they sit. */
+export const isRegistryReviewKey = (key: string) => {
+  const m = SOUND_MEDIA.exec(key);
+  return Boolean(m && m[2].startsWith('review/') && !/(^|\/)blind\//.test(m[2]) && !key.includes('..') && !key.includes('//'));
+};

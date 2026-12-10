@@ -7,7 +7,7 @@ import { get } from '@vercel/blob';
 import { visibleAsset } from '@/lib/client-workspace';
 import { clientContext, fixtureMode, loadState } from '@/lib/client-workspace-server';
 import { loadManifest } from '@/lib/sound-listen-store';
-import { rangeOk, SOUND_MEDIA, soundListenAllows } from '@/lib/creative-studio-media';
+import { isRegistryReviewKey, rangeOk, SOUND_MEDIA, soundListenAllows } from '@/lib/creative-studio-media';
 
 export const dynamic = 'force-dynamic';
 const NO = (s: number) => new Response(s === 401 ? 'sign in' : 'not found', { status: s, headers: { 'cache-control': 'no-store' } });
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
   if (!a?.media) return NO(404);
   if (fixtureMode() && ctx.account.fixture) return a.media.type === 'audio' ? tone() : NO(404);   // synthetic accounts never touch Blob
   const sm = SOUND_MEDIA.exec(a.media.key);
-  if (sm && !soundListenAllows(await loadManifest(sm[1]).catch(() => null), a.media.key)) return NO(404);
+  if (sm && !isRegistryReviewKey(a.media.key) && !soundListenAllows(await loadManifest(sm[1]).catch(() => null), a.media.key)) return NO(404);
   const range = rangeOk(req.headers.get('range'));
   const res = await get(a.media.key, { access: 'private', useCache: false, ...(range ? { headers: { range } } : {}) }).catch(() => null);
   if (!res || res.statusCode !== 200 || !res.stream) return NO(404);
