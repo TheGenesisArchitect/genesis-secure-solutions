@@ -135,3 +135,11 @@ python test_inbox.py              # 7 tests on a temporary ledger (MC_LEDGER), n
 - Voice confirmation depends on the model echoing back a long signed token, the same pattern as the Studio lane. A garbled token fails closed; tapping the card always works.
 - Draft and declined orders show in the Mission Control console with no special styling (its layout is unchanged while the workstation vision is pending).
 - The Sovi digest v1 is built from ACTIVITY.md lines, not from Sovi's own files, so its kinds are heuristic.
+
+## Files and Drive uploads (2026-12-09)
+- `mc_files` (read): where a production's work lives, from the asset + tool registry: studio-PC package path, files and
+  size, Drive folder links and whether they are shared outside Genovus, delivered-to, Drive upload status.
+- `mc_drive_upload` (write, admin only): plans a copy of an asset's studio-PC package (or one indexed file) into one of
+  the production's Drive folders with a verified Drive for Desktop mirror; Yes stores inbox kind `drive_upload`; the
+  studio PC's `drive_upload.py run` executes it. Sharing is never changed; the role is re-checked at Yes time; undo
+  withdraws a request that has not run.

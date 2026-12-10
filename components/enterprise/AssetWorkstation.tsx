@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FeedItem, MissionState, MProject } from '@/lib/mission';
 import { PresentEye } from '@/components/enterprise/PresentEye';
 import { helixAsk } from '@/components/HelixDrawer';
+import { FilesPanel } from '@/components/enterprise/FilesPanel';
 import { atSeconds, buildWorkstation, NO_RECORD, WINDOW_ORDER, clock, resolveWindow, type AssetKind, type WinView, type WindowId, type WsPayload } from '@/lib/asset-workstation';
 
 export type WsDepth = 'glance' | 'focus' | 'full';
@@ -245,6 +246,7 @@ export function AssetWorkstation({ p, m, present, now, onClose, cmd, initialAsse
         </>
       ) : null}
 
+      {!present && ws?.reg && view.asset.reg ? <FilesPanel slug={p.slug} reg={ws.reg} assetId={view.asset.reg.id} role={ws.role ?? null} /> : null}
       <Strip view={view} feed={m.feed.filter((f) => f.project === p.slug)} present={present} now={now} />
     </section>
   );

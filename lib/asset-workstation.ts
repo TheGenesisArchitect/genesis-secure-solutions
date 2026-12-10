@@ -30,7 +30,9 @@ export type WsSound = { generated_at: string | null; selected: string | null; ve
 export type WsPayload = { slug: string; sound: WsSound | null; takes: WsTake[]; album: string | null; room: string | null; magazine: string | null; withheld?: boolean;
   reg?: RegProduction | null; account?: { name: string; drive: { label: string; id: string; client?: boolean }[] } | null;
   /** Client Workspace overlay (private Blob state): what the client sees now, unread notes, last visit */
-  client?: { visible: string[]; unread: number; last_visit: string | null } | null };
+  client?: { visible: string[]; unread: number; last_visit: string | null } | null;
+  /** the viewer's staff role (the Files panel offers uploads to admins only; the server re-checks) */
+  role?: string | null };
 
 export type AssetKind = 'trailer' | 'magazine' | 'soundtrack' | 'cut' | 'delivery' | 'document' | 'production';
 /** `key`: the registry asset id (or the kind for record-derived assets); chips and Helix select by key, then by kind. */

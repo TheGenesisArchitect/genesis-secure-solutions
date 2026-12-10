@@ -96,11 +96,33 @@ if (PARTS.has('files')) {
   await openWs(A, '4K delivery');
   await ev(`document.querySelector('.ws-files')?.scrollIntoView({ block: 'start' })`);
   check(await waitFor(`document.querySelectorAll('.ws-files [role=treeitem]').length > 5`, 20_000), 'feature Files panel: tree renders');
+  check(/delivered/.test(await ev(`document.querySelector('.ws-files').innerText.toLowerCase()`)) && await ev(`[...document.querySelectorAll('.ws-files a')].some((a) => a.href.includes('drive.google.com'))`), 'feature Files panel: Drive copy with delivered badges + links');
   await shot('05-feature-files-4k-package', 1440, 1100);
   await openWs(B, 'Final delivery package');
   await ev(`document.querySelector('.ws-files')?.scrollIntoView({ block: 'start' })`);
   check(await waitFor(`document.querySelectorAll('.ws-files [role=treeitem]').length > 2`, 20_000), 'trailer Files panel: v2.3 package renders');
   await shot('06-trailer-files-final-package', 1440, 1100);
+  check(/latest/.test(await ev(`document.querySelector('.ws-files').innerText.toLowerCase()`)), 'trailer Files panel: latest-first badges');
+  // the Yes card only: this check NEVER presses Yes (that would queue a real copy into a shared Drive folder)
+  await ev(`document.querySelector('.ws-files .wf-tree .wf-up')?.click()`);
+  check(await waitFor(`document.querySelector('.wf-yes')`, 20_000), 'trailer Files panel: Upload asks with a Yes card (admin)');
+  console.log('  files msg:', await ev(`document.querySelector('.wf-msg')?.innerText || ''`));
+  check(/shared outside Genovus/.test(await ev(`document.querySelector('.wf-yes')?.innerText || ''`)), 'Yes card names the folder sharing');
+  await ev(`document.querySelector('.wf-yes').scrollIntoView({ block: 'center' })`);
+  await shot('07-trailer-files-upload-yes-card', 1440, 1000);
+  await ev(`[...document.querySelectorAll('.wf-yes button')].find((b) => b.textContent.trim() === 'No').click()`);
+}
+
+if (PARTS.has('helixfiles')) {
+  const call = (args) => ev(`fetch('/api/helix/mc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ tool: 'mc_files' })}) }).then((r) => r.json())`.replace('"mc_files"}', `"mc_files","args":${JSON.stringify(args)}}`));
+  const a = await call({ project: A, asset: '4K delivery' });
+  check(a.ok && a.assets?.[0]?.on_drive?.[0]?.folder_link?.startsWith('https://drive.google.com/drive/folders/') && a.assets[0].delivered?.length > 0, 'Helix mc_files: feature 4K package = studio-PC path + Drive folder link + delivered');
+  const b = await call({ project: B, asset: 'final package' });
+  check(b.ok && b.assets?.[0]?.drive_record === 'no Drive copy on record', 'Helix mc_files: trailer final package says no Drive copy on record (offer to queue)');
+  const c = await ev(`fetch('/api/helix/mc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool: 'mc_drive_upload', args: { project: '${B}', asset: 'final package', folder: '06_delivery' } }) }).then((r) => r.json())`);
+  check(c.ok && c.needs_yes && /shared outside Genovus/.test(c.summary), 'Helix mc_drive_upload: a Yes card summary only (nothing queued)');
+  console.log('  helix 4K:', JSON.stringify(a.assets?.[0]).slice(0, 300));
+  console.log('  helix yes card:', c.summary);
 }
 
 if (PARTS.has('workspace')) {

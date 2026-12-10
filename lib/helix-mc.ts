@@ -4,6 +4,8 @@
 import 'server-only';
 import { get, list, put } from '@vercel/blob';
 import { loadMission, missionConfigured, type MissionState } from '@/lib/mission';
+import { loadRegistry } from '@/lib/client-workspace-server';
+import { helixFiles } from '@/lib/asset-files';
 import { confirmWrite, draftOrderId, findProject, inboxPath, mcSigningReady, planWrite, signWrite, undoItem, type InboxItem, type McCtx } from '@/lib/helix-mc-tools';
 
 export type McWho = { id: string; name: string; role: string };
@@ -26,7 +28,7 @@ async function pending(): Promise<{ kind: string; at: string; by: string; summar
       if (!r || r.statusCode !== 200 || !r.stream) return null;
       const it = JSON.parse(await new Response(r.stream).text()) as InboxItem;
       const p = it.payload as Record<string, string>;
-      return { kind: it.kind, at: et(it.at), by: it.by.name, summary: String(p.title ?? p.text ?? p.words ?? p.order ?? p.target ?? '').slice(0, 140) + (p.version ? ` ${p.version} ${p.verdict}` : '') };
+      return { kind: it.kind, at: et(it.at), by: it.by.name, summary: String(p.title ?? p.text ?? p.words ?? p.order ?? (p.target_label ? `Drive upload → ${p.target_label}` : p.target) ?? '').slice(0, 140) + (p.version ? ` ${p.version} ${p.verdict}` : '') };
     }));
     return items.filter((x): x is NonNullable<typeof x> => !!x);
   } catch { return []; }
@@ -42,6 +44,14 @@ export async function mcRead(tool: string, args: Record<string, unknown>): Promi
     const a = o.attempts[o.attempts.length - 1];
     return { order: o.order, project: o.project, state: o.state, title: o.title, lane: o.lane, worker: a?.worker, latest: a?.note ? String(a.note).slice(0, 160) : undefined, last_beat: a ? et(a.last_beat) : undefined, ...(o.drafted_by ? { drafted_by: o.drafted_by, done_when: o.done_when, budget: o.budget } : {}) };
   };
+  if (tool === 'mc_files') {
+    const reg = await loadRegistry();
+    const p = findProject(ctxOf(m), args.project);
+    if ('error' in p) return { ok: false, ...p };
+    const prod = reg?.productions[p.slug];
+    if (!prod) return { ok: false, error: `${p.title} has no asset + tool registry record yet, so where its files live is not on record.` };
+    return { ok: true, registry_as_of: et(reg?.generated_at), ...helixFiles(prod, p.title, args.asset ? String(args.asset) : null) };
+  }
   if (tool === 'mc_waiting') {
     return { ok: true, snapshot: `${age} min old`, open_asks: m.journal?.open_asks.map((a) => ({ key: a.key, project: a.project, ask: a.title, order: a.order, since: et(a.at) })) ?? [],
       drafts_waiting_approval: m.orders.filter((o) => o.state === 'draft').map(brief), not_yet_applied: await pending() };
@@ -69,7 +79,7 @@ export async function mcPropose(tool: string, args: Record<string, unknown>, who
   if (!mcSigningReady()) return { ok: false, error: 'Helix isn’t set up to make changes here yet.' };
   const m = missionConfigured() ? await loadMission('staff') : null;
   if (!m) return { ok: false, error: 'The Mission Control snapshot could not be read just now, so nothing can be checked. Try again shortly.' };
-  const ctx = ctxOf(m);
+  const ctx = { ...ctxOf(m), ...(tool === 'mc_drive_upload' ? { registry: await loadRegistry() } : {}) };
   const pr = tool === 'mc_draft_order' ? findProject(ctx, args.project) : null;
   const plan = planWrite(tool, args, ctx, who.role, pr && !('error' in pr) ? draftOrderId(pr.slug) : undefined);
   if (!plan.ok) return { ok: false, error: plan.error, choices: plan.choices };
@@ -115,7 +125,7 @@ export async function mcUndo(token: string, who: McWho): Promise<McResult> {
 
 /** One entry point for the voice route and the typed loop. */
 export async function runMc(tool: string, args: Record<string, unknown>, who: McWho): Promise<McResult> {
-  if (tool === 'mc_status' || tool === 'mc_waiting') return mcRead(tool, args);
+  if (tool === 'mc_status' || tool === 'mc_waiting' || tool === 'mc_files') return mcRead(tool, args);
   if (tool === 'mc_confirm') return mcConfirm(String(args.token ?? ''), who);
   if (tool === 'mc_undo') return mcUndo(String(args.token ?? ''), who);
   return mcPropose(tool, args, who);

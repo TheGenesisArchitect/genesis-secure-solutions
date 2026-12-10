@@ -93,7 +93,7 @@ export async function GET(req: Request) {
   const client = acct ? await workstationClientOverlay(acct.key, slug, reg).catch(() => null) : null;
 
   const body: WsPayload = {
-    slug, room, magazine, album, takes, reg, client,
+    slug, room, magazine, album, takes, reg, client, role: v.staff.role,
     account: acct ? { name: acct.name, drive: acct.drive ?? [] } : null,
     sound: versions.length ? { generated_at: bench!.generated_at ?? null, selected, versions, stages: (bench!.stages ?? []).map((s) => ({ id: s.id, label: s.label, status: s.status })), csi_rubric: bench!.csi?.rubric ?? null, peaks: shrink(sel?.peaks?.mix) } : null,
   };

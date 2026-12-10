@@ -9,14 +9,16 @@
 // ledger on its refresh cadence (see docs/HELIX_MC_LINK.md). Nothing is written until the person says yes; each write
 // can be undone for ten minutes (undo writes a compensating inbox item); presentation mode offers none of these tools.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { planUpload } from './asset-files.ts';
+import type { Registry } from './production-registry.ts';
 
-export const MC_READS = ['mc_status', 'mc_waiting'] as const;
-export const MC_WRITES = ['mc_record', 'mc_draft_order', 'mc_approve_order', 'mc_decline_order', 'mc_verdict'] as const;
+export const MC_READS = ['mc_status', 'mc_waiting', 'mc_files'] as const;
+export const MC_WRITES = ['mc_record', 'mc_draft_order', 'mc_approve_order', 'mc_decline_order', 'mc_verdict', 'mc_drive_upload'] as const;
 export const MC_TOOL_NAMES = [...MC_READS, ...MC_WRITES, 'mc_confirm', 'mc_undo'] as const;
 export type McWrite = (typeof MC_WRITES)[number];
 export const isMcTool = (n: string) => (MC_TOOL_NAMES as readonly string[]).includes(n);
 
-export type InboxKind = 'decision' | 'resolve' | 'note' | 'order_draft' | 'order_approve' | 'order_decline' | 'verdict' | 'csi' | 'undo';
+export type InboxKind = 'decision' | 'resolve' | 'note' | 'order_draft' | 'order_approve' | 'order_decline' | 'verdict' | 'csi' | 'drive_upload' | 'undo';
 export type InboxItem = { schema: 'mc.inbox/1'; id: string; kind: InboxKind; by: { id: string; name: string; role: string }; at: string; payload: Record<string, unknown> };
 
 /** Staff roles that may approve or decline an order and give a version verdict (the operator's authority). Everyone on
@@ -29,6 +31,8 @@ export type McCtx = {
   projects: { slug: string; title: string }[];
   orders: { order: string; project: string; state: string; title?: string }[];
   asks: { key?: string | null; title: string; project: string }[];
+  /** the asset + tool registry (file index included); only the Drive upload write needs it */
+  registry?: Registry | null;
 };
 
 const str = (v: unknown, n: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -122,6 +126,14 @@ export function planWrite(tool: string, args: Record<string, unknown>, ctx: McCt
     return { ok: true, kind: 'verdict', payload: { project: p.slug, version, verdict, words, at_seconds: at },
       summary: `${p.title} ${version}: ${verdict === 'approve' ? 'approved' : 'needs changes'}${at != null ? ` at ${clock(at)}` : ''}${words ? `: “${words}”` : ''}.` };
   }
+  if (tool === 'mc_drive_upload') {
+    if (!canApprove(role)) return { ok: false, error: 'Only an admin can queue a Drive upload.' };
+    const p = findProject(ctx, args.project);
+    if ('error' in p) return { ok: false, ...p };
+    const r = planUpload(ctx.registry ?? null, { project: p.slug, asset: str(args.asset, 80), source: str(args.file ?? args.source, 300) || null, target: str(args.folder ?? args.target, 120) }, role);
+    if (!r.ok) return r;
+    return { ok: true, kind: 'drive_upload', payload: r.payload, summary: r.summary };
+  }
   return { ok: false, error: 'Helix can’t do that in Mission Control.' };
 }
 
@@ -165,7 +177,7 @@ export function signWrite(plan: Extract<Plan, { ok: true }>, who: Who, now = Dat
 export function confirmWrite(token: string, who: Who, now = Date.now()): { item: InboxItem; summary: string; undo: string } | { error: string } {
   const p = open<WriteTok>(token, 'mcw', who.id, now);
   if ('error' in p) return p;
-  if ((p.k === 'order_approve' || p.k === 'order_decline' || p.k === 'verdict') && !canApprove(who.role)) return { error: 'Only the operator (an admin) can do that.' };
+  if ((p.k === 'order_approve' || p.k === 'order_decline' || p.k === 'verdict' || p.k === 'drive_upload') && !canApprove(who.role)) return { error: 'Only the operator (an admin) can do that.' };
   const id = itemId(p.at, token.split('.')[0]);
   const item: InboxItem = { schema: 'mc.inbox/1', id, kind: p.k, by: who, at: new Date(now).toISOString(), payload: p.p };
   return { item, summary: p.s, undo: seal({ t: 'mcu', target: id, k: p.k, p: p.p, s: p.s, u: who, at: now, e: now + TEN_MIN }) };
@@ -190,11 +202,13 @@ export function draftOrderId(project: string, now = Date.now(), rand = Math.rand
 export const mcTools = [
   { name: 'mc_status', description: 'Mission Control right now (read live at call time): running, queued and draft orders with worker and latest checkpoint, recent decisions and verdicts, and changes still on their way to the studio PC. Optional order (its id), project (a production’s name) or since (YYYY-MM-DD, or "today").', parameters: { type: 'OBJECT', properties: { order: { type: 'STRING' }, project: { type: 'STRING' }, since: { type: 'STRING' } } } },
   { name: 'mc_waiting', description: 'What is waiting on the operator right now: the open asks (with their keys) and the draft orders waiting for approval.', parameters: { type: 'OBJECT', properties: {} } },
+  { name: 'mc_files', description: 'Where a production’s work lives, from the asset + tool registry: per asset the studio-PC package (path, files, size), the Drive folders (links, shared outside Genovus or not), what was delivered to whom, and queued/finished Drive uploads. project required; asset optional (like "4K delivery" or "final package"). Use it for "where is the 4K package?" or "send me the Drive link for the final".', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING' }, asset: { type: 'STRING' } }, required: ['project'] } },
   { name: 'mc_record', description: 'Put a decision, a resolve (an open ask is answered; pass its key) or a note into the Mission Control journal. Puts a confirmation card up; nothing is recorded until mc_confirm after a clear yes.', parameters: { type: 'OBJECT', properties: { kind: { type: 'STRING', enum: ['decision', 'resolve', 'note'] }, text: { type: 'STRING' }, key: { type: 'STRING' }, project: { type: 'STRING' }, order: { type: 'STRING' } }, required: ['kind', 'text'] } },
   { name: 'mc_draft_order', description: 'Draft a work order (project, title, done_when = what finished looks like, lane production|engineering|rnd|planning, budget optional). It stays a draft, never claimable, until the operator approves it. Puts a confirmation card up.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING' }, title: { type: 'STRING' }, done_when: { type: 'STRING' }, lane: { type: 'STRING', enum: LANES }, budget: { type: 'STRING' } }, required: ['project', 'title', 'done_when', 'lane'] } },
   { name: 'mc_approve_order', description: 'Approve a draft order (its id) so the workers can claim it. Operator only. Puts a confirmation card up.', parameters: { type: 'OBJECT', properties: { order: { type: 'STRING' } }, required: ['order'] } },
   { name: 'mc_decline_order', description: 'Decline a draft order (its id), with an optional reason. Operator only. Puts a confirmation card up.', parameters: { type: 'OBJECT', properties: { order: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['order'] } },
   { name: 'mc_verdict', description: 'The operator’s verdict on a delivered version: project, version (like v2.3), verdict approve or changes, notes (the operator’s own words), at_seconds (the moment, like 1:04, optional). "v2.3 is the final" = approve; "card 2 too loud at 1:04" = changes. Operator only. Puts a confirmation card up.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING' }, version: { type: 'STRING' }, verdict: { type: 'STRING', enum: ['approve', 'changes'] }, notes: { type: 'STRING' }, at_seconds: { type: 'STRING' } }, required: ['project', 'version', 'verdict'] } },
+  { name: 'mc_drive_upload', description: 'Queue a copy of an asset’s studio-PC package (or one file of it) into one of the production’s Drive folders: project, asset, folder (its name), file (optional; one file of the package). Admin only. The studio PC does the copy; sharing is never changed. Puts a confirmation card up that says who can see that folder.', parameters: { type: 'OBJECT', properties: { project: { type: 'STRING' }, asset: { type: 'STRING' }, folder: { type: 'STRING' }, file: { type: 'STRING' } }, required: ['project', 'asset', 'folder'] } },
   { name: 'mc_confirm', description: 'Record the Mission Control change you just read back. ONLY right after the person clearly said yes to that summary in this conversation. Pass the token the card came with.', parameters: { type: 'OBJECT', properties: { token: { type: 'STRING' } }, required: ['token'] } },
   { name: 'mc_undo', description: 'Undo the Mission Control change you just recorded (within ten minutes), when the person asks. Pass the undo token mc_confirm gave you.', parameters: { type: 'OBJECT', properties: { token: { type: 'STRING' } }, required: ['token'] } },
 ];
@@ -203,6 +217,7 @@ export const mcRules = (voice: boolean) => `
 MISSION CONTROL, LIVE (you take part in the work, not only read about it):
 - Reading: ${voice ? 'call mc_status' : 'look up mc_status'} for where an order, a production or today stands (read live; fresher than the BRIEF) and ${voice ? 'mc_waiting' : 'mc_waiting'} for what is waiting on the operator.
 - Writing: mc_record (a decision, a resolved ask, a note), mc_draft_order, mc_approve_order, mc_decline_order and mc_verdict only put a card up with a summary. ${voice ? 'Read the summary out and ask "Shall I?". Only after a clear yes, call mc_confirm with the card\'s token. If they ask to undo it within ten minutes, call mc_undo with the undo token.' : 'Reply with only {"lookup": {"tool": <name>, "args": {...}}, "answer": "One moment."}; a Yes card goes on screen and the person taps it. Never say it is recorded before they tap.'}
+- Files: ${voice ? 'call' : 'look up'} mc_files for where a package lives (studio-PC path, Drive folder links, what was delivered). Give Drive links exactly as it returns them; if it says there is no Drive copy on record, say so and offer to queue one with mc_drive_upload (admin only; a Yes card names the folder and who can see it). Never claim a file is on Drive or was sent unless mc_files says so.
 - Write the operator's own words; never invent a decision, a verdict, a version or a moment. Draft orders stay drafts until the operator approves them; approving, declining and verdicts are the operator's alone.
 - A recorded change reaches the ledger on the studio PC's next refresh (about five minutes). Say "it's in, it lands in Mission Control within a few minutes", not that the console already shows it.
 - Playing or opening a version's media by voice is not something you can do yet; say so plainly.`;

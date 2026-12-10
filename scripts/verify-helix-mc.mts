@@ -23,7 +23,7 @@ const admin = { id: 'u-admin', name: 'Operator', role: 'admin' }, staff = { id: 
 
 console.log('tools as Helix sees them');
 const names = T.mcTools.map((t) => t.name);
-check('nine tools, exactly the routed list', JSON.stringify(names) === JSON.stringify([...T.MC_TOOL_NAMES]), names);
+check('every tool, exactly the routed list', JSON.stringify(names) === JSON.stringify([...T.MC_TOOL_NAMES]), names);
 check('every write says it only puts a card up', T.mcTools.filter((t) => (T.MC_WRITES as readonly string[]).includes(t.name)).every((t) => /card/.test(t.description)));
 check('voice rules: mc_confirm only after a clear yes', /Only after a clear yes, call mc_confirm/.test(T.mcRules(true)));
 check('typed rules: never says recorded before the tap', /Never say it is recorded before they tap/.test(T.mcRules(false)));

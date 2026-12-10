@@ -63,6 +63,39 @@ In the Enterprise console, Helix lives in the right column; the classic drawer n
 - **Fixed on the way.** A room change used to announce "presenting" for a moment, because presentation mode is unknown until it is read from storage. That ended a live voice session on every room click. It is now announced only once known.
 - **Render check.** The script is `genovus-tech-ip/developments/14-asset-workstation/helix_rail_screens/render_check.mjs`, run on dev port 8813. It produced 30/30 checks and screenshots 01–08. The Yes card shown is a stubbed answer, so no model is called.
 
+## Asset + tool registry (operator 2026-12-09)
+The workstation reads ONE record per production: `missioncontrol/registry.json` (genovus.registry/1, private Blob),
+published from the private Mission Control checkout (`registry/productions.json`, every fact with `checked`
+provenance; `registry_publish.py` validates and writes it; the live loop uploads it with `scripts/upload-registry.mjs`).
+Asset chips, the hero (version, status, delivered-to, locations, client sees it), the Links panel (bay, client room,
+Drive, delivery), the Tools-in-use strip and the soundtrack takes come only from that record. Nothing is attributed by
+guessing: a production with no entry shows "no record yet" and gets no soundtrack chip.
+
+## Files panel (operator 2026-12-09)
+Every registry asset with declared locations gets a FILES panel under the windows: one root per location (studio PC
+package, Drive folder), latest version first, search (name, folder, version, sha256 prefix), badges (latest,
+client-ready, delivered), Copy path, Open in Drive, Copy share link, Reveal hash.
+- The tree is built on the studio PC (`file_index.py`, called by `registry_publish.py`): only the roots the registry
+  declares; skips node_modules, .git, temp and Drive litter; depth 4 and 400 entries per root; sha256 reused from a
+  `*SHA256SUMS*.txt` or the hash cache, otherwise computed for files up to 2 GB within a per-run byte budget (larger or
+  not-yet-hashed files read "pending" / "over 2 GB"). Drive roots come from a recorded connector listing
+  (`registry/drive/<folder id>.json`: ids, sizes, owner, visibility) or a stat-only walk of the Drive for Desktop mirror.
+  The web app holds no Drive credentials.
+- **Upload to Drive folder** is admin only and never uploads from the browser. It plans the copy through Helix ⇄
+  Mission Control (`mc_drive_upload`, the same signed Yes card Helix uses), the card says how many files, how big, the
+  folder and whether it is shared outside Genovus, and Yes stores an inbox item `drive_upload`. On the studio PC
+  `inbox.py pull` records `drive.upload_queued` (admin re-checked; paths that could climb out refused) and
+  `drive_upload.py run` re-checks everything against the registry (declared local root, resolved path inside it,
+  target folder with a verified `G:/My Drive/...` mirror, sha256 / SHA256SUMS, never overwrites) and copies it into the
+  Drive for Desktop folder. Sharing is never changed. The panel shows queued / uploaded / failed / withdrawn from the
+  ledger (`drive.upload_*`). Undo within ten minutes withdraws a request that has not run yet.
+- Presentation mode: the registry is withheld, so the panel does not render.
+- Helix (staff): `mc_files` answers "where is the 4K delivery package?" / "send me the Drive link for the final" from the
+  registry (studio-PC path, Drive folder links, delivered-to, uploads) and says "no Drive copy on record" when there is
+  none; `mc_drive_upload` queues one behind the Yes card.
+- Tests: `node scripts/test-asset-files.mts` (badges, latest-first, search, admin-only, path traversal, targets, Yes-card
+  role re-check, client files never carry a local path); Mission Control `python test_drive_upload.py`.
+
 ## Presentation sets (operator decision 2026-12-09)
 
 Presentations go only to people the operator has already approved, so **a shared screen shows everything by default** (real names, every production, asset and field group) and the operator hides what a meeting should not see, before or during it.
