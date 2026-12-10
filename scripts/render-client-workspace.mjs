@@ -61,7 +61,8 @@ const openWs = async (slug, chip) => {
   await waitFor(`document.querySelector('.cat-card[data-slug="${slug}"]')`, 60_000);
   await ev(`document.querySelector('.cat-card[data-slug="${slug}"]').click()`);
   await waitFor(`document.querySelector('.ws .ws-chip')`, 30_000);
-  await sleep(2500);
+  await waitFor(`document.querySelector('.ws-tools')`, 45_000);   // the registry payload has arrived (first compile can be slow)
+  await sleep(1500);
   if (chip) { await ev(`[...document.querySelectorAll('.ws .ws-chip')].find((b) => b.textContent.includes(${JSON.stringify(chip)}))?.click()`); await sleep(1200); }
   await ev(`document.querySelector('.ws').scrollIntoView({ block: 'start' })`);
   await sleep(600);
