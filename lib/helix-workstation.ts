@@ -20,7 +20,7 @@ export const wsTools = [
   },
   {
     name: 'workstation_media',
-    description: 'Play, pause or seek the open workstation\'s hero player (an in-page player: soundtrack takes). take: words from a take or track name to load it first. at: a time like "1:04" for seek. If the asset plays outside the page (the trailer lives in the client room), it says where instead; tell the operator to tap the link.',
+    description: 'Play, pause or seek the in-page player: the open workstation\'s hero player (soundtrack takes), or on the Sound Suite page (/console/enterprise/sound) its one shared transport, where take can be a score version id ("os-v2.3"), a soundtrack take name or a blind letter ("blind B"); switching keeps the playhead and is level-matched, and versions sealed by an unscored blind set do not play. take: words from a name to load it first. at: a time like "1:04" for seek. If the asset plays outside the page, it says where instead; tell the operator to tap the link.',
     parameters: { type: 'OBJECT', properties: { action: { type: 'STRING', enum: ['play', 'pause', 'seek'] }, at: { type: 'STRING' }, take: { type: 'STRING' } }, required: ['action'] },
   },
 ];

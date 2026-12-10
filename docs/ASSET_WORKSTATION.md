@@ -48,6 +48,21 @@ The model is `lib/asset-workstation.ts`: pure functions with no server imports, 
 - **Event bus**: `genovus:workstation` and `genovus:ws-media`, each carrying a `reply` callback. `genovus:ws-full` tells the shell to fold the rails.
 - **Dock grammar** (typed): `workstation <production> <trailer|magazine|soundtrack>`, `focus <room>`, `highlight <room>`, `full`, `glance`.
 
+## Helix rail (order HELIX-RAIL-DOCK, 2026-12-09)
+
+In the Enterprise console, Helix lives in the right column; the classic drawer no longer covers the console.
+
+- **How it is built.** The console layout's `HelixDock` (`components/HelixHost.tsx`, `rail` prop, on when `railPath(path)` is true) renders the conversation (`AskHelixEnterprise`, `rail` mode) and the voice bar (`HelixTour`, embedded) into one stable DOM node, `railHost()` in `components/HelixRail.tsx`. `EnterpriseWorld`'s right column holds a `HelixRailSlot`, which moves that node into the column when it mounts. A room change remounts the page, but moving a DOM node keeps React state. So the thread, the voice socket and the microphone carry on across rooms (the render check confirms that the voice bar is the same node after a room change).
+- **One thread.** It is the same `/api/helix/thread` thread, restored on reload and on other devices. Typed questions, spoken turns ("Spoken") and Yes/Undo cards (Mission Control `mcAct`/`mcUndo`, Studio `studioAct`, the confirm lane) all land in one visible thread. Typed commands (`open swis`, `inspect …`, `workstation …`, visibility) are echoed into that thread with their replies. Those command lines are shown only and are not saved to the thread. The rail has one input: it runs the command grammar first, and anything else is asked as a question.
+- **Voice.** There is a mic button by the input. It starts voice; in push-to-talk it is hold-to-talk, and Space still works. Otherwise it mutes and unmutes. The voice bar (state, live transcript, Push-to-talk, Hands-free) sits right above the input. Voice no longer starts on its own when Helix opens. `HelixTour` broadcasts `genovus:helix-voice` (phase, speaking, mic, ptt) and accepts `genovus:helix-voice-cmd` (start, hold, release, mute).
+- **Column.** You can drag the column's inner edge (or use arrow keys on the handle) to set its width between 300 and 760 px. **Wide** toggles between 360 and 520 px. The width is remembered with the folds in `fg.rails.<userId>.w`. The column still folds to the icon strip. While folded, the egg pulses when he is speaking (breathing egg plus ring) or has something waiting (an unseen reply or a card waiting for a yes). **Ctrl+J** opens or folds the rail. Workspace context and the release contract sit under a **Context** tab.
+- **Helix still drives the page.** `go_to`, highlights, workstation focus and form fill run unchanged. Helix sits outside `<main>`, so highlights and page reads target only the workspace. A spotlight is a ring around the target and no longer dims the screen. "Minimize" events (Helix pointing) leave the rail open on a desktop and lower the bottom sheet on a narrow screen. "Open" events (Ask Helix buttons, Talk to Helix, a Yes card he puts up) unfold the rail.
+- **Presentation.** The rail renders only the presentation voice session (set-filtered brief, nothing saved) and a list of typed presentation Q&A that stays on this screen. The saved thread, drafts and cards are never rendered. Showing an internal category asks for a yes in a card in the rail.
+- **Narrow screens (≤1024 px).** The rail becomes a bottom sheet. Peek shows the handle and the input line. Open shows the thread at up to 74% of the viewport, and the console stays visible above it.
+- **Outside the Enterprise console** nothing changed: classic console pages, agency dashboards, `/console/helix/ask` and the `/vision` tour keep the classic drawer or dock.
+- **Fixed on the way.** A room change used to announce "presenting" for a moment, because presentation mode is unknown until it is read from storage. That ended a live voice session on every room click. It is now announced only once known.
+- **Render check.** The script is `genovus-tech-ip/developments/14-asset-workstation/helix_rail_screens/render_check.mjs`, run on dev port 8813. It produced 30/30 checks and screenshots 01–08. The Yes card shown is a stubbed answer, so no model is called.
+
 ## Presentation sets (operator decision 2026-12-09)
 
 Presentations go only to people the operator has already approved, so **a shared screen shows everything by default** (real names, every production, asset and field group) and the operator hides what a meeting should not see, before or during it.
@@ -99,7 +114,7 @@ Presentations go only to people the operator has already approved, so **a shared
 
 ## Gaps
 
-- **No in-page trailer.** No trailer video URL exists in any console record, so the hero links out to the client room. Voice play, pause and scrub on the trailer needs a staff-only private-Blob copy of the latest cut (for example `missioncontrol/media/<slug>/<version>.mp4`) plus a streaming route. The hero would then use a `<video>`, and `workstation_media` already drives any `HTMLMediaElement`.
+- **No in-page trailer in the workstation hero yet.** The Sound Suite now streams every score version (picture+mix, AAC) from private Blob (`/api/console/sonicforge/media`, SOUND-LISTEN-SCORE). The workstation hero could use the same route with a `<video>`, because `workstation_media` already drives any `HTMLMediaElement`. Until then the trailer hero links out.
 - **Lanes and delivery are missing.** Full-depth sound lanes (dialogue, score cues, FX) and the Deliver tab with package gates (vision v0.2 board 10) need the timeline file and the delivery-package README published to Blob. Neither is in a console record yet.
 - **Client side is thin.** Unread notes and last visit need the Creative Studio to record them (Client Workspace, vision 13), and recording them needs the operator's OK.
 - **Soundtrack attribution is indirect.** `sonicforge.json` carries no production slug, so takes are tied to a production by their listen URL. Add `production` upstream to make it explicit.

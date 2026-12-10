@@ -16,7 +16,7 @@ export const MC_TOOL_NAMES = [...MC_READS, ...MC_WRITES, 'mc_confirm', 'mc_undo'
 export type McWrite = (typeof MC_WRITES)[number];
 export const isMcTool = (n: string) => (MC_TOOL_NAMES as readonly string[]).includes(n);
 
-export type InboxKind = 'decision' | 'resolve' | 'note' | 'order_draft' | 'order_approve' | 'order_decline' | 'verdict' | 'undo';
+export type InboxKind = 'decision' | 'resolve' | 'note' | 'order_draft' | 'order_approve' | 'order_decline' | 'verdict' | 'csi' | 'undo';
 export type InboxItem = { schema: 'mc.inbox/1'; id: string; kind: InboxKind; by: { id: string; name: string; role: string }; at: string; payload: Record<string, unknown> };
 
 /** Staff roles that may approve or decline an order and give a version verdict (the operator's authority). Everyone on
