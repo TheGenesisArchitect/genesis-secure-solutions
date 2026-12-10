@@ -156,6 +156,23 @@ export function brainBriefLines(m: MissionState | null, swis: { generated_at: st
   if (needs.length) lines.push(`- ${needs.length} item${needs.length > 1 ? 's' : ''} need${needs.length > 1 ? '' : 's'} your score: ${needs.map((x) => x.title).join('; ')}. They play in the Sound Suite (/console/enterprise/sound, "Needs scoring" at the top); blind letters stay sealed until the operator submits scores there. Never state a score or which letter is which: you do not know them.`);
   const sovi = m.bridge?.sovi ?? [];
   if (sovi.length) lines.push(`- From Sovi (director, non-authorizing) via the bridge, newest first: ${sovi.slice(0, 6).map((x) => `${x.created_et} ${x.kind}: ${x.summary || x.title}`.slice(0, 180)).join(' | ')}.`);
+  const fs = m.steward;
+  if (fs) lines.push(stewardBriefLine(fs, now));
   lines.push('- Delegation: you can open any Enterprise room and explain anything on it. You do not start work yourself: when asked to delegate, draft it with mc_draft_order (project, title, done-when, lane, budget); it stays a draft, never claimable, until the operator approves it (mc_approve_order). Never put an order in drafts (drafts are only messages to people). Claude Code picks up approved orders. To show the details of a department, open the page "Agent Universe · <name> department".');
   return lines;
+}
+
+const STEWARD_KIND: Record<string, string> = {
+  stray_unfiled: 'production files sitting in Desktop/Downloads', unregistered_new: 'new files not in the registry', missing_path: 'missing paths',
+  unversioned: 'deliverables without v#.#', disk_low: 'C: low on space', internal_in_client_share: 'internal files in client-shared Drive folders',
+  drive_unverified: 'Drive folders not verified', registry_missing: 'productions without a registry entry',
+};
+
+/** Helix's one line for the File Steward. Counts and kinds only: never file names or paths (presentation-safe). */
+export function stewardBriefLine(fs: { generated_at: string; attention: number; by_kind: Record<string, number>; c_free_gb: number | null }, now = Date.now()): string {
+  const kinds = Object.entries(fs.by_kind ?? {}).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${STEWARD_KIND[k] ?? k.replace(/_/g, ' ')}`);
+  const disk = fs.c_free_gb != null ? ` C: has ${fs.c_free_gb} GB free.` : '';
+  return fs.attention
+    ? `- File steward (checked ${ago(fs.generated_at, now)}, read-only): ${fs.attention} item${fs.attention > 1 ? 's' : ''} need${fs.attention > 1 ? '' : 's'} attention: ${kinds.join('; ')}.${disk} Fixes are proposals for the operator; nothing is moved, renamed, deleted or re-shared automatically. Don't read out file names or paths.`
+    : `- File steward (checked ${ago(fs.generated_at, now)}, read-only): every production's files are in order.${disk}`;
 }

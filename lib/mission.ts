@@ -49,7 +49,11 @@ export type MissionState = {
   bridge?: { sovi: { title: string; kind: string; created_et: string; summary: string }[] };
   // what waits for a human score (staff state only): Sound Suite blind sets first, then score versions with no CSI
   scoring?: { needs: ScoringNeed[]; blind_open: number };
+  // File Steward drift check (staff state only; steward.py in Mission Control, read-only; fixes are proposals)
+  steward?: StewardDigest | null;
 };
+export type StewardDigest = { generated_at: string; attention: number; info: number; by_kind: Record<string, number>; c_free_gb: number | null; read_only: boolean;
+  truncated_roots: number; proposals: number; items: { kind: string; production: string | null; where: string; detail: string; proposal: string | null; first_seen?: string }[] };
 export type ScoringNeed = { kind: 'blind' | 'versions'; project: string; title: string; href: string; set_id?: string; letters?: string[]; count?: number };
 export type JournalItem = { at: string; kind: 'decision' | 'note' | 'resolved' | 'ask'; project: string; title: string; detail?: string; order?: string | null; key?: string | null };
 
