@@ -120,6 +120,9 @@ export function SonicWorkbench({ present }: { present: boolean }) {
 
         {slug ? <SoundListen slug={slug} pending={d.versions.filter((x) => x.csi == null).map((x) => x.id)} register={register} /> : null}
 
+        {/* operator 2026-12-10: listening comes first; the engineering instruments fold away (one click to open) */}
+        <details className="sw-eng">
+        <summary>Engineering details · stages, measurements, lint, drafts</summary>
         <ol className="sw-stages" aria-label="Workflow stages">
           {d.stages.map((s) => (
             <li key={s.id} data-s={s.status}>
@@ -232,6 +235,7 @@ export function SonicWorkbench({ present }: { present: boolean }) {
               : <p className="sw-small">Drafts follow the proposal contract (typed operation, base revision, sample range) and stay in this browser. Submitting needs the signed write boundary (not built): nothing is queued, rendered or executed from here.</p>}
           </div>
         </>) : <p>No versions in this workbench.</p>}
+        </details>
       </div>
     </section>
   );

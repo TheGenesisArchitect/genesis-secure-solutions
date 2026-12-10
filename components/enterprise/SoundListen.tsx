@@ -166,138 +166,126 @@ export function SoundListen({ slug, pending, register }: { slug: string; pending
   if (err && !doc) return <div className="sl-room fg-well fg-pad"><span className="fg-label">Listen and score</span><p>{err === 'no listening media yet' ? 'No listening media published yet (mission-control sonic_media.py + scripts/upload-sonic-media.mjs).' : err}</p></div>;
   if (!doc) return <div className="sl-room fg-well fg-pad"><span className="fg-label">Listen and score</span><p>Loading the listening rack…</p></div>;
 
+  // ---- one obvious path (operator 2026-12-10: "too many gates blocking my ability to simply listen and evaluate"):
+  //   Start listening -> letter A plays -> A/B/C sit in the player (switching keeps the playhead) -> the sheet under the
+  //   player is the letter you are hearing -> one Submit. Scored sets collapse to one results line; the rest folds away.
   const openBlind = doc.blind.filter((b) => !b.submitted);
-  const needCount = openBlind.length + (pending.length ? 1 : 0);
+  const doneBlind = doc.blind.filter((b) => b.submitted);
   const curItem = cur?.kind === 'version' ? playable.find((i) => `v:${i.id}` === cur.key) : null;
+  const curSet = cur?.kind === 'blind' ? doc.blind.find((b) => cur.group === `blind:${b.set_id}`) ?? null : null;
+  const active = curSet && !curSet.submitted ? curSet : null;
+  const curL = cur?.kind === 'blind' ? cur.label.replace(/^Blind\s+/, '') : null;
+  const startBlind = (b: BlindV) => { select(blindSrc(b, b.letters[0]), { play: true }); document.getElementById('sl-player')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+  const rated = (b: BlindV, L: string) => CRITERIA.filter((c) => typeof drafts[b.set_id]?.[L]?.scores?.[c] === 'number').length;
+  const complete = (b: BlindV) => b.letters.every((L) => rated(b, L) === CRITERIA.length);
 
   return (
     <section className="sl-room" aria-label="Listen and score">
-      {/* ---------------- needs scoring */}
-      <div className="sl-needs" data-n={needCount}>
-        <span className="fg-label">Needs scoring · {needCount ? `${needCount} item${needCount > 1 ? 's' : ''}` : 'nothing waiting'}</span>
-        <ul>
-          {openBlind.map((b) => (
-            <li key={b.set_id} data-k="blind"><b>Blind set {b.title}</b> <span>({b.letters.join('/')}) · same picture, level-matched in the encode (spread {b.level_match.spread_LU ?? '—'} LU) · score every letter, then submit to reveal the key</span>
-              <button type="button" className="fg-btn sm" onClick={() => { select(blindSrc(b, b.letters[0])); document.getElementById(`sl-blind-${b.set_id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }}>Start blind listen</button></li>
-          ))}
-          {pending.length ? <li data-k="versions"><b>{pending.length} score version{pending.length > 1 ? 's' : ''}</b> <span>with no human CSI yet: {pending.join(', ')} · they play below; CSI comes from a blind set</span></li> : null}
-          {!needCount ? <li>Every blind set has submitted scores.</li> : null}
-        </ul>
-      </div>
+      {/* ---------------- what to do now */}
+      {openBlind.length && !active ? openBlind.map((b) => (
+        <div key={b.set_id} className="sl-start">
+          <div><b>Blind listen · {b.title}</b><span>{b.letters.length} versions, same picture, same loudness. You won’t see which is which until you submit.</span></div>
+          <button type="button" className="fg-btn sl-go" onClick={() => startBlind(b)}>▶ Start listening</button>
+        </div>
+      )) : null}
 
-      {/* ---------------- transport */}
-      <div className="sl-player" data-video={cur?.video && (cur.kind !== 'version' || picture) ? '1' : '0'}>
+      {/* ---------------- the player (A/B/C live here while a blind set is playing) */}
+      <div id="sl-player" className="sl-player" data-video={cur?.video && (cur.kind !== 'version' || picture) ? '1' : '0'}>
         <video ref={el} playsInline preload="metadata" onLoadedMetadata={onMeta} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
           onError={() => setLoadErr(cur?.kind === 'version' && curItem?.sealed_by ? 'Sealed until the blind set is scored.' : 'This file did not load (signed out, or not uploaded).')} aria-label={cur ? `Player: ${cur.label}` : 'Player'} />
         <div className="sl-transport">
           <button type="button" className="fg-btn" onClick={toggle} disabled={!cur} aria-label={playing ? 'Pause' : 'Play'}>{playing ? '❚❚ Pause' : '▶ Play'}</button>
+          {curSet ? (
+            <span className="sl-letters sl-big" role="group" aria-label="Blind letters">
+              {curSet.letters.map((L) => { const s = blindSrc(curSet, L); return <button key={L} type="button" className="sl-letter" aria-pressed={cur?.key === s.key} onClick={() => select(s)}>{L}</button>; })}
+            </span>
+          ) : null}
           <span className="num sl-time" aria-live="off">{clock(t)} / {clock(dur)}</span>
           <input type="range" className="sl-seek" min={0} max={dur || 1} step={0.1} value={Math.min(t, dur || 1)} onChange={(e) => seek(Number(e.target.value))} disabled={!cur} aria-label="Seek" />
           <label className="sl-vol"><span className="fg-label">Vol</span><input type="range" min={0} max={1} step={0.05} value={vol} onChange={(e) => setVol(Number(e.target.value))} aria-label="Monitor volume" /></label>
-          <label className="sl-pic"><input type="checkbox" checked={picture} onChange={(e) => setPicture(e.target.checked)} /> Picture (versions)</label>
         </div>
         <div className="sl-now">
-          {cur ? <><b>{cur.label}</b> <span>{cur.kind === 'blind' ? 'matched in the encode · no gain applied' : cur.gain == null ? 'no match data · played as is' : `gain to match ${sgn(cur.gain)} dB · applied ${sgn(applied(cur))} dB (headroom kept for the loudest-needing one)`}</span></>
-            : <span>Pick a version, a take or a blind letter. Switching keeps the playhead.</span>}
+          {cur ? <><b>{cur.label}</b>{curSet ? <span>switching letters keeps your place</span> : null}</>
+            : <span>{openBlind.length ? 'Press Start listening above.' : 'Pick a version or a take below.'}</span>}
           {loadErr ? <em className="sl-err">{loadErr}</em> : null}
         </div>
       </div>
 
-      {/* ---------------- listening rack */}
-      <div className="sl-rack" role="group" aria-label="Score versions">
-        <span className="fg-label">Score versions · level-matched to {doc.reference_version ?? 'the reference'}</span>
-        <div className="sl-chips">
-          {playable.map((i) => {
-            const s = srcFor(i)!;
-            return (
-              <button key={i.id} type="button" className="sl-chip" aria-pressed={cur?.key === s.key} onClick={() => select(s)} title={`${i.files.audio?.codec ?? ''}${i.files.video ? ` · ${i.files.video.codec}` : ''}`}>
-                <b>{i.label}</b><span className="num">{i.gain_db == null ? 'no match data' : i.id === doc.reference_version ? 'reference' : `${sgn(i.gain_db)} dB`}</span>{i.internal_control ? <em>internal control</em> : null}
-              </button>
-            );
-          })}
-          {sealed.map((i) => <span key={i.id} className="sl-chip" data-sealed="1" title="Sealed: hearing it by name before scoring would break the blind"><b>{i.label}</b><span>sealed until the blind set is scored</span></span>)}
-        </div>
-        {doc.takes.length ? (<>
-          <span className="fg-label">Soundtrack takes · level-matched to -14 LUFS</span>
-          <div className="sl-chips">
-            {doc.takes.map((tk) => { const s = takeSrc(tk); return (
-              <button key={tk.id} type="button" className="sl-chip" aria-pressed={cur?.key === s.key} onClick={() => select(s)}><b>{tk.title ?? tk.id}</b><span>{tk.take ?? tk.id} · {tk.lufs ?? '—'} LUFS{tk.gain_db != null ? ` · ${sgn(tk.gain_db)} dB` : ''}</span></button>
-            ); })}
-          </div></>) : null}
-      </div>
-
-      {/* ---------------- blind sets */}
-      {doc.blind.map((b) => {
-        const d = drafts[b.set_id] ?? {};
-        const done = b.submitted;
-        const rv = doc.reveal?.[b.set_id];
-        const complete = b.letters.every((L) => CRITERIA.every((c) => typeof d[L]?.scores?.[c] === 'number'));
+      {/* ---------------- score the letter you are hearing */}
+      {active && curL ? (() => {
+        const b = active; const L = curL;
+        const x = { ...emptyLetter(), ...(drafts[b.set_id]?.[L] ?? {}) };
+        const p = csiPass(x.scores);
         return (
-          <div key={b.set_id} id={`sl-blind-${b.set_id}`} className="sl-blind" data-done={done ? '1' : '0'}>
+          <div className="sl-blind">
             <div className="sw-row">
-              <span className="fg-label">Blind set · {b.title} · {done ? 'scored' : 'awaiting your score'}</span>
-              <span className="sl-letters" role="group" aria-label="Blind letters">
-                {b.letters.map((L) => { const s = blindSrc(b, L); return <button key={L} type="button" className="sl-letter" aria-pressed={cur?.key === s.key} onClick={() => select(s)}>{L}</button>; })}
-              </span>
-              <span className="sw-small">Same picture stream · matched to {b.level_match.target_I_LUFS ?? '—'} LUFS (spread {b.level_match.spread_LU ?? '—'} LU, tolerance ±{b.level_match.tolerance_LU ?? '—'} LU). Pass = ≥ {PASS.overall} overall and every criterion ≥ {PASS.each}. Index = Σ weight × rating / 10.</span>
+              <span className="fg-label">Your score for {L}</span>
+              <span className="sl-progress">{b.letters.map((K) => <span key={K} data-done={rated(b, K) === CRITERIA.length ? '1' : '0'}>{K} {rated(b, K)}/{CRITERIA.length}</span>)}</span>
+              <span className="sw-small">CSI {p.index == null ? '—' : <b className="num">{p.index.toFixed(1)}</b>}</span>
             </div>
-
-            {done ? (
-              <div className="sl-reveal">
-                <table className="sl-sheet"><thead><tr><th>Letter</th><th>Was</th>{CRITERIA.map((c) => <th key={c} title={CRITERION_LABEL[c]}>{CRITERION_LABEL[c]} <i>{WEIGHTS[c]}</i></th>)}<th>CSI</th><th>Pass</th></tr></thead>
-                  <tbody>{b.letters.map((L) => { const x = done.letters[L]; return (
-                    <tr key={L} data-pass={x.pass ? '1' : '0'}><th>{L}</th><td><b>{rv?.mapping?.[L] ?? (rv ? 'see key below' : 'key not uploaded')}</b></td>
-                      {CRITERIA.map((c) => <td key={c} className="num" data-low={x.scores[c] < PASS.each ? '1' : '0'} title={x.notes?.[c] ?? ''}>{x.scores[c]}</td>)}
-                      <td className="num"><b>{x.index.toFixed(1)}</b></td><td>{x.pass ? 'PASS' : `no${x.below.length ? ` (below ${PASS.each}: ${x.below.map((c) => CRITERION_LABEL[c]).join(', ')})` : ` (< ${PASS.overall})`}`}</td></tr>
-                  ); })}</tbody></table>
-                <p className="sw-small">Submitted {new Date(done.submitted_at).toLocaleString()} by {done.reviewer.name} · scores are final (write-once).{msg ? ` ${msg}` : ''}</p>
-                {rv ? <details open={!rv.mapping}><summary>Key as written (source of truth{rv.mapping ? '; the “Was” column is read from it' : ''})</summary><pre className="sl-raw">{JSON.stringify(rv.key, null, 1)}</pre></details> : null}
-                {rv?.level_per_letter ? <details><summary>Per-letter level match (sealed until now)</summary><pre className="sl-raw">{JSON.stringify(rv.level_per_letter, null, 1)}</pre></details> : null}
-              </div>
-            ) : (
-              <>
-                <div className="sl-form">
-                  {b.letters.map((L) => {
-                    const x = { ...emptyLetter(), ...(d[L] ?? {}) };
-                    const p = csiPass(x.scores);
-                    return (
-                      <fieldset key={L} className="sl-letterform">
-                        <legend><button type="button" className="sl-letter" aria-pressed={cur?.key === `b:${b.set_id}:${L}`} onClick={() => select(blindSrc(b, L))}>{L}</button> CSI <b className="num">{p.index == null ? '—' : p.index.toFixed(1)}</b>{p.pass == null ? <span> (rate all 8)</span> : <span data-pass={p.pass ? '1' : '0'}> {p.pass ? 'meets the pass rule' : 'below the pass rule'}</span>}</legend>
-                        {CRITERIA.map((c) => (
-                          <div key={c} className="sl-crit">
-                            <label htmlFor={`sl-${b.set_id}-${L}-${c}`}>{CRITERION_LABEL[c]} <i>{WEIGHTS[c]}</i></label>
-                            <input id={`sl-${b.set_id}-${L}-${c}`} type="number" inputMode="decimal" min={0} max={10} step={0.5} placeholder="0–10" value={x.scores[c] ?? ''}
-                              onChange={(e) => { const raw = e.target.value; const n = raw === '' ? undefined : Math.max(0, Math.min(10, Math.round(Number(raw) * 2) / 2)); patch(b.set_id, L, (y) => { const s = { ...y.scores }; if (n == null || !Number.isFinite(n)) delete s[c]; else s[c] = n; return { ...y, scores: s }; }); }} />
-                            <input type="text" aria-label={`${L} ${CRITERION_LABEL[c]} note`} placeholder="note" maxLength={600} value={x.notes[c] ?? ''} onChange={(e) => patch(b.set_id, L, (y) => ({ ...y, notes: { ...y.notes, [c]: e.target.value } }))} />
-                          </div>
-                        ))}
-                        <div className="sl-devices">{DEVICES.map((dv) => <label key={dv}><input type="checkbox" checked={Boolean(x.listened_on[dv])} onChange={(e) => patch(b.set_id, L, (y) => ({ ...y, listened_on: { ...y.listened_on, [dv]: e.target.checked } }))} /> {dv}</label>)}</div>
-                        <div className="sl-tc">
-                          <button type="button" className="fg-btn sm" onClick={() => patch(b.set_id, L, (y) => ({ ...y, timecoded_notes: [...y.timecoded_notes, { at: clock(el.current?.currentTime ?? 0), note: '' }] }))}>+ note at {clock(t)}</button>
-                          {x.timecoded_notes.map((n, i) => (
-                            <div key={i} className="sl-tcrow"><code>{n.at}</code><input type="text" aria-label={`${L} note at ${n.at}`} value={n.note} maxLength={400} onChange={(e) => patch(b.set_id, L, (y) => ({ ...y, timecoded_notes: y.timecoded_notes.map((m, j) => (j === i ? { ...m, note: e.target.value } : m)) }))} />
-                              <button type="button" className="fg-btn sm ghost" aria-label="Remove note" onClick={() => patch(b.set_id, L, (y) => ({ ...y, timecoded_notes: y.timecoded_notes.filter((_, j) => j !== i) }))}>×</button></div>
-                          ))}
-                        </div>
-                      </fieldset>
-                    );
-                  })}
+            <div className="sl-quick">
+              {CRITERIA.map((c) => (
+                <div key={c} className="sl-qrow">
+                  <label htmlFor={`sl-${b.set_id}-${L}-${c}`}>{CRITERION_LABEL[c]}</label>
+                  <input id={`sl-${b.set_id}-${L}-${c}`} type="range" min={0} max={10} step={0.5} value={x.scores[c] ?? 5} data-set={typeof x.scores[c] === 'number' ? '1' : '0'}
+                    onChange={(e) => { const n = Number(e.target.value); patch(b.set_id, L, (y) => ({ ...y, scores: { ...y.scores, [c]: n } })); }}
+                    onClick={(e) => { const n = Number((e.target as HTMLInputElement).value); patch(b.set_id, L, (y) => ({ ...y, scores: { ...y.scores, [c]: n } })); }} />
+                  <b className="num">{typeof x.scores[c] === 'number' ? x.scores[c] : '—'}</b>
                 </div>
-                <div className="sw-row sl-submit">
-                  <span className="sw-small">Draft saved in this browser. Scores are yours only: nothing is pre-filled and nothing is sent until you submit.</span>
-                  {!doc.can_submit ? <span className="sw-small">Submitting is for a staff admin.</span>
-                    : confirm === b.set_id ? (<>
-                      <b>Submit final scores for {b.letters.join('/')}? They can’t be changed after the key is revealed.</b>
-                      <button type="button" className="fg-btn" disabled={busy} onClick={() => submit(b)}>{busy ? 'Submitting…' : 'Yes, submit and reveal'}</button>
-                      <button type="button" className="fg-btn ghost" onClick={() => setConfirm(null)}>Cancel</button></>)
-                      : <button type="button" className="fg-btn" disabled={!complete} title={complete ? '' : 'Rate all 8 criteria for every letter first'} onClick={() => setConfirm(b.set_id)}>Submit scores</button>}
-                  {msg ? <em className="sl-err">{msg}</em> : null}
-                </div>
-              </>
-            )}
+              ))}
+            </div>
+            <div className="sl-notes">
+              <input type="text" placeholder={`Note on ${L} at ${clock(t)} (Enter to add)`} maxLength={400}
+                onKeyDown={(e) => { const v = e.currentTarget.value.trim(); if (e.key === 'Enter' && v) { const at = clock(el.current?.currentTime ?? 0); patch(b.set_id, L, (y) => ({ ...y, timecoded_notes: [...y.timecoded_notes, { at, note: v }] })); e.currentTarget.value = ''; } }} />
+              {x.timecoded_notes.map((n, k) => <span key={k} className="sl-note"><code>{n.at}</code> {n.note} <button type="button" aria-label="Remove note" onClick={() => patch(b.set_id, L, (y) => ({ ...y, timecoded_notes: y.timecoded_notes.filter((_, j) => j !== k) }))}>×</button></span>)}
+            </div>
+            <div className="sw-row sl-submit">
+              {complete(b) ? (doc.can_submit
+                ? <button type="button" className="fg-btn" disabled={busy} onClick={() => submit(b)}>{busy ? 'Submitting…' : `Submit ${b.letters.join('/')} and reveal`}</button>
+                : <span className="sw-small">Submitting is for a staff admin.</span>)
+                : <span className="sw-small">Move every slider for each letter (A/B/C above), then Submit appears. Your draft saves as you go.</span>}
+              {msg ? <em className="sl-err">{msg}</em> : null}
+            </div>
           </div>
         );
+      })() : null}
+
+      {/* ---------------- results: one line per scored set */}
+      {doneBlind.map((b) => {
+        const done = b.submitted!; const rv = doc.reveal?.[b.set_id];
+        return (
+          <details key={b.set_id} className="sl-result">
+            <summary><b>{b.title}</b> · {b.letters.map((L) => `${L} ${rv?.mapping?.[L] ?? '?'} ${done.letters[L].index.toFixed(1)}`).join(' · ')}</summary>
+            <table className="sl-sheet"><thead><tr><th>Letter</th><th>Was</th>{CRITERIA.map((c) => <th key={c} title={CRITERION_LABEL[c]}>{CRITERION_LABEL[c]} <i>{WEIGHTS[c]}</i></th>)}<th>CSI</th></tr></thead>
+              <tbody>{b.letters.map((L) => { const x = done.letters[L]; return (
+                <tr key={L}><th>{L}</th><td><b>{rv?.mapping?.[L] ?? '—'}</b></td>
+                  {CRITERIA.map((c) => <td key={c} className="num" data-low={x.scores[c] < PASS.each ? '1' : '0'} title={x.notes?.[c] ?? ''}>{x.scores[c]}</td>)}
+                  <td className="num"><b>{x.index.toFixed(1)}</b></td></tr>
+              ); })}</tbody></table>
+            <p className="sw-small">Scored {new Date(done.submitted_at).toLocaleString()} by {done.reviewer.name}. Notes: {b.letters.flatMap((L) => Object.values(done.letters[L].notes ?? {}).map((n) => `${L}: ${n}`)).join(' · ') || 'none'}</p>
+          </details>
+        );
       })}
+
+      {/* ---------------- everything else, folded */}
+      <details className="sl-more" open={!openBlind.length && !doneBlind.length}>
+        <summary>All versions and soundtrack takes</summary>
+        <div className="sl-rack" role="group" aria-label="Score versions">
+          <div className="sl-chips">
+            {playable.map((i) => { const s = srcFor(i)!; return (
+              <button key={i.id} type="button" className="sl-chip" aria-pressed={cur?.key === s.key} onClick={() => select(s, { play: true })}><b>{i.label}</b>{i.internal_control ? <em>internal control</em> : null}</button>
+            ); })}
+          </div>
+          {doc.takes.length ? (
+            <div className="sl-chips">
+              {doc.takes.map((tk) => { const s = takeSrc(tk); return (
+                <button key={tk.id} type="button" className="sl-chip" aria-pressed={cur?.key === s.key} onClick={() => select(s, { play: true })}><b>{tk.title ?? tk.id}</b><span>{tk.take ?? tk.id}</span></button>
+              ); })}
+            </div>) : null}
+          <label className="sl-pic"><input type="checkbox" checked={picture} onChange={(e) => setPicture(e.target.checked)} /> Show picture with versions</label>
+          {sealed.length ? <span className="sw-small">{sealed.map((i) => i.label).join(', ')} play by name after its blind set is scored.</span> : null}
+        </div>
+      </details>
     </section>
   );
 }
