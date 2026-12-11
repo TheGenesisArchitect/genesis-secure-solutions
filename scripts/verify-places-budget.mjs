@@ -100,6 +100,7 @@ try {
   await setBudget(Math.max(0, Math.floor(S / 100) - 1), 0);
   const link = must(await db.auth.admin.generateLink({ type: 'magiclink', email: OPS }), 'browser link');
   const port = 9551, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'genovus-verify-'));
+process.on('exit', () => { try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} });   // the headless Chrome profile is throwaway (58 piled up in Temp)
   chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
   let list; for (let i = 0; i < 60; i++) { try { list = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (list.find((x) => x.type === 'page')) break; } catch {} await sleep(250); }
   ws = new WebSocket(list.find((x) => x.type === 'page').webSocketDebuggerUrl);

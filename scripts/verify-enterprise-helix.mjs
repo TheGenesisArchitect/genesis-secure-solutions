@@ -74,6 +74,7 @@ check(anon.status === 403, 'Enterprise Helix refuses a signed-out request');
 
 const CH = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const port = 9494, profile = fs.mkdtempSync(path.join(os.tmpdir(), 'genovus-verify-'));
+process.on('exit', () => { try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} });   // the headless Chrome profile is throwaway (58 piled up in Temp)
 const chrome = spawn(CH, ['--headless=new', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 let list; for (let i = 0; i < 60; i++) { try { list = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (list.find((x) => x.type === 'page')) break; } catch {} await sleep(250); }
 const ws = new WebSocket(list.find((x) => x.type === 'page').webSocketDebuggerUrl);

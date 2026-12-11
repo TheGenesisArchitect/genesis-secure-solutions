@@ -29,6 +29,7 @@ const dev = spawn('npx', ['next', 'dev', ...(process.env.FG_WEBPACK ? ['--webpac
 for (let i = 0; i < 400 && !(await up()); i++) await sleep(1000);
 const CH = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const cport = Number(process.env.FG_CDP || 9561), profile = fs.mkdtempSync(path.join(os.tmpdir(), 'genovus-verify-'));
+process.on('exit', () => { try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch {} });   // the headless Chrome profile is throwaway (58 piled up in Temp)
 const chrome = spawn(CH, ['--headless=new', '--hide-scrollbars', '--autoplay-policy=no-user-gesture-required', '--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', `--remote-debugging-port=${cport}`, `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 let tabs; for (let i = 0; i < 60; i++) { try { tabs = await (await fetch(`http://127.0.0.1:${cport}/json`)).json(); if (tabs.find((x) => x.type === 'page')) break; } catch {} await sleep(250); }
 const ws = new WebSocket(tabs.find((x) => x.type === 'page').webSocketDebuggerUrl);
