@@ -10,7 +10,7 @@ import { requireStaff } from '@/lib/session';
 import { listMotionProjects, KINDS, STATUS_LABEL, type MotionProject } from '@/lib/motion-projects';
 import { ProjectDrawer } from '@/components/motion/ProjectDrawer';
 import { HallTab } from '@/components/datacenter/HallTab';
-import type { HallData, HallProject } from '@/lib/datacenter';
+import { hallData } from '@/lib/datacenter';
 import { ProjectFrame } from '@/components/motion/ProjectFrame';
 import { loadIntel, usd, pct, type DataCenterIntel, type DCProject, type Recipe, type Scorecard, type ScopeResult } from '@/lib/datacenter';
 
@@ -266,19 +266,6 @@ function ProjectDetail({ p, d, hideHeader }: { p: DCProject; d: DataCenterIntel;
       </Panel>
     </>
   );
-}
-
-const HALL_STATUS: Record<string, string> = { intake: 'intake', scoping: 'intake', launched: 'active', production: 'active', delivered: 'done', paused: 'paused', archived: 'archived' };
-function hallData(h: HallData, registry: MotionProject[]): HallData {
-  const bySlug = new Map(h.projects.map((p) => [p.slug, p]));
-  const projects: HallProject[] = h.projects.map((p) => {
-    const r = registry.find((x) => x.slug === p.slug);
-    return r ? { ...p, title: r.title, status: HALL_STATUS[r.status] ?? p.status, budget_cap_usd: r.budget_cap_usd ?? p.budget_cap_usd } : p;
-  });
-  for (const r of registry) if (!bySlug.has(r.slug)) projects.push({ slug: r.slug, title: r.title, kind: r.kind, status: HALL_STATUS[r.status] ?? 'intake', started: r.launched_at?.slice(0, 10) ?? null,
-    budget_cap_usd: r.budget_cap_usd, sessions: 0, gpu_hours: 0, gpu_usd: 0, other_usd: 0, total_usd: 0, budget_used: 0, clips: 0, judged: 0, keep_rate: null, first_pass_yield: null,
-    approved_s: 0, cacs: null, last_activity: r.updated_at.slice(0, 10), deliveries: [], gpu_classes: [], recipes: r.frame?.recipes ?? [], scorecards: [], scopes: [] });
-  return { ...h, projects: projects.filter((p) => p.status !== 'archived') };
 }
 
 function RegistryHeader({ r }: { r: MotionProject }) {

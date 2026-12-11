@@ -2,6 +2,7 @@
 // library and project ledgers, published by genovus-studio-intel/publish.py to private Blob (datacenter/intel.json).
 // This public repository holds only the code; the numbers, client names and recipes are private studio IP.
 import { get } from '@vercel/blob';
+import type { MotionProject } from './motion-projects';
 
 export type Scorecard = {
   file: string; project: string | null; piece: string | null; version: string | null; date: string | null; reviewer: string | null;
@@ -78,3 +79,17 @@ export async function loadIntel(): Promise<DataCenterIntel | null> {
 
 export const usd = (n: number | null | undefined, dp = 2) => (n == null ? '-' : `$${n.toFixed(dp)}`);
 export const pct = (r: number | null | undefined) => (r == null ? '-' : `${Math.round(r * 100)}%`);
+
+const HALL_STATUS: Record<string, string> = { intake: 'intake', scoping: 'intake', launched: 'active', production: 'active', delivered: 'done', paused: 'paused', archived: 'archived' };
+/** The published Hall merged with the live project registry (titles, status, caps; registry-only projects added). */
+export function hallData(h: HallData, registry: MotionProject[]): HallData {
+  const bySlug = new Map(h.projects.map((p) => [p.slug, p]));
+  const projects: HallProject[] = h.projects.map((p) => {
+    const r = registry.find((x) => x.slug === p.slug);
+    return r ? { ...p, title: r.title, status: HALL_STATUS[r.status] ?? p.status, budget_cap_usd: r.budget_cap_usd ?? p.budget_cap_usd } : p;
+  });
+  for (const r of registry) if (!bySlug.has(r.slug)) projects.push({ slug: r.slug, title: r.title, kind: r.kind, status: HALL_STATUS[r.status] ?? 'intake', started: r.launched_at?.slice(0, 10) ?? null,
+    budget_cap_usd: r.budget_cap_usd, sessions: 0, gpu_hours: 0, gpu_usd: 0, other_usd: 0, total_usd: 0, budget_used: 0, clips: 0, judged: 0, keep_rate: null, first_pass_yield: null,
+    approved_s: 0, cacs: null, last_activity: r.updated_at.slice(0, 10), deliveries: [], gpu_classes: [], recipes: r.frame?.recipes ?? [], scorecards: [], scopes: [] });
+  return { ...h, projects: projects.filter((p) => p.status !== 'archived') };
+}

@@ -242,6 +242,14 @@ fs.writeFileSync(path.join(OUT, 'fg-swis-390.png'), Buffer.from((await cdp('Page
 await go('/console/enterprise/client'); await sleep(800);
 check(await ev(`document.documentElement.scrollWidth <= 392 && getComputedStyle(document.querySelector('.pg-tree')).display === 'none' && getComputedStyle(document.querySelector('.pg-treeselect')).display !== 'none'`), `Project Grid at 390 px: tree collapses to a select, no sideways scroll (${await ev('document.documentElement.scrollWidth')})`);
 fs.writeFileSync(path.join(OUT, 'fg-client-390.png'), Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+// Data Center room (2026-12-11): the Hall and the execution tiles live inside the console, not a link out to Classic
+await cdp('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await go('/console/enterprise/data');
+check(await waitFor(`document.querySelectorAll('.dcr-tile').length >= 4`), `Data Center room: execution tiles render (${await ev(`document.querySelectorAll('.dcr-tile').length`)})`);
+check(await waitFor(`!!document.querySelector('.dcr-hall .hall-canvas canvas')`), 'Data Center room: the 3D Hall mounts inside the console');
+check(await ev(`location.pathname === '/console/enterprise/data' && ![...document.querySelectorAll('.fg-instrument > header')].some((h) => /^Room/.test(h.innerText))`), 'Data Center room stays in the Enterprise console (no link-out card)');
+await sleep(1500); await shot('fg-datacenter');
+check((await fetch(`${ORIGIN}/api/console/datacenter`)).status === 401, 'signed-out Data Center API returns 401');
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await go('/console/enterprise/agents'); await sleep(1200);
 check(await ev(`document.getAnimations().filter((a) => a.playState === 'running').length`) === 0, 'reduced motion: no running animations');

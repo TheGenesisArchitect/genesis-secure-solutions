@@ -8,12 +8,14 @@ import { useRouter } from 'next/navigation';
 
 type HallApp = { setLens: (slug: string | null) => void; setMode: (m: 'map' | 'walk') => void; dispose: () => void };
 
-export function HallTab({ data, dataKey, project }: { data: unknown; dataKey: string; project?: string | null }) {
+// onProject: when given (the Enterprise room), a pick inside the Hall is handed back instead of changing the address.
+export function HallTab({ data, dataKey, project, onProject }: { data: unknown; dataKey: string; project?: string | null; onProject?: (slug: string | null) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const app = useRef<HallApp | null>(null);
   const router = useRouter();
   const first = useRef(project ?? null); first.current = project ?? null;
   const latest = useRef(data); latest.current = data;
+  const pick = useRef(onProject); pick.current = onProject;
 
   useEffect(() => {
     let alive = true;
@@ -21,7 +23,7 @@ export function HallTab({ data, dataKey, project }: { data: unknown; dataKey: st
       if (!alive || !root.current) return;
       app.current = mountHallApp(root.current, latest.current, {
         project: first.current,
-        onProject: (slug: string | null) => router.replace(slug ? `/console/datacenter?tab=hall&project=${slug}` : '/console/datacenter?tab=hall', { scroll: false }),
+        onProject: (slug: string | null) => pick.current ? pick.current(slug) : router.replace(slug ? `/console/datacenter?tab=hall&project=${slug}` : '/console/datacenter?tab=hall', { scroll: false }),
       }) as HallApp;
     });
     return () => { alive = false; app.current?.dispose(); app.current = null; };
