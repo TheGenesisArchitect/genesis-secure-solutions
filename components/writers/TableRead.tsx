@@ -1,9 +1,12 @@
 'use client';
 // The table read: the full read (one file, chapters seek inside it) or, when there is no full file, one file per
 // scene. The scene playing is highlighted. Native controls plus real buttons keep it all keyboard accessible.
+// With a full read AND a script (read.script), the Read along panel sits beside the player (stacked under it on
+// narrow screens) and follows this same <audio>; there is never a second audio element.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RoomManifest } from '@/lib/writers';
 import { clock, mediaUrl, minutes, numberWord } from './shared';
+import { ReadAlong } from './ReadAlong';
 
 type Scene = RoomManifest['scenes'][number];
 
@@ -23,6 +26,8 @@ export function TableRead({ m }: { m: RoomManifest }) {
     : chapter;
 
   const playable = (s: Scene) => (full ? true : chapterMedia.has(s.n));
+  // the script's times are full-read seconds: no full read, no read-along (older manifests have no script either)
+  const scriptPath = full && m.read.script?.path ? m.read.script.path : null;
 
   useEffect(() => {
     // Per-scene mode: after the source changes, start the newly chosen chapter.
@@ -74,7 +79,7 @@ export function TableRead({ m }: { m: RoomManifest }) {
   }
 
   return (
-    <section className="wr-card wr-player" aria-labelledby="wr-read" id="listen">
+    <section className={`wr-card wr-player${scriptPath ? ' has-script' : ''}`} aria-labelledby="wr-read" id="listen">
       <div className="wr-head">
         <div>
           <p className="wr-eyebrow">Table read</p>
@@ -85,60 +90,66 @@ export function TableRead({ m }: { m: RoomManifest }) {
         </span>
       </div>
 
-      {src ? (
-        <audio
-          ref={audio}
-          src={src}
-          controls
-          preload="metadata"
-          aria-label={full ? 'Full table read' : `Table read, scene ${chapter}`}
-          onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onEnded={onEnded}
-        />
-      ) : null}
+      <div className={scriptPath ? 'wr-read-grid' : 'wr-read-solo'}>
+        <div className="wr-read-player">
+          {src ? (
+            <audio
+              ref={audio}
+              src={src}
+              controls
+              preload="metadata"
+              aria-label={full ? 'Full table read' : `Table read, scene ${chapter}`}
+              onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onEnded={onEnded}
+            />
+          ) : null}
 
-      <div className="wr-now" aria-live="polite">
-        {currentScene ? (
-          <>
-            <span className="wr-eyebrow">{playing ? 'Now playing' : 'Paused at'}</span>
-            <b>{currentScene.title}</b>
-            {full ? <span className="mono wr-muted">{clock(time)}</span> : null}
-          </>
-        ) : null}
-      </div>
-
-      <div className="wr-chapters">
-        {byAct.map((g) => (
-          <div key={g.act} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {g.act ? <h3>Act {numberWord(g.act)}</h3> : null}
-            <ol>
-              {g.scenes.map((s) => {
-                const on = s.n === current;
-                return (
-                  <li key={s.n}>
-                    <button
-                      type="button"
-                      className="wr-chap"
-                      aria-current={on ? 'true' : undefined}
-                      disabled={!playable(s)}
-                      onClick={() => go(s)}
-                      aria-label={`Play scene ${s.n}: ${s.title}, starts at ${clock(s.start_s)}`}
-                    >
-                      <span className="n">
-                        {on && playing ? <span className="eq" aria-hidden="true"><i /><i /><i /></span> : null}
-                        Sc {s.n}
-                      </span>
-                      <span className="t">{s.title}</span>
-                      <span className="time">{clock(s.start_s)} · {clock(Math.max(0, s.end_s - s.start_s))}</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
+          <div className="wr-now" aria-live="polite">
+            {currentScene ? (
+              <>
+                <span className="wr-eyebrow">{playing ? 'Now playing' : 'Paused at'}</span>
+                <b>{currentScene.title}</b>
+                {full ? <span className="mono wr-muted">{clock(time)}</span> : null}
+              </>
+            ) : null}
           </div>
-        ))}
+        </div>
+
+        {scriptPath ? <ReadAlong audio={audio} roomId={m.roomId} path={scriptPath} scenes={m.scenes} /> : null}
+
+        <div className="wr-chapters">
+          {byAct.map((g) => (
+            <div key={g.act} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {g.act ? <h3>Act {numberWord(g.act)}</h3> : null}
+              <ol>
+                {g.scenes.map((s) => {
+                  const on = s.n === current;
+                  return (
+                    <li key={s.n}>
+                      <button
+                        type="button"
+                        className="wr-chap"
+                        aria-current={on ? 'true' : undefined}
+                        disabled={!playable(s)}
+                        onClick={() => go(s)}
+                        aria-label={`Play scene ${s.n}: ${s.title}, starts at ${clock(s.start_s)}`}
+                      >
+                        <span className="n">
+                          {on && playing ? <span className="eq" aria-hidden="true"><i /><i /><i /></span> : null}
+                          Sc {s.n}
+                        </span>
+                        <span className="t">{s.title}</span>
+                        <span className="time">{clock(s.start_s)} · {clock(Math.max(0, s.end_s - s.start_s))}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );

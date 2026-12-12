@@ -109,6 +109,48 @@
 .wr-chap .eq i:nth-child(2){animation-delay:.2s}.wr-chap .eq i:nth-child(3){animation-delay:.4s}
 @keyframes wr-eq{0%,100%{height:3px}50%{height:12px}}
 @media (prefers-reduced-motion:reduce){.wr-chap .eq i{animation:none;height:8px}.wr-script{transition:none}}
+/* table read layout + read along (components/writers/ReadAlong.tsx) */
+.wr-player{container-type:inline-size}
+.wr-read-solo{display:flex;flex-direction:column;gap:16px}
+.wr-read-player{display:flex;flex-direction:column;gap:12px;min-width:0}
+.wr-read-grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr);grid-template-areas:"player" "script" "chapters"}
+.wr-read-grid>.wr-read-player{grid-area:player}
+.wr-read-grid>.ra{grid-area:script}
+.wr-read-grid>.wr-chapters{grid-area:chapters}
+@container (min-width:820px){
+  .wr-read-grid{grid-template-columns:minmax(270px,340px) minmax(0,1fr);grid-template-rows:auto 1fr;grid-template-areas:"player script" "chapters script";column-gap:22px;align-items:start}
+  .wr-read-grid>.ra{height:clamp(460px,74vh,780px)}
+}
+.ra{height:min(64dvh,620px);min-height:360px;display:flex;flex-direction:column;border:1px solid var(--wr-edge);border-radius:14px;background:#111318;overflow:hidden;min-width:0}
+.ra-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px 10px 16px;border-bottom:1px solid var(--wr-edge);background:#14161c}
+.ra-where{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ra-where b{font:700 15px/1.3 var(--display);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ra-where b .wr-muted{font-weight:500}
+.ra-play{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--wr-orange);color:#fff;font:700 15px/1 var(--body);cursor:pointer;display:grid;place-items:center}
+.ra-play:hover{background:#f06516}
+.ra-play[disabled]{opacity:.5;cursor:default}
+.ra-body{position:relative;flex:1;min-height:0}
+.ra-scroll{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;padding:10px 10px 45%;scrollbar-color:#3a3f4a transparent}
+.ra-lines{list-style:none;margin:0 auto;padding:0;max-width:74ch;display:flex;flex-direction:column;gap:2px}
+.ra-hit{position:relative;display:block;width:100%;text-align:left;font:16px/1.55 var(--body);color:#d9dbe0;background:transparent;border:0;border-left:3px solid transparent;border-radius:10px;padding:8px 12px;cursor:pointer;overflow:hidden}
+.ra-hit:hover{background:rgba(255,255,255,.04)}
+.ra-who{display:block;font:500 12px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;margin-bottom:2px}
+.ra-amp{color:#8f949e}
+.ra-text{display:block;overflow-wrap:anywhere}
+.ra-row.direction .ra-hit{font-style:italic;color:#a3a8b3;padding-left:2.4em;font-size:15px}
+.ra-row.heading{margin-top:22px}
+.ra-row.heading:first-child{margin-top:0}
+.ra-row.heading .ra-hit{font:500 12.5px/1.4 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--wr-orange-hi)}
+.ra-readas{display:block;margin-top:3px;font:italic 12.5px/1.45 var(--body);color:#8f949e}
+.ra-hit.is-on{background:var(--wr-warm);border-left-color:var(--wr-orange);color:var(--wr-cream)}
+.ra-row.direction .ra-hit.is-on{color:#e6dccf}
+.ra-hit.is-on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:linear-gradient(90deg,var(--wr-orange),#ffa31a);transform-origin:left;transform:scaleX(var(--ra-p,0))}
+.ra-state{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px}
+.ra-state p{margin:0}
+.ra-back{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:9px 16px;border-radius:999px;border:1px solid rgba(232,89,12,.7);background:rgba(20,22,28,.94);color:var(--wr-cream);font:700 14px/1 var(--body);cursor:pointer;box-shadow:0 10px 30px rgba(0,0,0,.5);white-space:nowrap}
+.ra-back:hover{border-color:var(--wr-orange-hi)}
+@media (prefers-reduced-motion:reduce){.ra-hit.is-on::after{display:none}.ra-hit{transition:none}}
+@media (max-width:640px){.ra-hit{font-size:15.5px}.ra-row.direction .ra-hit{padding-left:1.4em}}
 .wr-feature{border-radius:16px;padding:18px;background:linear-gradient(150deg,#2d1d10,#1a1511);border:1px solid rgba(232,89,12,.6);display:flex;flex-direction:column;gap:10px}
 .wr-feature h3{margin:0;font-size:19px}
 .wr-new{display:inline-flex;align-self:flex-start;font:500 11px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:#fff;background:var(--wr-orange);padding:6px 9px;border-radius:999px}

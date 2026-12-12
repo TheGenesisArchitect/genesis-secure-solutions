@@ -24,6 +24,8 @@ export default async function WritersRoom({ params }: { params: Promise<{ room: 
   if (!(await canOpen(v, room))) notFound();
   const [m, state] = await Promise.all([loadManifest(room), loadWriterState(room)]);
   if (!m) notFound();
+  // With a read-along the table read gets the full width (player + script side by side); otherwise it keeps its column.
+  const readAlong = Boolean(m.read.full && m.read.script?.path);
 
   return (
     <div className="wr">
@@ -53,9 +55,11 @@ export default async function WritersRoom({ params }: { params: Promise<{ room: 
             </div>
           </section>
 
+          {readAlong ? <TableRead m={m} /> : null}
+
           <div className="wr-cols">
             <div className="wide">
-              <TableRead m={m} />
+              {readAlong ? null : <TableRead m={m} />}
               <FoleyFeature m={m} />
               <Cast m={m} />
               <PressBoard m={m} />

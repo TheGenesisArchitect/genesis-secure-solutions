@@ -2,7 +2,7 @@
 // CSRF (Origin + JSON), the upload invite gate, byte-level type checks, SHA-256 and the receipt (ET time, no email out),
 // and the staff inbox. Synthetic room and viewers; no server, no network, no Blob.
 //   node scripts/test-writers.mts
-import { listedPaths, emailInAccess, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, type RoomManifest, type AccessDoc } from '../lib/writers-core.ts';
+import { listedPaths, emailInAccess, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, type RoomManifest, type AccessDoc } from '../lib/writers-core.ts';
 import {
   resolveMediaPath, validateAction, applyAction, formatET, makeUploadId, checkScript, sha256Hex, buildReceipt, publicReceipt, sameOrigin, cleanRange,
   mediaGET, stateGET, statePOST, uploadPOST, inboxGET, UPLOAD_ID, type Deps, type Receipt, type RoomState,
@@ -28,6 +28,39 @@ const M: RoomManifest = {
 // ---------------------------------------------------------------- pure: allowlist
 const lp = listedPaths(M);
 check(lp.size === 7 && lp.has('covers/cv1_t.webp') && lp.has('read/s01.m4a'), 'listedPaths: every manifest media ref (7)');
+// read.script (read-along) is optional: an older manifest without it still lists exactly its 7 paths (above)
+const MS = { ...M, read: { ...M.read, script: ref('read/script.json', 'application/json') } } as RoomManifest;
+const lps = listedPaths(MS);
+check(lps.size === 8 && lps.get('read/script.json')?.type === 'application/json', 'listedPaths: read.script listed when present (8)');
+check(resolveMediaPath(MS, 'read/script.json')?.key === `writers/rooms/${ROOM}/media/read/script.json` && resolveMediaPath(M, 'read/script.json') === null, 'read.script: served only when the manifest lists it');
+check(listedPaths({ ...M, read: { ...M.read, script: undefined } } as RoomManifest).size === 7, 'listedPaths: read.script undefined -> ignored');
+
+// ---------------------------------------------------------------- pure: read-along finder + script parsing
+const st = [0.4, 3.43, 21.18, 27.57, 27.57, 30.12];
+check(activeLineIndex([], 5) === -1 && activeLineIndex(st, NaN) === -1 && activeLineIndex(st, Infinity) === -1, 'activeLineIndex: empty / NaN / Infinity -> -1');
+check(activeLineIndex(st, 0) === -1 && activeLineIndex(st, 0.39) === -1, 'activeLineIndex: before the first line -> -1');
+check(activeLineIndex(st, 0.4) === 0 && activeLineIndex(st, 21.18) === 2, 'activeLineIndex: exactly on a start -> that line');
+check(activeLineIndex(st, 20.9) === 1, 'activeLineIndex: in the gap between lines -> holds the previous line');
+check(activeLineIndex(st, 27.57) === 4 && activeLineIndex(st, 28) === 4, 'activeLineIndex: equal starts -> the last of them');
+check(activeLineIndex(st, 9999) === 5 && activeLineIndex([7], 7) === 0 && activeLineIndex([7], 6.99) === -1, 'activeLineIndex: after the last / single line');
+const many = Array.from({ length: 1032 }, (_, k) => k * 4.79);
+check(many.every((t, k) => activeLineIndex(many, t + 0.01) === k && activeLineIndex(many, t - 0.01) === k - 1), 'activeLineIndex: matches a linear scan on 1,032 lines');
+check(parseScript(null) === null && parseScript({ schema: 'writers.script/2', lines: [] }) === null && parseScript({ schema: 'writers.script/1', lines: [] }) === null, 'parseScript: wrong schema / no lines -> null');
+const ps = parseScript({
+  schema: 'writers.script/1',
+  characters: [{ id: 'a', name: 'Ann', color: '#7cc4ff' }, { id: 'b', name: 'Bo', color: 'red' }, { name: 'no id' }],
+  lines: [
+    { i: 2, scene: 1, kind: 'line', who: ['a'], text: 'Second', start: 5, end: 6 },
+    { i: 1, scene: 1, kind: 'heading', who: ['narrator'], text: 'Act One. Scene One.', start: 0.4, end: 2 },
+    { i: 3, scene: 1, kind: 'line', who: ['b', 7], text: 'Do what ,Barb?', start: 7, end: 8, read_as: 'Do what, Barb?' },
+    { i: 4, scene: 1, kind: 'line', who: ['a'], text: 'Same', start: 9, end: 10, read_as: 'Same' },
+    { i: 5, text: '  ', start: 11 }, { i: 6, text: 'bad time', start: 'x' }, 'junk',
+  ],
+});
+check(!!ps && ps.lines.length === 4 && ps.lines.map((l) => l.i).join() === '1,2,3,4', 'parseScript: bad rows dropped, rows sorted by start');
+check(!!ps && ps.characters.length === 2 && ps.characters[1].color === '#a9aeb8' && ps.lines[2].who.join() === 'b', 'parseScript: bad colour -> neutral, non-string ids dropped');
+check(!!ps && ps.lines[2].read_as === 'Do what, Barb?' && ps.lines[2].text === 'Do what ,Barb?' && !('read_as' in ps.lines[3]), "parseScript: writer's text kept, read_as only when it differs");
+
 check(resolveMediaPath(M, 'covers/cv1.png')?.key === `writers/rooms/${ROOM}/media/covers/cv1.png` && resolveMediaPath(M, 'covers/cv1.png')?.type === 'image/png', 'listed path -> media key + manifest type');
 check(resolveMediaPath(M, 'covers/cv9.png') === null, 'unlisted path -> null');
 check(resolveMediaPath(M, '../manifest.json') === null && resolveMediaPath(M, '/covers/cv1.png') === null && resolveMediaPath(M, '') === null, 'traversal / absolute / empty -> null');

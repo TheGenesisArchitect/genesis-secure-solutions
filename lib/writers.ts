@@ -12,8 +12,8 @@ import { get, put } from '@vercel/blob';
 import { homeFor, type Viewer } from './session';
 import { ROOM_ID, STATE_KEY, manifestKey, stateKey, emailInAccess, type AccessDoc, type RoomManifest } from './writers-core';
 
-export { ROOM_ID, manifestKey, mediaKey, stateKey, inboxSourceKey, inboxReceiptKey, listedPaths, emailInAccess, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE } from './writers-core';
-export type { Tier, MediaRef, RoomManifest, AccessDoc } from './writers-core';
+export { ROOM_ID, manifestKey, mediaKey, stateKey, inboxSourceKey, inboxReceiptKey, listedPaths, emailInAccess, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE } from './writers-core';
+export type { Tier, MediaRef, RoomManifest, AccessDoc, ReadScript, ScriptLine, ScriptCharacter } from './writers-core';
 
 async function readJson<T>(key: string): Promise<T | null> {
   try {
