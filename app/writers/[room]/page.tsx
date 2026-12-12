@@ -1,0 +1,77 @@
+// The Writer's Room for one script: cover, table read, cast, Printing Press, Copilot, script health and cover choice.
+// Only the writer(s) on the access list and staff may open it; anyone else gets a plain 404.
+import { notFound } from 'next/navigation';
+import { requireViewer } from '@/lib/session';
+import { canOpen, loadManifest } from '@/lib/writers';
+import { loadWriterState } from '@/components/writers/data';
+import { WritersHeader } from '@/components/writers/WritersHeader';
+import { RoomStateProvider, OneSoundAtATime } from '@/components/writers/RoomState';
+import { HeroCover, CoverChoice } from '@/components/writers/Covers';
+import { TableRead, FoleyFeature } from '@/components/writers/TableRead';
+import { Cast } from '@/components/writers/Cast';
+import { PressBoard } from '@/components/writers/Press';
+import { Copilot } from '@/components/writers/Copilot';
+import { ScriptHealth } from '@/components/writers/ScriptHealth';
+import { KIND_LABEL, shortSha } from '@/components/writers/shared';
+import '../writers.css';
+
+export const metadata = { title: "Writer's Room", robots: { index: false, follow: false } };
+export const dynamic = 'force-dynamic';
+
+export default async function WritersRoom({ params }: { params: Promise<{ room: string }> }) {
+  const v = await requireViewer();
+  const { room } = await params;
+  if (!(await canOpen(v, room))) notFound();
+  const [m, state] = await Promise.all([loadManifest(room), loadWriterState(room)]);
+  if (!m) notFound();
+
+  return (
+    <div className="wr">
+      <WritersHeader current="room" label={m.title} staff={!!v.staff} />
+      <RoomStateProvider roomId={m.roomId} initial={state}>
+        <OneSoundAtATime />
+        <main className="wr-main">
+          <section className="wr-hero" aria-labelledby="wr-title">
+            <HeroCover m={m} />
+            <div className="copy">
+              <p className="wr-eyebrow">{KIND_LABEL[m.kind] ?? m.kind}{m.setting ? ` · ${m.setting}` : ''}</p>
+              <h1 id="wr-title">{m.title}</h1>
+              <div className="wr-facts">
+                <span>{m.pages} {m.pages === 1 ? 'page' : 'pages'}</span>
+                {m.acts.length ? <span>{m.acts.length} {m.acts.length === 1 ? 'act' : 'acts'} · {m.scenes.length} {m.scenes.length === 1 ? 'scene' : 'scenes'}</span> : null}
+                <span>{m.tier.toUpperCase()} tier</span>
+              </div>
+              {m.summary ? <p className="summary">{m.summary}</p> : null}
+              <p className="wr-receipt">
+                Received <b>{m.received_et}</b>
+                {m.receipt_sha256 ? <> · receipt SHA-256 <b title={m.receipt_sha256}>{shortSha(m.receipt_sha256)}</b></> : null}
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <a href="#listen" className="wr-btn primary">▶ Play the table read</a>
+                <a href="#wr-cast" className="wr-btn ghost">Meet the cast</a>
+              </div>
+            </div>
+          </section>
+
+          <div className="wr-cols">
+            <div className="wide">
+              <TableRead m={m} />
+              <FoleyFeature m={m} />
+              <Cast m={m} />
+              <PressBoard m={m} />
+              <ScriptHealth m={m} />
+              <CoverChoice m={m} />
+            </div>
+            <aside className="side" aria-label="Copilot">
+              <Copilot m={m} />
+            </aside>
+          </div>
+
+          <p className="wr-privacy">
+            <b>Private to you.</b> Never used to train a model. Delete any time: just ask us to delete it.
+          </p>
+        </main>
+      </RoomStateProvider>
+    </div>
+  );
+}

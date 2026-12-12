@@ -1,0 +1,35 @@
+// The real I/O behind the Writer's Room handlers (server only): session, the access allowlist, private Blob.
+import 'server-only';
+import { get, list, put } from '@vercel/blob';
+import { getViewer } from '@/lib/session';
+import { canOpen, isWriter, loadManifest, readState, writeState } from '@/lib/writers';
+import type { Deps, Receipt } from '@/lib/writers-handlers';
+
+async function readReceipt(pathname: string): Promise<Receipt | null> {
+  try {
+    const r = await get(pathname, { access: 'private', useCache: false });
+    if (!r || r.statusCode !== 200 || !r.stream) return null;
+    return JSON.parse(await new Response(r.stream).text()) as Receipt;
+  } catch {
+    return null;
+  }
+}
+
+export const realDeps: Deps = {
+  viewer: () => getViewer().catch(() => null),
+  canOpen, isWriter, manifest: loadManifest, readState, writeState,
+  blob: async (key, range) => (await get(key, { access: 'private', useCache: false, ...(range ? { headers: { range } } : {}) })) as never,
+  putFile: async (key, body, contentType) => {
+    await put(key, typeof body === 'string' ? body : Buffer.from(body), { access: 'private', contentType, addRandomSuffix: false, allowOverwrite: false });
+  },
+  receipts: async () => {
+    const paths: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix: 'writers/inbox/', cursor, limit: 1000 });
+      for (const b of page.blobs) if (b.pathname.endsWith('/receipt.json')) paths.push(b.pathname);
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+    return (await Promise.all(paths.map(readReceipt))).filter((r): r is Receipt => !!r);
+  },
+};

@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation';
 import { cookies } from 'next/headers';
 import { supabaseConfigured } from '@/lib/supabase/env';
-import { getViewer, homeFor } from '@/lib/session';
+import { getViewer } from '@/lib/session';
+import { landingFor } from '@/lib/writers';
 import { requestSignIn, verifyCode } from '@/lib/signin';
 import { safeNext } from '@/lib/safe-next';
 import { ResendButton } from '@/components/ResendButton';
@@ -24,7 +25,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   const sp = await searchParams;
   const next = safeNext(sp.next);
   const viewer = await getViewer();
-  if (viewer && sp.e !== 'no-access') redirect(next ?? homeFor(viewer));
+  if (viewer && sp.e !== 'no-access') redirect(next ?? (await landingFor(viewer)));
   const jar = await cookies();
   const pending = jar.get('gv_pending')?.value;
   const remembered = jar.get('gv_email')?.value ?? '';

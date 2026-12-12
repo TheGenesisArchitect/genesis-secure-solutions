@@ -1,0 +1,20 @@
+// The Writer's Room top bar: the real Genovus wordmark (GEN·egg·VUS, components/Wordmark), the room label and nav.
+import Link from 'next/link';
+import { Wordmark } from '@/components/Wordmark';
+
+export function WritersHeader({ current, label, staff }: { current: 'dashboard' | 'room' | 'upload'; label?: string; staff?: boolean }) {
+  return (
+    <header className="wr-top">
+      <Link href="/writers" className="wr-brand" aria-label="Genovus Writer's Room, your scripts">
+        <Wordmark size={22} />
+        <small>{label ? `Writer's Room · ${label}` : "Writer's Room"}</small>
+      </Link>
+      <nav className="wr-nav" aria-label="Writer's Room">
+        <Link href="/writers" aria-current={current === 'dashboard' ? 'page' : undefined}>Your scripts</Link>
+        <Link href="/writers/upload" aria-current={current === 'upload' ? 'page' : undefined}>Upload</Link>
+        {staff ? <Link href="/console/writers">Production (team)</Link> : null}
+      </nav>
+      {current !== 'upload' ? <Link href="/writers/upload" className="wr-btn primary small">+ Upload a script</Link> : null}
+    </header>
+  );
+}

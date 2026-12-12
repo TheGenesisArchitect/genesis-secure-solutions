@@ -1,0 +1,274 @@
+// Writer's Room (pilot) request handlers for /api/writers/{media,state,upload,inbox}, with their I/O injected so the
+// plain-Node tests (scripts/test-writers.mts) exercise the real auth, allowlist, Range, validation and receipt paths on
+// synthetic data. The route files only wire lib/writers-deps.ts. No server-only imports here.
+import { WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, inboxReceiptKey, inboxSourceKey, listedPaths, mediaKey, ROOM_ID, type RoomManifest } from './writers-core.ts';
+import type { Viewer } from './session.ts';
+
+type BlobRes = { statusCode: number; stream: ReadableStream<Uint8Array> | null; headers: Headers } | null;
+export type Deps = {
+  viewer: () => Promise<Viewer | null>;
+  canOpen: (v: Viewer, roomId: string) => Promise<boolean>;
+  isWriter: (v: Viewer) => Promise<boolean>;
+  manifest: (roomId: string) => Promise<RoomManifest | null>;
+  blob: (key: string, range: string | null) => Promise<BlobRes>;
+  readState: <T>(roomId: string, key: string) => Promise<T | null>;
+  writeState: (roomId: string, key: string, value: unknown) => Promise<void>;
+  /** create-only private write (never overwrites) */
+  putFile: (key: string, body: Uint8Array | string, contentType: string) => Promise<void>;
+  /** every receipt.json under writers/inbox/ (order not guaranteed) */
+  receipts: () => Promise<Receipt[]>;
+  now?: () => number;
+  randomBytes?: (n: number) => Uint8Array;
+};
+
+const H = { 'cache-control': 'private, no-store' };
+const J = (body: unknown, status = 200) => Response.json(body, { status, headers: H });
+const ERR = (status: number, error: string) => J({ error }, status);
+
+// ---------------------------------------------------------------- pure rules
+
+export const cleanRange = (h: string | null) => (h && /^bytes=(\d{1,15}-\d{0,15}|-\d{1,15})$/.test(h.trim()) ? h.trim() : null);
+
+/** CSRF: the Origin header must be present and name this host (x-forwarded-host / host, or the request URL's host). */
+export function sameOrigin(req: Request): boolean {
+  const o = req.headers.get('origin');
+  if (!o || o === 'null') return false;
+  let host: string;
+  try { host = new URL(o).host; } catch { return false; }
+  const allowed = new Set([new URL(req.url).host, req.headers.get('x-forwarded-host'), req.headers.get('host')].filter((x): x is string => !!x));
+  return allowed.has(host);
+}
+
+/** A media path the room may serve: exactly a manifest-listed path, never traversal or absolute. */
+export function resolveMediaPath(m: RoomManifest, f: string): { key: string; type: string } | null {
+  if (!f || f.length > 300 || f.startsWith('/') || f.includes('\\') || f.split('/').some((s) => s === '..' || s === '.' || s === '')) return null;
+  const ref = listedPaths(m).get(f);
+  return ref ? { key: mediaKey(m.roomId, f), type: ref.type || 'application/octet-stream' } : null;
+}
+
+export const REQUEST_ITEMS = ['request_bible', 'request_teaser', 'foley_all', 'listening_room'] as const;
+export type RequestItem = (typeof REQUEST_ITEMS)[number];
+export type CoverState = { coverId: string; by: string; at: string };
+export type CorrectionState = Record<string, { decision: 'ok' | 'change'; note?: string; by: string; at: string }>;
+export type RequestState = { item: RequestItem; by: string; at: string }[];
+export type RoomState = { cover: CoverState | null; corrections: CorrectionState; requests: RequestState };
+
+export type StateAction =
+  | { action: 'choose_cover'; coverId: string }
+  | { action: 'confirm_correction'; line: number; decision: 'ok' | 'change'; note?: string }
+  | { action: 'request'; item: RequestItem };
+
+const cleanText = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
+
+/** Validate a state POST body against the room's manifest. */
+export function validateAction(body: unknown, m: RoomManifest): { ok: true; a: StateAction } | { ok: false; error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'bad request' };
+  const b = body as Record<string, unknown>;
+  switch (b.action) {
+    case 'choose_cover': {
+      if (typeof b.coverId !== 'string' || !m.covers.some((c) => c.id === b.coverId)) return { ok: false, error: 'unknown cover' };
+      return { ok: true, a: { action: 'choose_cover', coverId: b.coverId } };
+    }
+    case 'confirm_correction': {
+      if (typeof b.line !== 'number' || !Number.isInteger(b.line) || !m.corrections.some((c) => c.line === b.line)) return { ok: false, error: 'unknown line' };
+      if (b.decision !== 'ok' && b.decision !== 'change') return { ok: false, error: 'decision must be ok or change' };
+      let note: string | undefined;
+      if (b.note !== undefined && b.note !== null) {
+        if (typeof b.note !== 'string') return { ok: false, error: 'note must be text' };
+        note = cleanText(b.note);
+        if (note.length > 500) return { ok: false, error: 'note is over 500 characters' };
+        if (!note) note = undefined;
+      }
+      return { ok: true, a: { action: 'confirm_correction', line: b.line, decision: b.decision, ...(note ? { note } : {}) } };
+    }
+    case 'request': {
+      if (typeof b.item !== 'string' || !(REQUEST_ITEMS as readonly string[]).includes(b.item)) return { ok: false, error: 'unknown request' };
+      return { ok: true, a: { action: 'request', item: b.item as RequestItem } };
+    }
+    default:
+      return { ok: false, error: 'unknown action' };
+  }
+}
+
+/** Apply a validated action; returns the state key that changed and its new value. */
+export function applyAction(s: RoomState, a: StateAction, by: string, at: string): { key: 'cover' | 'corrections' | 'requests'; value: unknown; state: RoomState } {
+  if (a.action === 'choose_cover') {
+    const cover = { coverId: a.coverId, by, at };
+    return { key: 'cover', value: cover, state: { ...s, cover } };
+  }
+  if (a.action === 'confirm_correction') {
+    const corrections = { ...s.corrections, [String(a.line)]: { decision: a.decision, ...(a.note ? { note: a.note } : {}), by, at } };
+    return { key: 'corrections', value: corrections, state: { ...s, corrections } };
+  }
+  // requests: one entry per item, first ask kept (idempotent)
+  const requests = s.requests.some((r) => r.item === a.item) ? s.requests : [...s.requests, { item: a.item, by, at }];
+  return { key: 'requests', value: requests, state: { ...s, requests } };
+}
+
+export const UPLOAD_MAX_BYTES = WRITER_UPLOAD_MAX_BYTES;
+export const TERMS_VERSION = 'pilot-2026-12';
+export type Receipt = {
+  uploadId: string; title: string; original_filename: string; bytes: number; sha256: string;
+  received_utc: string; received_et: string; email: string; terms_version: string; status: 'queued';
+};
+export const UPLOAD_ID = /^[a-z0-9]{16}$/;
+const CT: Record<string, string> = { pdf: 'application/pdf', fdx: 'application/xml', fountain: 'text/plain; charset=utf-8' };
+
+/** 'YYYY-MM-DD HH:MM ET' in America/New_York, independent of the host time zone. */
+export function formatET(ms: number): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute} ET`;
+}
+
+/** 16 lowercase letters/digits, unbiased (rejection sampling under 252 = 7 * 36). */
+export function makeUploadId(rand: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))): string {
+  const A = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '';
+  while (out.length < 16) for (const b of rand(32)) if (b < 252 && out.length < 16) out += A[b % 36];
+  return out;
+}
+
+/** Type check from the name AND the bytes: PDF magic, Final Draft XML, Fountain plain UTF-8 text. */
+export function checkScript(name: string, bytes: Uint8Array): { ok: true; ext: 'pdf' | 'fdx' | 'fountain' } | { ok: false; status: number; error: string } {
+  const ext = (/\.([a-z]+)$/i.exec(name)?.[1] ?? '').toLowerCase();
+  if (!bytes.byteLength) return { ok: false, status: 400, error: 'The file is empty.' };
+  if (bytes.byteLength > UPLOAD_MAX_BYTES) return { ok: false, status: 413, error: WRITER_UPLOAD_TOO_LARGE };
+  const head = new TextDecoder('utf-8', { fatal: false }).decode(bytes.subarray(0, 512)).replace(/^﻿/, '').trimStart();
+  if (ext === 'pdf') return head.startsWith('%PDF-') ? { ok: true, ext } : { ok: false, status: 415, error: 'That file is not a PDF.' };
+  if (ext === 'fdx') return /^<\?xml|^<FinalDraft/i.test(head) ? { ok: true, ext } : { ok: false, status: 415, error: 'That file is not a Final Draft (.fdx) script.' };
+  if (ext === 'fountain') {
+    if (bytes.includes(0)) return { ok: false, status: 415, error: 'That file is not a Fountain text script.' };
+    try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return { ok: false, status: 415, error: 'That file is not a Fountain text script.' }; }
+    return { ok: true, ext };
+  }
+  return { ok: false, status: 415, error: 'Upload a PDF, Final Draft (.fdx) or Fountain (.fountain) script.' };
+}
+
+export async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
+  return [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function buildReceipt(x: { uploadId: string; title: string; filename: string; bytes: number; sha256: string; nowMs: number; email: string }): Receipt {
+  return {
+    uploadId: x.uploadId, title: x.title, original_filename: x.filename, bytes: x.bytes, sha256: x.sha256,
+    received_utc: new Date(x.nowMs).toISOString(), received_et: formatET(x.nowMs), email: x.email,
+    terms_version: TERMS_VERSION, status: 'queued',
+  };
+}
+export const publicReceipt = (r: Receipt) => { const { email: _email, ...rest } = r; return rest; };
+
+// ---------------------------------------------------------------- handlers
+
+/** GET /api/writers/media?r=<roomId>&f=<path> */
+export async function mediaGET(req: Request, d: Deps): Promise<Response> {
+  const v = await d.viewer();
+  if (!v) return ERR(401, 'sign in first');
+  const q = new URL(req.url).searchParams;
+  const roomId = q.get('r') ?? '', f = q.get('f') ?? '';
+  if (!ROOM_ID.test(roomId) || !(await d.canOpen(v, roomId))) return ERR(404, 'not found');
+  const m = await d.manifest(roomId);
+  const r = m ? resolveMediaPath(m, f) : null;
+  if (!r) return ERR(404, 'not found');
+  const range = cleanRange(req.headers.get('range'));
+  let res: BlobRes;
+  try { res = await d.blob(r.key, range); } catch (e) {
+    if (range && /\b416\b/.test(String((e as Error)?.message))) return new Response(null, { status: 416, headers: H });
+    res = null;
+  }
+  if (!res || (res.statusCode !== 200 && res.statusCode !== 206) || !res.stream) return ERR(404, 'not found');
+  const partial = Boolean(range && res.headers.get('content-range'));
+  const headers = new Headers({ 'content-type': r.type, 'cache-control': 'private, no-store', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' });
+  for (const h of ['content-length', 'content-range']) { const x = res.headers.get(h); if (x) headers.set(h, x); }
+  return new Response(res.stream, { status: partial ? 206 : 200, headers });
+}
+
+async function loadState(roomId: string, d: Deps): Promise<RoomState> {
+  const [cover, corrections, requests] = await Promise.all([
+    d.readState<CoverState>(roomId, 'cover'), d.readState<CorrectionState>(roomId, 'corrections'), d.readState<RequestState>(roomId, 'requests'),
+  ]);
+  return {
+    cover: cover && typeof cover === 'object' ? cover : null,
+    corrections: corrections && typeof corrections === 'object' && !Array.isArray(corrections) ? corrections : {},
+    requests: Array.isArray(requests) ? requests : [],
+  };
+}
+
+/** GET /api/writers/state?r=<roomId> -> RoomState */
+export async function stateGET(req: Request, d: Deps): Promise<Response> {
+  const v = await d.viewer();
+  if (!v) return ERR(401, 'sign in first');
+  const roomId = new URL(req.url).searchParams.get('r') ?? '';
+  if (!ROOM_ID.test(roomId) || !(await d.canOpen(v, roomId))) return ERR(404, 'not found');
+  return J(await loadState(roomId, d));
+}
+
+const STATE_MAX_BODY = 8 * 1024;
+/** POST /api/writers/state {roomId, action, ...} -> RoomState (after the change) */
+export async function statePOST(req: Request, d: Deps): Promise<Response> {
+  if (!sameOrigin(req)) return ERR(403, 'not allowed');
+  if (!/^application\/json\b/i.test(req.headers.get('content-type') ?? '')) return ERR(415, 'send JSON');
+  if (Number(req.headers.get('content-length') || 0) > STATE_MAX_BODY) return ERR(413, 'too large');
+  const text = await req.text().catch(() => '');
+  if (text.length > STATE_MAX_BODY) return ERR(413, 'too large');
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { return ERR(400, 'bad JSON'); }
+  const roomId = body && typeof body === 'object' ? (body as { roomId?: unknown }).roomId : undefined;
+  if (typeof roomId !== 'string' || !ROOM_ID.test(roomId)) return ERR(400, 'bad room id');
+  const v = await d.viewer();
+  if (!v) return ERR(401, 'sign in first');
+  if (!(await d.canOpen(v, roomId))) return ERR(404, 'not found');
+  const m = await d.manifest(roomId);
+  if (!m) return ERR(404, 'not found');
+  const chk = validateAction(body, m);
+  if (!chk.ok) return ERR(400, chk.error);
+  const at = new Date((d.now ?? Date.now)()).toISOString();
+  const cur = await loadState(roomId, d);
+  const next = applyAction(cur, chk.a, v.email, at);
+  try { await d.writeState(roomId, next.key, next.value); } catch { return ERR(502, 'could not save, try again'); }
+  return J(next.state);
+}
+
+/** POST /api/writers/upload multipart {file, title, accept_terms=yes} -> receipt without email */
+export async function uploadPOST(req: Request, d: Deps): Promise<Response> {
+  if (!sameOrigin(req)) return ERR(403, 'not allowed');
+  const v = await d.viewer();
+  if (!v) return ERR(401, 'sign in first');
+  if (!(await d.isWriter(v))) return ERR(403, 'The Writer’s Room pilot is invite-only.');
+  if (Number(req.headers.get('content-length') || 0) > UPLOAD_MAX_BYTES + 256 * 1024) return ERR(413, WRITER_UPLOAD_TOO_LARGE);
+  if (!/^multipart\/form-data\b/i.test(req.headers.get('content-type') ?? '')) return ERR(415, 'send multipart/form-data');
+  const form = await req.formData().catch(() => null);
+  if (!form) return ERR(400, 'nothing was sent');
+  if (form.get('accept_terms') !== 'yes') return ERR(400, 'Please accept the pilot terms.');
+  const rawTitle = form.get('title');
+  const title = typeof rawTitle === 'string' ? cleanText(rawTitle).replace(/\s+/g, ' ') : '';
+  if (!title || title.length > 200) return ERR(400, 'Give the script a title (up to 200 characters).');
+  const file = form.get('file');
+  if (!(file instanceof File)) return ERR(400, 'Choose a script file.');
+  if (file.size > UPLOAD_MAX_BYTES) return ERR(413, WRITER_UPLOAD_TOO_LARGE);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const filename = cleanText(file.name || '').slice(0, 200) || 'script';
+  const chk = checkScript(filename, bytes);
+  if (!chk.ok) return ERR(chk.status, chk.error);
+  const uploadId = makeUploadId(d.randomBytes);
+  const receipt = buildReceipt({ uploadId, title, filename, bytes: bytes.byteLength, sha256: await sha256Hex(bytes), nowMs: (d.now ?? Date.now)(), email: v.email });
+  try {
+    // source first, receipt last: the inbox lists receipts only, so a half-finished upload never shows
+    await d.putFile(inboxSourceKey(uploadId, chk.ext), bytes, CT[chk.ext]);
+    await d.putFile(inboxReceiptKey(uploadId), JSON.stringify(receipt, null, 2), 'application/json');
+  } catch {
+    return ERR(502, 'Could not store the script. Please try again.');
+  }
+  return J(publicReceipt(receipt));
+}
+
+/** GET /api/writers/inbox -> { receipts: Receipt[] } newest first (staff only) */
+export async function inboxGET(_req: Request, d: Deps): Promise<Response> {
+  const v = await d.viewer();
+  if (!v) return ERR(401, 'sign in first');
+  if (!v.staff) return ERR(403, 'staff only');
+  const list = (await d.receipts()).filter((r) => r && UPLOAD_ID.test(r.uploadId));
+  list.sort((a, b) => (b.received_utc ?? '').localeCompare(a.received_utc ?? ''));
+  return J({ receipts: list });
+}

@@ -53,6 +53,7 @@ export function consoleNav(role: string | null, counts?: { approvals?: Promise<n
             { href: '/console/enterprise', label: 'Enterprise (FORGED)', icon: 'studio' },
             { href: '/console/mission', label: 'Mission Control', icon: 'chart' },
             { href: '/console/datacenter', label: 'Data Center', icon: 'chart' },
+            { href: '/console/writers', label: 'Writers', icon: 'studio' },
           ],
         },
         {
