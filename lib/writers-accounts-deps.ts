@@ -1,0 +1,100 @@
+// The real I/O behind the Writer's Room account handlers (server only): session + private Vercel Blob.
+// Account documents are written with ETag ifMatch; email pointers and jobs are create-only (allowOverwrite: false).
+import 'server-only';
+import { createHash } from 'node:crypto';
+import { del, get, list, put } from '@vercel/blob';
+import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { getViewer } from '@/lib/session';
+import { manifestKey } from '@/lib/writers-core';
+import { accountKey, emailKey, jobKey, parseAccount, type Account } from '@/lib/writers-accounts';
+import { accountForEmail, type AccountDeps, type Stored } from '@/lib/writers-account-handlers';
+
+async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
+  try {
+    const r = await get(key, { access: 'private', useCache: false });
+    if (!r || r.statusCode !== 200 || !r.stream) return null;
+    return { json: JSON.parse(await new Response(r.stream).text()), etag: r.blob.etag };
+  } catch {
+    return null;
+  }
+}
+
+/** create-only (etag null) or conditional overwrite (ifMatch). Any refusal is reported as 'conflict' after a re-read
+ *  confirms the blob exists / changed; other failures throw. */
+async function writeJson(key: string, value: unknown, etag: string | null): Promise<'ok' | 'conflict'> {
+  try {
+    await put(key, JSON.stringify(value, null, 2), {
+      access: 'private', contentType: 'application/json', addRandomSuffix: false,
+      ...(etag ? { allowOverwrite: true, ifMatch: etag } : { allowOverwrite: false }),
+    });
+    return 'ok';
+  } catch (e) {
+    const now = await readJson(key);
+    if (etag ? !now || now.etag !== etag : !!now) return 'conflict';
+    throw e;
+  }
+}
+
+async function readAccount(accountId: string): Promise<Stored<Account> | null> {
+  const r = await readJson(accountKey(accountId));
+  const a = r ? parseAccount(r.json) : null;
+  return a && r && a.accountId === accountId ? { value: a, etag: r.etag } : null;
+}
+
+export const accountDeps: AccountDeps = {
+  viewer: () => getViewer().catch(() => null),
+  readEmail: async (hash) => {
+    const r = await readJson(emailKey(hash));
+    const id = r && r.json && typeof r.json === 'object' ? (r.json as { accountId?: unknown }).accountId : null;
+    return typeof id === 'string' ? id : null;
+  },
+  claimEmail: async (hash, accountId) => (await writeJson(emailKey(hash), { schema: 'writers.email/1', accountId }, null)) === 'ok',
+  dropEmail: async (hash) => { await del(emailKey(hash)); },
+  readAccount,
+  writeAccount: (a, etag) => writeJson(accountKey(a.accountId), a, etag),
+  listAccounts: async () => {
+    const keys: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix: 'writers/accounts/', cursor, limit: 1000 });
+      for (const b of page.blobs) if (b.pathname.endsWith('.json')) keys.push(b.pathname);
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+    const docs = await Promise.all(keys.map((k) => readAccount(k.slice('writers/accounts/'.length, -'.json'.length))));
+    return docs.filter((x): x is Stored<Account> => !!x).map((x) => x.value);
+  },
+  issueToken: (req, body, opts) => handleUpload({ request: req, body: body as HandleUploadBody, onBeforeGenerateToken: async () => opts }),
+  inspectUpload: async (pathname) => {
+    const r = await get(pathname, { access: 'private', useCache: false }).catch(() => null);
+    if (!r || r.statusCode !== 200 || !r.stream) return null;
+    const hash = createHash('sha256');
+    const head = new Uint8Array(4096);
+    let bytes = 0, headLen = 0;
+    const reader = r.stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (headLen < head.length) { const n = Math.min(head.length - headLen, value.byteLength); head.set(value.subarray(0, n), headLen); headLen += n; }
+      hash.update(value);
+      bytes += value.byteLength;
+    }
+    return { bytes, sha256: hash.digest('hex'), head: head.subarray(0, headLen) };
+  },
+  deleteUpload: async (pathname) => { await del(pathname); },
+  putJob: async (job) => {
+    await put(jobKey(job.jobId), JSON.stringify(job, null, 2), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false });
+  },
+  roomExists: async (roomId) => { const r = await readJson(manifestKey(roomId)); return !!r && (r.json as { roomId?: unknown })?.roomId === roomId; },
+};
+
+/** The signed-in viewer's own account (null when they have none yet). */
+export async function accountOf(email: string): Promise<Account | null> {
+  return (await accountForEmail(email, accountDeps).catch(() => null))?.value ?? null;
+}
+
+/** A job record's status (the card shows it); null when it can't be read. */
+export async function jobStatus(jobId: string): Promise<string | null> {
+  const r = await readJson(jobKey(jobId));
+  const s = r && r.json && typeof r.json === 'object' ? (r.json as { status?: unknown }).status : null;
+  return typeof s === 'string' ? s : null;
+}

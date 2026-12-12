@@ -5,11 +5,14 @@
 //   writers/rooms/<roomId>/media/<file>         every playable/viewable file, listed in the manifest
 //   writers/rooms/<roomId>/state/<key>.json     writer choices (cover pick, correction confirmations), one object per key
 //   writers/inbox/<uploadId>/...                new uploads: source file + receipt.json (queued for our worker)
-// A room id is opaque (random, not the title or the writer's name). No database tables in this slice: accounts and
-// row-level security arrive with week 3 of the approved plan; until then access is this allowlist plus staff.
+//   writers/accounts/..., writers/emails/..., writers/uploads/..., writers/queue/...   self-serve accounts (lib/writers-accounts.ts)
+// A room id is opaque (random, not the title or the writer's name). Access = staff, OR this allowlist (unchanged), OR a
+// project in the writer's own self-serve account that staff have released to them.
 import 'server-only';
 import { get, put } from '@vercel/blob';
 import { homeFor, type Viewer } from './session';
+import { landingRule, roomOpenRule } from './writers-accounts';
+import { accountOf } from './writers-accounts-deps';
 import { ROOM_ID, STATE_KEY, manifestKey, stateKey, emailInAccess, type AccessDoc, type RoomManifest } from './writers-core';
 
 export { ROOM_ID, manifestKey, mediaKey, stateKey, inboxSourceKey, inboxReceiptKey, listedPaths, emailInAccess, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE } from './writers-core';
@@ -36,22 +39,33 @@ export async function roomsFor(v: Viewer): Promise<string[]> {
   return a.rooms.filter((r) => v.staff || r.emails.map((e) => e.toLowerCase()).includes(email)).map((r) => r.roomId);
 }
 
-/** The pilot invite gate for uploads: staff, or an email listed in any room of writers/access.json. */
+/** The legacy invite gate (staff, or an email listed in any room of writers/access.json). It still guards the old
+ *  4 MB /api/writers/upload route only; self-serve writers upload through the quota-checked direct path instead. */
 export async function isWriter(v: Viewer | null): Promise<boolean> {
   if (!v) return false;
   if (v.staff) return true;
   return emailInAccess(await loadAccess(), v.email);
 }
 
-/** Where a signed-in person lands: their own surface, or the Writer's Room for an invited writer with no other home. */
-export async function landingFor(v: Viewer): Promise<string> {
-  const h = homeFor(v);
-  return h.startsWith('/signin') && (await isWriter(v)) ? '/writers' : h;
+/** A Writer's Room writer: an access.json invitee or someone with a self-serve account. */
+export async function isAnyWriter(v: Viewer): Promise<boolean> {
+  if (await isWriter(v)) return true;
+  return !!(await accountOf(v.email));
 }
 
+/** Where a signed-in person lands: their own surface, or ONLY /writers for a writer with no other home. */
+export async function landingFor(v: Viewer): Promise<string> {
+  const h = homeFor(v);
+  return h.startsWith('/signin') ? landingRule(h, await isAnyWriter(v)) : h;
+}
+
+/** Staff: any room. Writers: an access.json grant (unchanged), or a released project in their own account. */
 export async function canOpen(v: Viewer, roomId: string): Promise<boolean> {
   if (!ROOM_ID.test(roomId)) return false;
-  return (await roomsFor(v)).includes(roomId);
+  if (v.staff) return true;
+  const accessGrant = (await roomsFor(v)).includes(roomId);
+  if (accessGrant) return true;
+  return roomOpenRule({ staff: false, roomId, accessGrant, account: await accountOf(v.email) });
 }
 
 export async function loadManifest(roomId: string): Promise<RoomManifest | null> {

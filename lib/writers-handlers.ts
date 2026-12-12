@@ -235,12 +235,12 @@ export async function uploadPOST(req: Request, d: Deps): Promise<Response> {
   if (!sameOrigin(req)) return ERR(403, 'not allowed');
   const v = await d.viewer();
   if (!v) return ERR(401, 'sign in first');
-  if (!(await d.isWriter(v))) return ERR(403, 'The Writer’s Room pilot is invite-only.');
+  if (!(await d.isWriter(v))) return ERR(403, 'Uploads here are by invitation. Submit from your Writer’s Room instead.');
   if (Number(req.headers.get('content-length') || 0) > UPLOAD_MAX_BYTES + 256 * 1024) return ERR(413, WRITER_UPLOAD_TOO_LARGE);
   if (!/^multipart\/form-data\b/i.test(req.headers.get('content-type') ?? '')) return ERR(415, 'send multipart/form-data');
   const form = await req.formData().catch(() => null);
   if (!form) return ERR(400, 'nothing was sent');
-  if (form.get('accept_terms') !== 'yes') return ERR(400, 'Please accept the pilot terms.');
+  if (form.get('accept_terms') !== 'yes') return ERR(400, 'Please accept the terms first.');
   const rawTitle = form.get('title');
   const title = typeof rawTitle === 'string' ? cleanText(rawTitle).replace(/\s+/g, ' ') : '';
   if (!title || title.length > 200) return ERR(400, 'Give the script a title (up to 200 characters).');

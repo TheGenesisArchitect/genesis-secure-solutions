@@ -80,6 +80,9 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
             </form>
           </>
         )}
+        {next?.startsWith('/writers') ? (
+          <a href="/writers/join" style={{ fontSize: 14 }}>Writer&rsquo;s Room: new here, or signed up with just your email? Continue here</a>
+        ) : null}
         <a href="/" className="muted" style={{ fontSize: 13 }}>Back to Genovus</a>
       </div>
     </main>

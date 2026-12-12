@@ -10,6 +10,9 @@ import { db } from './supabase/server';
 import { adminDb } from './supabase/admin';
 import { emailConfigured, sendEmail, signInEmail } from './email';
 import { safeNext } from './safe-next';
+import { clientIp, throttleRecent, throttleRecord } from './auth-throttle';
+import { accountOf } from './writers-accounts-deps';
+import { VERIFY_WINDOW_MS, verifyThrottle } from './writers-accounts';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const hash = (s: string) => createHash('sha256').update(`genovus-signin|${s}`).digest('hex').slice(0, 32);
@@ -51,7 +54,9 @@ export async function requestSignIn(f: FormData) {
   if ((recent?.length ?? 0) >= 8 || (ipCount ?? 0) >= 40) redirect(`/signin?step=code&e=slow${nextQ}`);
   await admin.from('signin_requests').insert({ email_hash: emailHash, ip_hash: ipHash });
 
-  const { data: userId } = await admin.rpc('signin_user_id', { p_email: email });
+  let { data: userId } = await admin.rpc('signin_user_id', { p_email: email });
+  // Self-serve Writer's Room writers have no staff/membership/network row; their Blob account lets them sign in too.
+  if (!userId && (await accountOf(email).catch(() => null))) ({ data: userId } = await admin.rpc('user_id_by_email', { p_email: email }));
   if (userId) {
     const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
     const p = data?.properties;
@@ -78,9 +83,15 @@ export async function verifyCode(f: FormData) {
   const nextQ = next ? `&next=${encodeURIComponent(next)}` : '';
   if (!email) redirect(`/signin?e=expired${nextQ}`);
   if (code.length < 6 || code.length > 10) redirect(`/signin?step=code&e=code${nextQ}`);
+  // Code checks are throttled per address and per network (10 / 50 failed tries per 15 minutes).
+  const ip = await clientIp();
+  if (verifyThrottle(await throttleRecent('verify', email, ip, Date.now() - VERIFY_WINDOW_MS).catch(() => ({ lastMs: 0, perEmail: 0, perIp: 0 }))) !== 'ok') redirect(`/signin?step=code&e=slow${nextQ}`);
   const supabase = await db();
   const { error } = await supabase.auth.verifyOtp({ email, token: code, type: 'email' });
-  if (error) redirect(`/signin?step=code&e=code${nextQ}`);
+  if (error) {
+    await throttleRecord('verify', email, ip).catch(() => {});
+    redirect(`/signin?step=code&e=code${nextQ}`);
+  }
   jar.delete('gv_pending');
   redirect(next ?? '/go');
 }

@@ -8,6 +8,14 @@ import {
   mediaGET, stateGET, statePOST, uploadPOST, inboxGET, UPLOAD_ID, type Deps, type Receipt, type RoomState,
 } from '../lib/writers-handlers.ts';
 import type { Viewer } from '../lib/session.ts';
+import {
+  ACCOUNT_ID, PROJECT_ID, DIRECT_UPLOAD_MAX_BYTES, accountKey, emailHash, checkSourceHead, landingRule, roomOpenRule, stepsFor, uploadKey,
+  newAccount, reserveProject, writerView, parseUploadPath, sendThrottle, verifyThrottle, type Account, type Job,
+} from '../lib/writers-accounts.ts';
+import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, ensureAccount, accountForEmail, type AccountDeps, type TokenOptions } from '../lib/writers-account-handlers.ts';
+import { signUpCore, verifyCore, type SignupDeps } from '../lib/writers-signup-core.ts';
+import { homeFor } from '../lib/home.ts';
+import { readFileSync } from 'node:fs';
 
 let ok = true, n = 0;
 const check = (c: boolean, what: string) => { n++; console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); ok &&= c; };
@@ -222,6 +230,227 @@ check(ib.receipts.length === 3 && ib.receipts[0].title === 'Newest' && typeof ib
 
 // CSRF helper
 check(sameOrigin(new Request('http://localhost:3000/x', { headers: { origin: 'http://localhost:3000' } })) && !sameOrigin(new Request('http://localhost:3000/x', { headers: { origin: 'null' } })), 'sameOrigin: same host ok, "null" refused');
+
+
+// ================================================================ self-serve accounts (Tier 1, isolation, move, release)
+// In-memory Blob with ETags: create-only and ifMatch behave like Vercel Blob (allowOverwrite:false / ifMatch).
+const blob = new Map<string, { body: string; etag: string }>();
+let etagN = 0;
+const uploads = new Map<string, Uint8Array>();
+const jobs: Job[] = [];
+const tokens: TokenOptions[] = [];
+let clock = Date.parse('2026-12-12T18:00:00Z');
+const rnd = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+const ad = (v: Viewer | null, over: Partial<AccountDeps> = {}): AccountDeps => ({
+  viewer: async () => v,
+  readEmail: async (h) => { const b = blob.get(`writers/emails/${h}.json`); return b ? JSON.parse(b.body).accountId : null; },
+  claimEmail: async (h, id) => { const k = `writers/emails/${h}.json`; if (blob.has(k)) return false; blob.set(k, { body: JSON.stringify({ accountId: id }), etag: `e${++etagN}` }); return true; },
+  dropEmail: async (h) => { blob.delete(`writers/emails/${h}.json`); },
+  readAccount: async (id) => { const b = blob.get(accountKey(id)); return b ? { value: JSON.parse(b.body) as Account, etag: b.etag } : null; },
+  writeAccount: async (a, etag) => {
+    const k = accountKey(a.accountId), cur = blob.get(k);
+    if (etag === null ? !!cur : !cur || cur.etag !== etag) return 'conflict';
+    blob.set(k, { body: JSON.stringify(a), etag: `e${++etagN}` }); return 'ok';
+  },
+  listAccounts: async () => [...blob.entries()].filter(([k]) => k.startsWith('writers/accounts/')).map(([, b]) => JSON.parse(b.body) as Account),
+  issueToken: async (_req, _body, opts) => { tokens.push(opts); return { type: 'blob.generate-client-token', clientToken: `tok-${tokens.length}` }; },
+  inspectUpload: async (pn) => { const u = uploads.get(pn); return u ? { bytes: u.byteLength, sha256: await sha256Hex(u), head: u.subarray(0, 4096) } : null; },
+  deleteUpload: async (pn) => { uploads.delete(pn); },
+  putJob: async (j) => { jobs.push(j); },
+  roomExists: async (r) => r === ROOM || r === 'roomforbeta0001',
+  now: () => clock,
+  randomBytes: rnd,
+  ...over,
+});
+const W = 'https://genovus.io/api/writers/';
+const jpost = (path: string, body: unknown, v: Viewer | null, d: (v: Viewer | null) => AccountDeps = ad, h: Record<string, string> = {}) =>
+  new Request(W + path, { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json', ...h }, body: JSON.stringify(body) });
+const tokenReq = (v: Viewer | null, pathname: string, intent: Record<string, unknown> = { title: 'The Long Rehearsal', format: 'feature', accept_terms: 'yes', name: 'rehearsal.pdf' }, h: Record<string, string> = {}) =>
+  uploadTokenPOST(jpost('upload-token', { type: 'blob.generate-client-token', payload: { pathname, multipart: false, clientPayload: JSON.stringify(intent) } }, v, ad, h), ad(v));
+const fin = (v: Viewer | null, projectId: string, action = 'finalize') => projectsPOST(jpost('projects', { action, projectId }, v), ad(v));
+
+// a self-serve writer: no staff, no agency, no network (all fake addresses)
+const alice = viewer('alice.writer@example.test'), bob = viewer('bob.writer@example.test');
+const aliceAcct = await ensureAccount(alice.email, ad(alice));
+const aid = aliceAcct!.value.accountId;
+check(!!aliceAcct && ACCOUNT_ID.test(aid) && aliceAcct.value.plan === 'tier1' && aliceAcct.value.quota === 3 && aliceAcct.value.projects.length === 0 && aliceAcct.value.emails.join() === alice.email, 'account: created {plan tier1, quota 3, no projects}, keyed by accountId');
+check((await ensureAccount('ALICE.writer@example.test ', ad(alice)))!.value.accountId === aid, 'account: same email (any case) -> same account');
+check(![...blob.keys()].some((k) => k.includes('alice')), 'account: no raw email in any Blob pathname (pointer key = SHA-256)');
+check(blob.has(`writers/emails/${await emailHash(alice.email)}.json`), 'account: email -> accountId pointer stored');
+// racing sign-ups: the second claim loses and lands on the first account
+const raceD = ad(alice);
+const raceA = await Promise.all([ensureAccount('race@example.test', raceD), ensureAccount('race@example.test', raceD)]);
+let lostOnce = true;
+const collide = await ensureAccount('collide@example.test', ad(null, { writeAccount: async (a, e) => { if (lostOnce && e === null) { lostOnce = false; return 'conflict'; } return ad(null).writeAccount(a, e); } }));
+check(!!collide && collide.value.emails.join() === 'collide@example.test' && (await accountForEmail('collide@example.test', ad(null)))?.value.accountId === collide.value.accountId, 'account: an id collision never binds an email to another account');
+check(raceA[0]!.value.accountId === raceA[1]!.value.accountId, 'account: two racing sign-ups for one email end on one account');
+
+// upload token
+const pathFor = (accountId: string, pid: string, ext: 'pdf' | 'fdx' | 'fountain' | 'docx' = 'pdf') => uploadKey(accountId, pid, ext);
+const PIDS = ['aaaaaaaaaaaaaaa1', 'aaaaaaaaaaaaaaa2', 'aaaaaaaaaaaaaaa3', 'aaaaaaaaaaaaaaa4'];
+check((await tokenReq(null, pathFor(aid, PIDS[0]))).status === 401, 'token: signed out -> 401, no token');
+check((await tokenReq(alice, pathFor(aid, PIDS[0]), undefined, { origin: 'https://evil.example' })).status === 403, 'token: foreign Origin -> 403');
+check((await tokenReq(alice, pathFor(aid, PIDS[0]), { title: 'X', format: 'feature' })).status === 400, 'token: terms not accepted -> 400');
+check((await tokenReq(alice, pathFor(aid, PIDS[0]), { title: 'X', format: 'sitcom', accept_terms: 'yes' })).status === 400, 'token: unknown format -> 400');
+const bobAcct = await ensureAccount(bob.email, ad(bob));
+const bid = bobAcct!.value.accountId;
+check((await tokenReq(alice, pathFor(bid, PIDS[0]))).status === 400, "token: another account's upload path -> refused");
+check((await tokenReq(alice, `writers/rooms/${ROOM}/manifest.json`)).status === 400 && (await tokenReq(alice, pathFor(aid, PIDS[0]).replace('.pdf', '.exe'))).status === 400, 'token: any other pathname / type -> refused');
+check(tokens.length === 0, 'token: nothing issued on any refusal');
+const t1 = await tokenReq(alice, pathFor(aid, PIDS[0]));
+const t1j = await t1.json() as { clientToken: string };
+check(t1.status === 200 && t1j.clientToken === 'tok-1' && tokens[0].maximumSizeInBytes === DIRECT_UPLOAD_MAX_BYTES && tokens[0].allowedContentTypes.join() === 'application/pdf' && tokens[0].allowOverwrite === false && tokens[0].addRandomSuffix === false, 'token: issued to a signed-in writer under quota (50 MB, PDF only, no overwrite)');
+check(DIRECT_UPLOAD_MAX_BYTES === 50 * 1024 * 1024, 'direct upload cap: 50 MB');
+const reserved = (await ad(alice).readAccount(aid))!.value.projects;
+check(reserved.length === 1 && reserved[0].status === 'uploading' && !!reserved[0].expiresAt, 'token: a slot is reserved before the token exists');
+check((await tokenReq(alice, pathFor(aid, PIDS[0]))).status === 409, 'token: same project id twice -> 409');
+
+// finalize: the server re-checks the stored file
+check((await fin(alice, PIDS[0])).status === 409, 'finalize: file not in storage yet -> 409 (slot kept for a retry)');
+uploads.set(pathFor(aid, PIDS[0]), enc('<html>not a pdf'));
+const fake = await fin(alice, PIDS[0]);
+check(fake.status === 415 && !uploads.has(pathFor(aid, PIDS[0])) && (await ad(alice).readAccount(aid))!.value.projects.length === 0, 'finalize: fake PDF -> 415, stored file deleted, slot freed');
+// oversize: the browser's claim is not trusted; the stored size is
+const bigPid = 'bigbigbigbigbig1';
+await tokenReq(alice, pathFor(aid, bigPid));
+const huge = new Uint8Array(DIRECT_UPLOAD_MAX_BYTES + 1); huge.set(enc('%PDF-1.7 '));
+uploads.set(pathFor(aid, bigPid), huge);
+const hugeRes = await fin(alice, bigPid);
+check(hugeRes.status === 413 && !uploads.has(pathFor(aid, bigPid)), 'finalize: stored file over 50 MB -> 413 and deleted');
+
+// three real submissions
+const submit = async (v: Viewer, accountId: string, pid: string, ext: 'pdf' | 'fdx' | 'fountain' | 'docx', bytes: Uint8Array, title: string) => {
+  const t = await tokenReq(v, pathFor(accountId, pid, ext), { title, format: ext === 'fountain' ? 'pilot' : ext === 'docx' ? 'stage play' : 'feature', accept_terms: 'yes', name: `${title}.${ext}` });
+  if (t.status !== 200) return t;
+  uploads.set(pathFor(accountId, pid, ext), bytes);
+  return fin(v, pid);
+};
+const sub1 = await submit(alice, aid, PIDS[0], 'pdf', enc('%PDF-1.7\nThe Long Rehearsal'), 'The Long Rehearsal');
+const sub1j = await sub1.json() as { project: { status: string; steps: { id: string; state: string }[]; version: number; source: { sha256: string; bytes: number } } };
+check(sub1.status === 200 && sub1j.project.status === 'received' && sub1j.project.version === 1 && sub1j.project.steps[0].state === 'current' && sub1j.project.source.sha256 === (await sha256Hex(enc('%PDF-1.7\nThe Long Rehearsal'))), 'submit #1: received, steps start at Received, sha256 of the stored bytes, v1');
+check(jobs.length === 1 && jobs[0].status === 'queued' && jobs[0].accountId === aid && jobs[0].projectId === PIDS[0] && jobs[0].source.sha256 === sub1j.project.source.sha256, 'submit #1: writers/queue job recorded (status queued)');
+check((await fin(alice, PIDS[0])).status === 200 && jobs.length === 1, 'finalize: idempotent (a second call queues nothing new)');
+check((await submit(alice, aid, PIDS[1], 'fountain', enc('INT. STAGE - NIGHT\n\nMARA\nAgain.'), 'Night Shift')).status === 200, 'submit #2 (Fountain): ok');
+check((await submit(alice, aid, PIDS[2], 'docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]), 'Kitchen Table')).status === 200, 'submit #3 (Word .docx): ok');
+const fourth = await tokenReq(alice, pathFor(aid, PIDS[3]));
+const fourthJ = await fourth.json() as { error: string; upgrade: boolean };
+check(fourth.status === 402 && fourthJ.upgrade === true && /3 submissions/.test(fourthJ.error) && tokens.length === 5, 'QUOTA: 4th submission refused server-side (402 + upgrade), no token issued');
+check((await ad(alice).readAccount(aid))!.value.projects.length === 3, 'QUOTA: still exactly 3 projects');
+// a forged finalize for a project that was never reserved cannot add a 4th
+uploads.set(pathFor(aid, PIDS[3]), enc('%PDF-1.7 sneaky'));
+check((await fin(alice, PIDS[3])).status === 404 && (await ad(alice).readAccount(aid))!.value.projects.length === 3, 'QUOTA: finalize without a reserved slot -> 404, still 3');
+// concurrent token requests at 2 of 3 used: only one may win the last slot (ETag-guarded reservation)
+const carol = viewer('carol.writer@example.test');
+const cid = (await ensureAccount(carol.email, ad(carol)))!.value.accountId;
+await submit(carol, cid, 'ccccccccccccccc1', 'pdf', enc('%PDF-1 a'), 'One');
+await submit(carol, cid, 'ccccccccccccccc2', 'pdf', enc('%PDF-1 b'), 'Two');
+const race = await Promise.all([tokenReq(carol, pathFor(cid, 'ccccccccccccccc3')), tokenReq(carol, pathFor(cid, 'ccccccccccccccc4'))]);
+check(race.map((r) => r.status).sort().join() === '200,402', 'QUOTA: two racing requests for the last slot -> one token, one 402');
+// an abandoned upload frees its slot; an expired reservation does too
+const winner = race[0].status === 200 ? 'ccccccccccccccc3' : 'ccccccccccccccc4';
+check((await fin(carol, winner, 'abandon')).status === 200 && (await tokenReq(carol, pathFor(cid, 'ccccccccccccccc5'))).status === 200, 'abandon: frees the slot for the next submission');
+clock += 31 * 60 * 1000;
+check((await tokenReq(carol, pathFor(cid, 'ccccccccccccccc6'))).status === 200, 'reservation: an expired (never finished) upload no longer holds a slot');
+const pure = reserveProject(newAccount('x'.repeat(20), 'p@example.test', 't'), { projectId: PIDS[0], ext: 'pdf', name: 'a.pdf', intent: { title: 'A', format: 'feature' }, nowMs: 0, pathname: 'p' });
+check(pure.ok && pure.project.status === 'uploading' && writerView(pure.account, 0).projects.length === 0 && writerView(pure.account, 0).used === 1, 'writerView: uploading reservations hidden from the shelf but counted');
+
+// isolation
+const aliceView = await (await projectsGET(new Request(W + 'projects'), ad(alice))).json() as { projects: { projectId: string; title: string }[]; used: number };
+const bobView = await (await projectsGET(new Request(W + 'projects'), ad(bob))).json() as { projects: unknown[] };
+check(aliceView.projects.length === 3 && aliceView.used === 3 && bobView.projects.length === 0, "ISOLATION: each writer's GET returns only their own projects");
+check(!JSON.stringify(aliceView).includes('writers/uploads') && !JSON.stringify(aliceView).includes('jobId'), 'ISOLATION: no storage paths or job ids in the writer view');
+check((await fin(bob, PIDS[0])).status === 404 && (await fin(bob, PIDS[0], 'abandon')).status === 404, "ISOLATION: B cannot finalize or abandon A's project");
+check((await projectsGET(new Request(W + 'projects'), ad(null))).status === 401, 'projects: signed out -> 401');
+
+// release gate + room isolation (media / state go through the same rule)
+const releaseRoom = 'roomforbeta0001';
+const accountOfV = async (vv: Viewer) => (await accountForEmail(vv.email, ad(vv)))?.value ?? null;
+const openDeps = (v: Viewer | null): Deps => ({
+  ...deps(v),
+  canOpen: async (vv, r) => roomOpenRule({ staff: !!vv.staff, roomId: r, accessGrant: emailInAccess(A, vv.email) && r === ROOM, account: await accountOfV(vv) }),
+  manifest: async (r) => (r === ROOM || r === releaseRoom ? { ...M, roomId: r } : null),
+});
+const mediaFor = (v: Viewer | null, r: string) => mediaGET(new Request(U('media', `r=${r}&f=covers/cv1.png`)), openDeps(v));
+check((await mediaFor(alice, releaseRoom)).status === 404 && (await stateGET(new Request(U('state', `r=${releaseRoom}`)), openDeps(alice))).status === 404, 'RELEASE GATE: before release the writer cannot open the room (media/state 404)');
+check(writerView((await accountOfV(alice))!, clock).projects.every((p) => !p.released && p.roomId === null), 'RELEASE GATE: cards show In production with no room link');
+check((await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: releaseRoom }, alice), ad(alice))).status === 403, 'release: writer -> 403 (staff only)');
+check((await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: 'nosuchroom0000' }, staff), ad(staff))).status === 404, 'release: unknown room -> 404');
+const rel = await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: releaseRoom }, staff), ad(staff));
+const relP = (await accountOfV(alice))!.projects.find((p) => p.projectId === PIDS[0])!;
+check(rel.status === 200 && relP.status === 'room_ready' && !!relP.releasedAt && relP.roomId === releaseRoom && relP.steps.every((s) => s.state === 'done'), 'release: staff release -> Room ready, every step done');
+check((await mediaFor(alice, releaseRoom)).status === 200 && (await stateGET(new Request(U('state', `r=${releaseRoom}`)), openDeps(alice))).status === 200, 'RELEASE GATE: after release the writer opens their room (media + state)');
+check((await mediaFor(bob, releaseRoom)).status === 404 && (await stateGET(new Request(U('state', `r=${releaseRoom}`)), openDeps(bob))).status === 404, "ISOLATION: B cannot read A's released room, its media or its state");
+check((await mediaFor(alice, ROOM)).status === 404 && (await mediaFor(writer, ROOM)).status === 200 && (await mediaFor(staff, ROOM)).status === 200, 'room 001: access.json grant still works, staff still opens it, a self-serve writer cannot');
+check(roomOpenRule({ staff: false, roomId: 'r1', accessGrant: false, account: { ...newAccount('y'.repeat(20), 'z@example.test', 't'), projects: [{ ...relP, roomId: 'r1', releasedAt: null }] } }) === false, 'roomOpenRule: a roomId without release never opens');
+
+// staff: move an account from a stand-in address to the writer's real email
+const standIn = viewer('standin.for.dana@example.test'), dana = viewer('dana.real@example.test');
+const did = (await ensureAccount(standIn.email, ad(standIn)))!.value.accountId;
+await submit(standIn, did, 'ddddddddddddddd1', 'pdf', enc('%PDF-1 dana'), 'Dana Draft');
+const mv = (body: Record<string, string>, v: Viewer | null = staff) => accountsPOST(jpost('accounts', { action: 'move', accountId: did, ...body }, v), ad(v));
+check((await mv({ from: standIn.email, to: dana.email }, alice)).status === 403 && (await mv({ from: standIn.email, to: dana.email }, null)).status === 401, 'move: writer 403, signed out 401 (staff only)');
+check((await mv({ from: 'nobody@example.test', to: dana.email })).status === 400 && (await mv({ from: standIn.email, to: 'not-an-email' })).status === 400, 'move: unknown stand-in / bad new email -> 400');
+check((await mv({ from: standIn.email, to: alice.email })).status === 409, "move: refused when the new email already has its own account");
+const moved = await mv({ from: standIn.email, to: dana.email });
+const afterMove = (await ad(staff).readAccount(did))!.value;
+check(moved.status === 200 && afterMove.emails.join() === dana.email && afterMove.projects.length === 1 && afterMove.projects[0].title === 'Dana Draft' && afterMove.accountId === did, 'MOVE: account re-pointed to the real email, same accountId, every project kept');
+check((await accountForEmail(dana.email, ad(dana)))?.value.accountId === did && (await accountForEmail(standIn.email, ad(standIn))) === null, 'MOVE: real email finds the account; the stand-in no longer does');
+check(((await (await projectsGET(new Request(W + 'projects'), ad(standIn))).json()) as { projects: unknown[] }).projects.length === 0 && ((await (await projectsGET(new Request(W + 'projects'), ad(dana))).json()) as { projects: unknown[] }).projects.length === 1, 'MOVE: the stand-in sees nothing; the writer sees their project');
+check((await accountsGET(new Request(W + 'accounts'), ad(alice))).status === 403 && ((await (await accountsGET(new Request(W + 'accounts'), ad(staff))).json()) as { accounts: unknown[] }).accounts.length >= 4, 'accounts list: staff only');
+
+// landing rules: a self-serve writer lands ONLY on /writers and gains no other surface
+check(homeFor(alice) === '/signin?e=no-access', 'LANDING: a self-serve writer has no home of their own (no console, agency or network)');
+check(landingRule(homeFor(alice), true) === '/writers' && landingRule(homeFor(alice), false) === '/signin?e=no-access', 'LANDING: writer -> /writers; role-less non-writer -> no-access');
+check(landingRule(homeFor(staff), true) === '/console', 'LANDING: staff keep the console even with a writer account');
+const agent: Viewer = { ...viewer('agent@example.test'), memberships: [{ tenantId: 't', slug: 'sample-agency', name: 'S', role: 'owner', isSample: true, plan: null }] };
+check(landingRule(homeFor(agent), true) === '/app/sample-agency', 'LANDING: an agency member keeps their dashboard even with a writer account');
+check(!alice.staff && alice.memberships.length === 0 && alice.networks.length === 0, 'LANDING: requireStaff / requireTenant / requireNetwork gates see no role on a self-serve writer');
+const srcs = ['lib/writers-signup.ts', 'lib/writers-signup-core.ts', 'lib/writers-account-handlers.ts', 'lib/writers-accounts-deps.ts'].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')).join('\n');
+check(!/from\('(staff|memberships|network_members|tenants)'\)/.test(srcs) && !/password\s*:/.test(srcs) && !/app_metadata|user_metadata/.test(srcs), 'LANDING: sign-up code never writes staff/memberships/networks, never sets a password or role metadata');
+
+// sign-up + verify (rate limited server-side; user created without a password)
+const sent: string[] = [], created: string[] = [], rows: { kind: string; email: string; ip: string; at: number }[] = [];
+let suNow = Date.parse('2026-12-12T20:00:00Z');
+const users = new Set<string>(['existing@example.test']);
+const sd = (over: Partial<SignupDeps> = {}): SignupDeps => ({
+  recent: async (kind, email, ip, since) => {
+    const r = rows.filter((x) => x.kind === kind && x.at >= since);
+    const mine = r.filter((x) => x.email === email);
+    return { lastMs: mine.length ? Math.max(...mine.map((x) => x.at)) : 0, perEmail: mine.length, perIp: r.filter((x) => x.ip === ip).length };
+  },
+  record: async (kind, email, ip) => { rows.push({ kind, email, ip, at: suNow }); },
+  userIdByEmail: async (e) => (users.has(e) ? `u-${e}` : null),
+  createUser: async (e) => { created.push(e); users.add(e); return `u-${e}`; },
+  sendCode: async (e) => { sent.push(e); },
+  verifyOtp: async (_e, c) => c === '123456',
+  ensureAccount: async (e) => !!(await ensureAccount(e, ad(null))),
+  now: () => suNow,
+  ...over,
+});
+check((await signUpCore('not an email', '1.1.1.1', sd())) === 'invalid' && !sent.length, 'signup: invalid email -> nothing sent');
+check((await signUpCore('New.Writer@Example.test', '1.1.1.1', sd())) === 'sent' && created.join() === 'new.writer@example.test' && sent.join() === 'new.writer@example.test', 'signup: first-time writer -> passwordless user created, code emailed');
+check((await signUpCore('new.writer@example.test', '1.1.1.1', sd())) === 'wait' && sent.length === 1, 'signup RATE LIMIT: a second request within 25 s -> wait, no email');
+for (let i = 0; i < 7; i++) { suNow += 30_000; await signUpCore('new.writer@example.test', '1.1.1.1', sd()); }
+suNow += 30_000;
+check((await signUpCore('new.writer@example.test', '1.1.1.1', sd())) === 'slow' && sent.length === 8 && created.length === 1, 'signup RATE LIMIT: 8 per address per hour, user created once');
+for (let i = 0; i < 40; i++) rows.push({ kind: 'wsignup', email: `x${i}@example.test`, ip: '9.9.9.9', at: suNow });
+check((await signUpCore('fresh@example.test', '9.9.9.9', sd())) === 'slow' && !created.includes('fresh@example.test'), 'signup RATE LIMIT: 40 per network per hour');
+check((await signUpCore('existing@example.test', '2.2.2.2', sd())) === 'sent' && !created.includes('existing@example.test'), 'signup: an existing user is not re-created (same answer, code sent)');
+check((await verifyCore('', '123456', '1.1.1.1', sd())) === 'expired', 'verify: no pending email -> expired');
+check((await verifyCore('new.writer@example.test', '000000', '3.3.3.3', sd())) === 'code' && !(await accountForEmail('new.writer@example.test', ad(null))), 'verify: wrong code -> refused, no account yet');
+for (let i = 0; i < 9; i++) await verifyCore('new.writer@example.test', '000000', '3.3.3.3', sd());
+check((await verifyCore('new.writer@example.test', '123456', '3.3.3.3', sd())) === 'slow', 'verify RATE LIMIT: 10 failed codes per address per 15 min -> even the right code is held');
+suNow += 16 * 60 * 1000;
+check((await verifyCore('new.writer@example.test', '123456', '3.3.3.3', sd())) === 'ok' && !!(await accountForEmail('new.writer@example.test', ad(null))), 'verify: right code after the window -> ok, empty Tier 1 account created');
+check(sendThrottle({ lastMs: 0, perEmail: 0, perIp: 0, nowMs: 1e12 }) === 'ok' && verifyThrottle({ perEmail: 9, perIp: 49 }) === 'ok' && verifyThrottle({ perEmail: 0, perIp: 50 }) === 'slow', 'throttle rules: boundaries');
+
+// pure helpers
+check(checkSourceHead('pdf', enc('%PDF-1.4'), 8).ok && !checkSourceHead('docx', enc('%PDF-'), 5).ok && checkSourceHead('fdx', enc('<?xml version="1.0"?>'), 21).ok && !checkSourceHead('fountain', new Uint8Array([65, 0, 66]), 3).ok, 'checkSourceHead: PDF / DOCX / FDX / Fountain by first bytes');
+check(!checkSourceHead('pdf', new Uint8Array(), 0).ok && checkSourceHead('pdf', enc('%PDF-'), DIRECT_UPLOAD_MAX_BYTES + 1).ok === false, 'checkSourceHead: empty / over 50 MB refused');
+const multi = new TextEncoder().encode('INT. CAFÉ – DAY ' + 'é'.repeat(3000));
+check(checkSourceHead('fountain', multi.subarray(0, 4096), multi.byteLength).ok, 'checkSourceHead: a UTF-8 character cut at the 4 KB sample edge is not a false refusal');
+check(parseUploadPath(pathFor(aid, PIDS[0]), aid)?.projectId === PIDS[0] && parseUploadPath(pathFor(aid, PIDS[0]), bid) === null && PROJECT_ID.test(PIDS[0]), 'parseUploadPath: own account only');
+check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo,todo', 'stepsFor: Received -> Reading -> [Casting] -> Table read -> Room ready');
 
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

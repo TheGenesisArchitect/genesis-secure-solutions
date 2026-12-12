@@ -7,6 +7,9 @@ import { requireStaff } from '@/lib/session';
 import { roomsFor, loadManifest } from '@/lib/writers';
 import { loadInbox, loadWriterState } from '@/components/writers/data';
 import { pressCount, TIER_LABEL, KIND_LABEL, shortSha } from '@/components/writers/shared';
+import { accountDeps, jobStatus } from '@/lib/writers-accounts-deps';
+import { FORMAT_LABEL, STEP_LABEL, usedSlots, type Account } from '@/lib/writers-accounts';
+import { MoveAccount, ReleaseProject } from '@/components/writers/AccountActions';
 
 export const metadata = { title: 'Writers', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -24,13 +27,18 @@ const size = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `
 export default async function WritersConsole() {
   const v = await requireStaff();
   const ids = await roomsFor(v);
-  const [rooms, inbox] = await Promise.all([
+  const [rooms, inbox, accounts] = await Promise.all([
     Promise.all(ids.map(async (id) => {
       const [m, s] = await Promise.all([loadManifest(id), loadWriterState(id)]);
       return { id, m, s };
     })),
     loadInbox(),
+    accountDeps.listAccounts().then((l) => l.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))).catch(() => null as Account[] | null),
   ]);
+  const jobs = new Map<string, string | null>();
+  await Promise.all((accounts ?? []).flatMap((a) => a.projects).filter((p) => p.jobId && !p.releasedAt)
+    .map(async (p) => { jobs.set(p.jobId as string, await jobStatus(p.jobId as string).catch(() => null)); }));
+  const now = Date.now();
 
   const answers = rooms.flatMap(({ id, m, s }) =>
     m && s ? m.corrections.filter((c) => c.writer_to_confirm && s.corrections[c.line]).map((c) => ({ id, title: m.title, c, a: s.corrections[c.line] })) : [],
@@ -127,6 +135,45 @@ export default async function WritersConsole() {
             ) : <Empty title="No requests yet" />}
           </Panel>
         </div>
+
+        <Panel title="Writer accounts" sub="Self-serve writers (Tier 1 = 3 submissions). A room stays hidden from the writer until you release it. Move re-points an account from a stand-in address to the writer's real email; every project is kept.">
+          {accounts === null ? (
+            <div className="notice err" role="alert">Writer accounts couldn&rsquo;t be read right now.</div>
+          ) : accounts.length ? (
+            <div style={{ display: 'grid', gap: 14 }}>
+              {accounts.map((a) => (
+                <div key={a.accountId} style={{ display: 'grid', gap: 10, paddingBottom: 14, borderBottom: '1px solid var(--line)' }}>
+                  <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                    <b>{a.emails.join(', ')}</b>
+                    <Chip kind="info">{a.plan === 'tier1' ? 'Tier 1' : a.plan}</Chip>
+                    <span className="num">{usedSlots(a, now)} of {a.quota} used</span>
+                    {a.upgradeRequestedAt ? <Chip kind="new">Upgrade requested</Chip> : null}
+                    <span className="muted" style={{ ...MONO, fontSize: 11 }}>{a.accountId}</span>
+                  </div>
+                  {a.projects.length ? (
+                    <div className="table-wrap">
+                      <table className="t">
+                        <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Job</th><th scope="col">File</th><th scope="col">Room</th></tr></thead>
+                        <tbody>
+                          {a.projects.map((p) => (
+                            <tr key={p.projectId}>
+                              <th scope="row" style={{ textAlign: 'left' }}>{p.title}<div className="muted" style={{ fontSize: 12, fontWeight: 400 }}>{FORMAT_LABEL[p.format]} · v{p.version} · <span style={MONO}>{p.projectId}</span></div></th>
+                              <td>{p.status === 'uploading' ? <Chip kind="pending">Uploading</Chip> : <Chip kind={p.releasedAt ? 'done' : 'pending'}>{p.releasedAt ? 'Released' : STEP_LABEL[p.status]}</Chip>}</td>
+                              <td>{p.jobId ? <span><span style={MONO}>{p.jobId}</span> {jobs.get(p.jobId) ? <span className="muted">· {jobs.get(p.jobId)}</span> : null}</span> : <span className="muted">None</span>}</td>
+                              <td>{p.source.name}{p.source.bytes ? <span className="muted"> · {size(p.source.bytes)}</span> : null}{p.source.sha256 ? <div title={p.source.sha256} style={{ ...MONO, fontSize: 11 }}>{shortSha(p.source.sha256)}</div> : null}</td>
+                              <td>{p.releasedAt && p.roomId ? <Link href={`/writers/${p.roomId}`} style={MONO}>{p.roomId}</Link> : p.status === 'uploading' ? <span className="muted">Not received</span> : <ReleaseProject accountId={a.accountId} projectId={p.projectId} roomId={p.roomId} />}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <span className="muted">No projects yet.</span>}
+                  <MoveAccount accountId={a.accountId} emails={a.emails} />
+                </div>
+              ))}
+            </div>
+          ) : <Empty title="No writer accounts yet">Accounts appear when writers sign up at /writers/join.</Empty>}
+        </Panel>
 
         <Panel title="Upload inbox" sub="New scripts as received. Each is queued for the worker that builds the room.">
           {inbox === null ? (

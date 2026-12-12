@@ -1,37 +1,39 @@
-// Upload a script to the Writer's Room. The pilot is invite-only (lib/writers isWriter: staff, or an email on the
-// access list), the same gate POST /api/writers/upload enforces; everyone else gets a warm note instead of a form.
-import Link from 'next/link';
-import { requireViewer } from '@/lib/session';
-import { isWriter } from '@/lib/writers';
+// Submit a script to the Writer's Room. Any signed-in person may submit to their own account (created here on first
+// visit); Tier 1 allows 3 submissions. At the limit this page shows the upgrade prompt, and the server refuses the
+// upload regardless (lib/writers-account-handlers.ts). Signed-out visitors go to /writers/join.
+import { redirect } from 'next/navigation';
+import { getViewer } from '@/lib/session';
+import { writerView } from '@/lib/writers-accounts';
+import { ensureAccount } from '@/lib/writers-account-handlers';
+import { accountDeps } from '@/lib/writers-accounts-deps';
 import { WritersHeader } from '@/components/writers/WritersHeader';
-import { UploadForm } from '@/components/writers/UploadForm';
+import { SubmitScript } from '@/components/writers/SubmitScript';
+import { UpgradePrompt } from '@/components/writers/UpgradePrompt';
 import '../writers.css';
 
-export const metadata = { title: "Upload a script · Writer's Room", robots: { index: false, follow: false } };
+export const metadata = { title: "Submit a script · Writer's Room", robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
 
-export default async function WritersUpload() {
-  const v = await requireViewer();
-  const invited = await isWriter(v);
+export default async function WritersSubmit() {
+  const v = await getViewer();
+  if (!v) redirect('/writers/join');
+  const acct = await ensureAccount(v.email, accountDeps).catch(() => null);
+  const view = acct ? writerView(acct.value, Date.now()) : null;
   return (
     <div className="wr">
       <WritersHeader current="upload" staff={!!v.staff} />
-      <main className="wr-main" style={{ maxWidth: 820 }}>
+      <main className="wr-main" id="main" style={{ maxWidth: 820 }}>
         <div className="wr-intro">
-          <p className="wr-eyebrow">Upload a script</p>
+          <p className="wr-eyebrow">Submit a script</p>
           <h1>Send us your pages.</h1>
-          <p className="wr-soft">We&rsquo;ll cast every character, read it aloud and open your private Writer&rsquo;s Room. You&rsquo;ll get a receipt the moment it arrives.</p>
+          <p className="wr-soft">We&rsquo;ll read it, cast every character, perform the table read and open a private room for your production. You&rsquo;ll see each step as it happens.</p>
         </div>
-        {invited ? (
-          <UploadForm />
+        {!acct || !view ? (
+          <div className="wr-alert" role="alert">We couldn&rsquo;t open your account just now. Please refresh in a moment; nothing has been lost.</div>
+        ) : view.used >= view.quota ? (
+          <UpgradePrompt quota={view.quota} requested={view.upgradeRequested} />
         ) : (
-          <div className="wr-empty">
-            <h2>The Writer&rsquo;s Room is invite-only for now.</h2>
-            <p className="wr-soft" style={{ fontSize: 16, lineHeight: 1.55 }}>
-              We&rsquo;re opening it to a small group of writers first. If you&rsquo;ve been invited, sign in with the email your invitation went to.
-            </p>
-            <Link href="/writers" className="wr-btn">Back to the Writer&rsquo;s Room</Link>
-          </div>
+          <SubmitScript accountId={acct.value.accountId} used={view.used} quota={view.quota} upgradeRequested={view.upgradeRequested} />
         )}
       </main>
     </div>

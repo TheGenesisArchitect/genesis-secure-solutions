@@ -7,6 +7,9 @@ import { headers } from 'next/headers';
 import { safeNext } from './safe-next';
 import { db } from './supabase/server';
 import { supabaseConfigured } from './supabase/env';
+import { homeFor } from './home';
+
+export { homeFor };
 
 export type StaffRole = 'admin' | 'account_lead' | 'operator' | 'reviewer';
 /** `plan`: the agency's program (launch, growth, premium, vip) or null before one is chosen. */
@@ -47,14 +50,6 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     }),
   };
 });
-
-/** Where a signed-in person lands: staff in the console, agencies in their dashboard, networks in theirs. */
-export function homeFor(v: Viewer): string {
-  if (v.staff) return '/console';
-  if (v.memberships.length) return `/app/${v.memberships[0].slug}`;
-  if (v.networks.length) return '/network';
-  return '/signin?e=no-access';
-}
 
 export async function requireViewer(): Promise<Viewer> {
   const v = await getViewer();
