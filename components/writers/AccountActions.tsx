@@ -65,3 +65,23 @@ export function ReleaseProject({ accountId, projectId, roomId }: { accountId: st
     </form>
   );
 }
+
+/** One-click staff decision on a Reviewer Agent recommendation (calibration mode). */
+export function ReviewDecision({ accountId, projectId }: { accountId: string; projectId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<'approve' | 'hold' | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  async function go(action: 'approve' | 'hold') {
+    setBusy(action); setErr(null);
+    const x = await call({ action, accountId, projectId });
+    setBusy(null);
+    if (x) setErr(x); else router.refresh();
+  }
+  return (
+    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+      <button type="button" className="btn small primary" disabled={!!busy} onClick={() => go('approve')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</button>
+      <button type="button" className="btn small" disabled={!!busy} onClick={() => go('hold')}>{busy === 'hold' ? 'Holding…' : 'Hold'}</button>
+      {err ? <span role="alert" style={{ color: 'var(--bad, #e5484d)', fontSize: 12 }}>{err}</span> : null}
+    </div>
+  );
+}

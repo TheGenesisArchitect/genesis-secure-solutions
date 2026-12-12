@@ -10,6 +10,7 @@ const JOB_LABEL: Record<string, string> = { queued: 'In the reading queue', runn
 export function StepTrack({ steps, id }: { steps: WriterProjectView['steps']; id: string }) {
   const cur = steps.find((s) => s.state === 'current');
   return (
+    <>
     <ol className="wr-track" aria-label="Production steps" aria-describedby={`${id}-now`}>
       {steps.map((s) => (
         <li key={s.id} className={s.state} aria-current={s.state === 'current' ? 'step' : undefined}>
@@ -18,8 +19,9 @@ export function StepTrack({ steps, id }: { steps: WriterProjectView['steps']; id
           <span className="sr-only">{s.state === 'done' ? ' (done)' : s.state === 'current' ? ' (in progress)' : ' (to come)'}</span>
         </li>
       ))}
-      <span id={`${id}-now`} hidden>{cur ? `Now: ${cur.label}` : 'All steps complete'}</span>
     </ol>
+    <span id={`${id}-now`} hidden>{cur ? `Now: ${cur.label}` : 'All steps complete'}</span>
+    </>
   );
 }
 

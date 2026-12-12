@@ -8,8 +8,27 @@ import { roomsFor, loadManifest } from '@/lib/writers';
 import { loadInbox, loadWriterState } from '@/components/writers/data';
 import { pressCount, TIER_LABEL, KIND_LABEL, shortSha } from '@/components/writers/shared';
 import { accountDeps, jobStatus } from '@/lib/writers-accounts-deps';
-import { FORMAT_LABEL, STEP_LABEL, usedSlots, type Account } from '@/lib/writers-accounts';
-import { MoveAccount, ReleaseProject } from '@/components/writers/AccountActions';
+import { FORMAT_LABEL, STEP_LABEL, calibrationOn, isAgent, usedSlots, type Account, type Project } from '@/lib/writers-accounts';
+import { MoveAccount, ReleaseProject, ReviewDecision } from '@/components/writers/AccountActions';
+
+/** Who reviewed it (agent vs staff), the verdict and the evidence, for the Review column. */
+function ReviewCell({ p }: { p: Project }) {
+  const r = p.release;
+  if (!r) return <span className="muted">Not reviewed</span>;
+  const who = r.releasedBy.replace(/^(agent|staff):/, '');
+  return (
+    <div style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+      <span className="row" style={{ gap: 6 }}>
+        <Chip kind={isAgent(r.releasedBy) ? 'info' : 'new'}>{isAgent(r.releasedBy) ? 'Agent' : 'Staff'}</Chip>
+        <span>verdict <b>{r.verdict}</b></span>
+      </span>
+      <span className="muted" style={{ fontFamily: 'var(--mono)' }}>{who}</span>
+      {r.reviewRef ? <span className="muted" style={{ fontFamily: 'var(--mono)', wordBreak: 'break-all' }} title="Reviewer Agent report">{r.reviewRef}</span> : null}
+      <span>{r.state === 'recommended' ? <Chip kind="pending">Recommended, waiting on staff</Chip> : r.state === 'held' ? <Chip kind="blocked">Held</Chip> : <Chip kind="done">Released</Chip>}</span>
+      {r.decidedBy ? <span className="muted">{r.state === 'held' ? 'Held' : 'Approved'} by {r.decidedBy.replace(/^staff:/, '')}</span> : null}
+    </div>
+  );
+}
 
 export const metadata = { title: 'Writers', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -136,7 +155,7 @@ export default async function WritersConsole() {
           </Panel>
         </div>
 
-        <Panel title="Writer accounts" sub="Self-serve writers (Tier 1 = 3 submissions). A room stays hidden from the writer until you release it. Move re-points an account from a stand-in address to the writer's real email; every project is kept.">
+        <Panel title="Writer accounts" sub={`Self-serve writers (Tier 1 = 3 submissions). A room stays hidden from the writer until it is released. Reviewer Agent calibration is ${calibrationOn(process.env.WRITERS_REVIEWER_CALIBRATION) ? 'ON: agent releases wait here for your Approve or Hold' : 'OFF: agent releases open rooms directly'}. Move re-points an account from a stand-in address to the writer's real email; every project is kept.`}>
           {accounts === null ? (
             <div className="notice err" role="alert">Writer accounts couldn&rsquo;t be read right now.</div>
           ) : accounts.length ? (
@@ -153,7 +172,7 @@ export default async function WritersConsole() {
                   {a.projects.length ? (
                     <div className="table-wrap">
                       <table className="t">
-                        <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Job</th><th scope="col">File</th><th scope="col">Room</th></tr></thead>
+                        <thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Job</th><th scope="col">File</th><th scope="col">Review</th><th scope="col">Room</th></tr></thead>
                         <tbody>
                           {a.projects.map((p) => (
                             <tr key={p.projectId}>
@@ -161,7 +180,15 @@ export default async function WritersConsole() {
                               <td>{p.status === 'uploading' ? <Chip kind="pending">Uploading</Chip> : <Chip kind={p.releasedAt ? 'done' : 'pending'}>{p.releasedAt ? 'Released' : STEP_LABEL[p.status]}</Chip>}</td>
                               <td>{p.jobId ? <span><span style={MONO}>{p.jobId}</span> {jobs.get(p.jobId) ? <span className="muted">· {jobs.get(p.jobId)}</span> : null}</span> : <span className="muted">None</span>}</td>
                               <td>{p.source.name}{p.source.bytes ? <span className="muted"> · {size(p.source.bytes)}</span> : null}{p.source.sha256 ? <div title={p.source.sha256} style={{ ...MONO, fontSize: 11 }}>{shortSha(p.source.sha256)}</div> : null}</td>
-                              <td>{p.releasedAt && p.roomId ? <Link href={`/writers/${p.roomId}`} style={MONO}>{p.roomId}</Link> : p.status === 'uploading' ? <span className="muted">Not received</span> : <ReleaseProject accountId={a.accountId} projectId={p.projectId} roomId={p.roomId} />}</td>
+                              <td style={{ minWidth: 180 }}><ReviewCell p={p} /></td>
+                              <td>{p.releasedAt && p.roomId ? <Link href={`/writers/${p.roomId}`} style={MONO}>{p.roomId}</Link>
+                                : p.status === 'uploading' ? <span className="muted">Not received</span>
+                                : p.release?.state === 'recommended' ? (
+                                  <div style={{ display: 'grid', gap: 6 }}>
+                                    <Link href={`/writers/${p.release.roomId}`} style={MONO}>Preview {p.release.roomId}</Link>
+                                    <ReviewDecision accountId={a.accountId} projectId={p.projectId} />
+                                  </div>
+                                ) : <ReleaseProject accountId={a.accountId} projectId={p.projectId} roomId={p.roomId ?? p.release?.roomId ?? null} />}</td>
                             </tr>
                           ))}
                         </tbody>

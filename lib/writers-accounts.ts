@@ -51,8 +51,10 @@ export type Project = {
   status: ProjectStatus;
   steps: Step[];
   roomId: string | null;
-  /** The room becomes visible to the writer only after a staff "Release to writer". */
+  /** The room becomes visible to the writer only once released (staff, or the Reviewer Agent outside calibration). */
   releasedAt: string | null;
+  /** Who reviewed / released it and on what evidence (see ReleaseRecord). Never shown to the writer. */
+  release?: ReleaseRecord | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -190,14 +192,64 @@ export function receiveProject(a: Account, projectId: string, s: { bytes: number
 export const dropProject = (a: Account, projectId: string, nowMs: number): Account =>
   ({ ...a, projects: a.projects.filter((p) => p.projectId !== projectId), updatedAt: new Date(nowMs).toISOString() });
 
-/** Staff: attach a built room and release it to the writer (status Room ready). */
-export function releaseProject(a: Account, projectId: string, roomId: string, nowMs: number): Account | null {
+// ---------------------------------------------------------------- release gate (staff or Reviewer Agent)
+// releasedBy: 'staff:<email>' | 'agent:reviewer@<version>'. reviewRef: Blob path of the agent's REVIEW.json (staff may
+// release without one). state: 'released' (room visible to the writer), 'recommended' (an agent release recorded
+// while calibration mode is on: visible to staff only, waiting for Approve / Hold), 'held' (staff said not yet).
+export type ReleaseRecord = {
+  releasedBy: string;
+  reviewRef: string | null;
+  verdict: 'release';
+  at: string;
+  state: 'released' | 'recommended' | 'held';
+  roomId: string;
+  decidedBy?: string;
+  decidedAt?: string;
+};
+export const REVIEWER_ID = /^reviewer@[A-Za-z0-9._-]{1,32}$/;
+export const REVIEW_REF = /^writers\/(?:reviews|rooms|queue)\/(?:[A-Za-z0-9_-]+\/){0,4}REVIEW\.json$/;
+export const isAgent = (by: string | undefined) => !!by && by.startsWith('agent:');
+
+/** Calibration mode (default ON): any value but off / 0 / false keeps agent releases as staff-approved recommendations. */
+export const calibrationOn = (env: string | undefined) => !/^(off|0|false|no)$/i.test((env ?? '').trim());
+
+/** Constant-time check of the Reviewer Agent's bearer token. No token configured = always refused. */
+export function reviewerAuthorized(header: string | null, token: string | undefined): boolean {
+  if (!token || token.length < 24) return false;
+  const m = /^Bearer\s+(.+)$/.exec(header ?? '');
+  const got = m ? m[1].trim() : '';
+  let diff = got.length ^ token.length;
+  for (let i = 0; i < token.length; i++) diff |= (got.charCodeAt(i) || 0) ^ token.charCodeAt(i);
+  return diff === 0;
+}
+
+const openRoom = (x: Project, roomId: string, at: string, release: ReleaseRecord): Project =>
+  ({ ...x, roomId, releasedAt: at, release, status: 'room_ready', steps: stepsFor('room_ready', x.steps, at), updatedAt: at });
+
+/** Release (or, with `recommend`, only record the agent's recommendation) of a built room for a project. */
+export function releaseProject(a: Account, projectId: string, roomId: string, nowMs: number,
+  by: { releasedBy: string; reviewRef: string | null }, recommend = false): Account | null {
   const p = a.projects.find((x) => x.projectId === projectId);
   if (!p || p.status === 'uploading') return null;
   const at = new Date(nowMs).toISOString();
+  const release: ReleaseRecord = { releasedBy: by.releasedBy, reviewRef: by.reviewRef, verdict: 'release', at, state: recommend ? 'recommended' : 'released', roomId };
   return {
     ...a, updatedAt: at,
-    projects: a.projects.map((x) => (x.projectId === projectId ? { ...x, roomId, releasedAt: at, status: 'room_ready' as const, steps: stepsFor('room_ready', x.steps, at), updatedAt: at } : x)),
+    projects: a.projects.map((x) => (x.projectId !== projectId ? x
+      : recommend ? { ...x, release, updatedAt: at } // room stays hidden: releasedAt untouched
+      : openRoom(x, roomId, at, release))),
+  };
+}
+
+/** Staff decision on an agent recommendation: approve opens the room; hold keeps it hidden. */
+export function decideRecommendation(a: Account, projectId: string, decision: 'approve' | 'hold', staffBy: string, nowMs: number): Account | null {
+  const p = a.projects.find((x) => x.projectId === projectId);
+  if (!p || !p.release || p.release.state !== 'recommended') return null;
+  const at = new Date(nowMs).toISOString();
+  const release: ReleaseRecord = { ...p.release, state: decision === 'approve' ? 'released' : 'held', decidedBy: staffBy, decidedAt: at };
+  return {
+    ...a, updatedAt: at,
+    projects: a.projects.map((x) => (x.projectId !== projectId ? x : decision === 'approve' ? openRoom(x, release.roomId, at, release) : { ...x, release, updatedAt: at })),
   };
 }
 

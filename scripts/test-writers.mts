@@ -10,9 +10,9 @@ import {
 import type { Viewer } from '../lib/session.ts';
 import {
   ACCOUNT_ID, PROJECT_ID, DIRECT_UPLOAD_MAX_BYTES, accountKey, emailHash, checkSourceHead, landingRule, roomOpenRule, stepsFor, uploadKey,
-  newAccount, reserveProject, writerView, parseUploadPath, sendThrottle, verifyThrottle, type Account, type Job,
+  newAccount, reserveProject, writerView, parseUploadPath, sendThrottle, verifyThrottle, calibrationOn, reviewerAuthorized, type Account, type Job,
 } from '../lib/writers-accounts.ts';
-import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, ensureAccount, accountForEmail, type AccountDeps, type TokenOptions } from '../lib/writers-account-handlers.ts';
+import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, reviewPOST, ensureAccount, accountForEmail, type AccountDeps, type TokenOptions } from '../lib/writers-account-handlers.ts';
 import { signUpCore, verifyCore, type SignupDeps } from '../lib/writers-signup-core.ts';
 import { homeFor } from '../lib/home.ts';
 import { readFileSync } from 'node:fs';
@@ -235,6 +235,9 @@ check(sameOrigin(new Request('http://localhost:3000/x', { headers: { origin: 'ht
 // ================================================================ self-serve accounts (Tier 1, isolation, move, release)
 // In-memory Blob with ETags: create-only and ifMatch behave like Vercel Blob (allowOverwrite:false / ifMatch).
 const blob = new Map<string, { body: string; etag: string }>();
+const REVIEW_OK = 'writers/reviews/roomforgamma001/REVIEW.json', REVIEW_OK2 = 'writers/reviews/roomforgamma001/v2/REVIEW.json';
+let reviewerToken: string | undefined = undefined;
+let calibration = true;
 let etagN = 0;
 const uploads = new Map<string, Uint8Array>();
 const jobs: Job[] = [];
@@ -257,7 +260,10 @@ const ad = (v: Viewer | null, over: Partial<AccountDeps> = {}): AccountDeps => (
   inspectUpload: async (pn) => { const u = uploads.get(pn); return u ? { bytes: u.byteLength, sha256: await sha256Hex(u), head: u.subarray(0, 4096) } : null; },
   deleteUpload: async (pn) => { uploads.delete(pn); },
   putJob: async (j) => { jobs.push(j); },
-  roomExists: async (r) => r === ROOM || r === 'roomforbeta0001',
+  roomExists: async (r) => r === ROOM || r === 'roomforbeta0001' || r === 'roomforgamma001',
+  reviewExists: async (ref) => ref === REVIEW_OK || ref === REVIEW_OK2,
+  reviewerToken: () => reviewerToken,
+  calibration: () => calibration,
   now: () => clock,
   randomBytes: rnd,
   ...over,
@@ -368,7 +374,7 @@ const accountOfV = async (vv: Viewer) => (await accountForEmail(vv.email, ad(vv)
 const openDeps = (v: Viewer | null): Deps => ({
   ...deps(v),
   canOpen: async (vv, r) => roomOpenRule({ staff: !!vv.staff, roomId: r, accessGrant: emailInAccess(A, vv.email) && r === ROOM, account: await accountOfV(vv) }),
-  manifest: async (r) => (r === ROOM || r === releaseRoom ? { ...M, roomId: r } : null),
+  manifest: async (r) => (r === ROOM || r === releaseRoom || r === 'roomforgamma001' ? { ...M, roomId: r } : null),
 });
 const mediaFor = (v: Viewer | null, r: string) => mediaGET(new Request(U('media', `r=${r}&f=covers/cv1.png`)), openDeps(v));
 check((await mediaFor(alice, releaseRoom)).status === 404 && (await stateGET(new Request(U('state', `r=${releaseRoom}`)), openDeps(alice))).status === 404, 'RELEASE GATE: before release the writer cannot open the room (media/state 404)');
@@ -377,11 +383,58 @@ check((await accountsPOST(jpost('accounts', { action: 'release', accountId: aid,
 check((await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: 'nosuchroom0000' }, staff), ad(staff))).status === 404, 'release: unknown room -> 404');
 const rel = await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: releaseRoom }, staff), ad(staff));
 const relP = (await accountOfV(alice))!.projects.find((p) => p.projectId === PIDS[0])!;
-check(rel.status === 200 && relP.status === 'room_ready' && !!relP.releasedAt && relP.roomId === releaseRoom && relP.steps.every((s) => s.state === 'done'), 'release: staff release -> Room ready, every step done');
+check(rel.status === 200 && relP.status === 'room_ready' && !!relP.releasedAt && relP.roomId === releaseRoom && relP.steps.every((s) => s.state === 'done') && relP.release?.releasedBy === 'staff:s@genovus.io' && relP.release.state === 'released' && relP.release.reviewRef === null, 'release: staff release -> Room ready, every step done, record {releasedBy staff:<email>, verdict, at}');
 check((await mediaFor(alice, releaseRoom)).status === 200 && (await stateGET(new Request(U('state', `r=${releaseRoom}`)), openDeps(alice))).status === 200, 'RELEASE GATE: after release the writer opens their room (media + state)');
 check((await mediaFor(bob, releaseRoom)).status === 404 && (await stateGET(new Request(U('state', `r=${releaseRoom}`)), openDeps(bob))).status === 404, "ISOLATION: B cannot read A's released room, its media or its state");
 check((await mediaFor(alice, ROOM)).status === 404 && (await mediaFor(writer, ROOM)).status === 200 && (await mediaFor(staff, ROOM)).status === 200, 'room 001: access.json grant still works, staff still opens it, a self-serve writer cannot');
 check(roomOpenRule({ staff: false, roomId: 'r1', accessGrant: false, account: { ...newAccount('y'.repeat(20), 'z@example.test', 't'), projects: [{ ...relP, roomId: 'r1', releasedAt: null }] } }) === false, 'roomOpenRule: a roomId without release never opens');
+
+// Reviewer Agent release: server-to-server, token-gated, calibration mode (default ON) routes it through staff
+const TOKEN = 'test-reviewer-token-0123456789abcdef';
+const gammaRoom = 'roomforgamma001';
+const rv = (body: Record<string, unknown>, auth: string | null = `Bearer ${TOKEN}`) => reviewPOST(new Request(W + 'review', {
+  method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}) }, body: JSON.stringify(body),
+}), ad(null));
+const agentBody = (over: Record<string, unknown> = {}) => ({ accountId: aid, projectId: PIDS[1], roomId: gammaRoom, verdict: 'release', reviewRef: REVIEW_OK, reviewer: 'reviewer@1.4.0', ...over });
+const aliceP = async (pid: string) => (await accountOfV(alice))!.projects.find((p) => p.projectId === pid)!;
+check((await rv(agentBody())).status === 503, 'REVIEWER: no WRITERS_REVIEWER_TOKEN configured -> every call refused (503)');
+reviewerToken = 'short';
+check((await rv(agentBody(), 'Bearer short')).status === 401, 'REVIEWER: a token under 24 characters is never accepted');
+reviewerToken = TOKEN;
+check((await rv(agentBody(), null)).status === 401 && (await rv(agentBody(), 'Bearer wrong-token-0123456789abcdefXX')).status === 401 && (await rv(agentBody(), TOKEN)).status === 401, 'REVIEWER: missing / wrong / non-Bearer token -> 401');
+check((await rv(agentBody({ verdict: 'hold' }))).status === 400 && (await rv(agentBody({ verdict: 'approve' }))).status === 400, "REVIEWER: only verdict 'release' accepted");
+check((await rv(agentBody({ reviewRef: undefined }))).status === 400 && (await rv(agentBody({ reviewRef: 'writers/reviews/../access.json' }))).status === 400 && (await rv(agentBody({ reviewRef: 'writers/reviews/x/notes.json' }))).status === 400, 'REVIEWER: reviewRef required and must be a REVIEW.json Blob path');
+check((await rv(agentBody({ reviewRef: 'writers/reviews/nope/REVIEW.json' }))).status === 404, 'REVIEWER: reviewRef that does not exist -> 404');
+check((await rv(agentBody({ reviewer: 'staff@x' }))).status === 400, "REVIEWER: reviewer id must be 'reviewer@<version>'");
+check((await rv(agentBody({ roomId: 'nosuchroom0000' }))).status === 404 && (await rv(agentBody({ projectId: 'zzzzzzzzzzzzzzzz' }))).status === 404, 'REVIEWER: unknown room / project -> 404');
+// calibration ON (default): recorded as a recommendation; the writer still cannot open the room
+check(calibrationOn(undefined) && calibrationOn('') && calibrationOn('on') && !calibrationOn('off') && !calibrationOn('FALSE') && !calibrationOn('0'), 'calibration: default ON; only off / false / 0 / no turn it off');
+const recRes = await rv(agentBody());
+const recP = await aliceP(PIDS[1]);
+check(recRes.status === 200 && ((await recRes.json()) as { state: string }).state === 'recommended' && recP.release?.state === 'recommended' && recP.release.releasedBy === 'agent:reviewer@1.4.0' && recP.release.reviewRef === REVIEW_OK && recP.release.verdict === 'release' && !!recP.release.at, 'CALIBRATION: agent release recorded as recommended {releasedBy agent:reviewer@<v>, reviewRef, verdict, at}');
+check(recP.releasedAt === null && recP.status !== 'room_ready' && (await mediaFor(alice, gammaRoom)).status === 404 && !writerView((await accountOfV(alice))!, clock).projects.find((p) => p.projectId === PIDS[1])!.released, 'CALIBRATION: room NOT visible to the writer until staff approve');
+check(!JSON.stringify(writerView((await accountOfV(alice))!, clock)).includes('REVIEW.json') && !JSON.stringify(writerView((await accountOfV(alice))!, clock)).includes('agent:'), 'CALIBRATION: the writer view never shows the review record');
+const dec = (action: string, pid: string, v: Viewer | null = staff) => accountsPOST(jpost('accounts', { action, accountId: aid, projectId: pid }, v), ad(v));
+check((await dec('approve', PIDS[1], alice)).status === 403, 'approve: writer -> 403 (staff only)');
+check((await dec('approve', PIDS[2])).status === 409, 'approve: nothing recommended on that project -> 409');
+const appr = await dec('approve', PIDS[1]);
+const apprP = await aliceP(PIDS[1]);
+check(appr.status === 200 && !!apprP.releasedAt && apprP.roomId === gammaRoom && apprP.release?.state === 'released' && apprP.release.decidedBy === 'staff:s@genovus.io' && apprP.release.releasedBy === 'agent:reviewer@1.4.0' && (await mediaFor(alice, gammaRoom)).status === 200, 'CALIBRATION: staff Approve -> room opens for the writer; agent kept as reviewer, staff as approver');
+check(((await (await rv(agentBody())).json()) as { already?: boolean }).already === true, 'REVIEWER: repeat release of an open room is a no-op');
+// Hold
+await rv(agentBody({ projectId: PIDS[2], reviewRef: REVIEW_OK2 }));
+const held = await dec('hold', PIDS[2]);
+const heldP = await aliceP(PIDS[2]);
+check(held.status === 200 && heldP.release?.state === 'held' && heldP.releasedAt === null && (await rv(agentBody({ projectId: PIDS[2] }))).status === 409, 'CALIBRATION: staff Hold keeps the room hidden; the agent cannot override a hold');
+// calibration OFF: agent release goes straight through
+calibration = false;
+const cAid = cid;
+const carolPid = (await ad(carol).readAccount(cAid))!.value.projects.find((p) => p.status === 'received')!.projectId;
+const direct = await reviewPOST(new Request(W + 'review', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` }, body: JSON.stringify(agentBody({ accountId: cAid, projectId: carolPid })) }), ad(null));
+const directP = (await ad(carol).readAccount(cAid))!.value.projects.find((p) => p.projectId === carolPid)!;
+check(direct.status === 200 && !!directP.releasedAt && directP.release?.state === 'released' && directP.release.releasedBy === 'agent:reviewer@1.4.0' && !directP.release.decidedBy, 'CALIBRATION OFF: agent release opens the room directly (no staff approval recorded)');
+calibration = true;
+check(reviewerAuthorized(`Bearer ${TOKEN}`, TOKEN) && !reviewerAuthorized(`Bearer ${TOKEN}x`, TOKEN) && !reviewerAuthorized(`Bearer ${TOKEN}`, undefined), 'reviewerAuthorized: exact match only; unset token never matches');
 
 // staff: move an account from a stand-in address to the writer's real email
 const standIn = viewer('standin.for.dana@example.test'), dana = viewer('dana.real@example.test');

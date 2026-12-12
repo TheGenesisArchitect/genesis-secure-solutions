@@ -4,11 +4,12 @@
 //   POST /api/writers/upload-token   Vercel Blob client-upload token (signed in, own account, under quota)
 //   GET  /api/writers/projects       the signed-in writer's own projects (never anyone else's)
 //   POST /api/writers/projects       {action:'finalize'|'abandon', projectId} | {action:'request_upgrade'}
-//   GET/POST /api/writers/accounts   staff only: list; {action:'move'|'release', ...}
+//   GET/POST /api/writers/accounts   staff only: list; {action:'move'|'release'|'approve'|'hold', ...}
+//   POST /api/writers/review         Reviewer Agent (server-to-server, Bearer WRITERS_REVIEWER_TOKEN): verdict 'release'
 import {
   ACCOUNT_ID, PROJECT_ID, DIRECT_UPLOAD_MAX_BYTES, DIRECT_UPLOAD_TOO_LARGE, SOURCE_CT, UPLOAD_WINDOW_MS,
   atQuota, checkSourceHead, dropProject, emailHash, jobKey, moveEmail, newAccount, normEmail, parseIntent, parseUploadPath,
-  randomId, receiveProject, releaseProject, reserveProject, validEmail, writerView, type Account, type Job,
+  randomId, receiveProject, releaseProject, reserveProject, decideRecommendation, reviewerAuthorized, REVIEWER_ID, REVIEW_REF, validEmail, writerView, type Account, type Job,
 } from './writers-accounts.ts';
 import { sameOrigin } from './writers-handlers.ts';
 import { ROOM_ID as ROOM_ID_RE } from './writers-core.ts';
@@ -35,6 +36,12 @@ export type AccountDeps = {
   deleteUpload: (pathname: string) => Promise<void>;
   putJob: (job: Job) => Promise<void>;
   roomExists: (roomId: string) => Promise<boolean>;
+  /** Reviewer Agent: its REVIEW.json must exist in Blob */
+  reviewExists: (ref: string) => Promise<boolean>;
+  /** WRITERS_REVIEWER_TOKEN (unset by default: the review endpoint then refuses everything) */
+  reviewerToken: () => string | undefined;
+  /** calibration mode (WRITERS_REVIEWER_CALIBRATION, default ON) */
+  calibration: () => boolean;
   now?: () => number;
   randomBytes?: (n: number) => Uint8Array;
 };
@@ -256,8 +263,15 @@ export async function accountsPOST(req: Request, d: AccountDeps): Promise<Respon
     if (!PROJECT_ID.test(projectId)) return ERR(400, 'bad project id');
     if (!ROOM_ID_RE.test(roomId)) return ERR(400, 'Enter the room id (10-32 lowercase letters or digits).');
     if (!(await d.roomExists(roomId))) return ERR(404, 'No published room with that id.');
-    const res = await mutate(accountId, d, (a) => releaseProject(a, projectId, roomId, nowMs) ?? 'missing');
+    const res = await mutate(accountId, d, (a) => releaseProject(a, projectId, roomId, nowMs, { releasedBy: `staff:${v.email}`, reviewRef: null }) ?? 'missing');
     return res.ok ? J({ account: res.account }) : ERR(res.reason === 'missing' ? 404 : 503, res.reason === 'missing' ? 'project not found or still uploading' : 'busy, try again');
+  }
+
+  if (b.action === 'approve' || b.action === 'hold') {
+    const projectId = typeof b.projectId === 'string' ? b.projectId : '';
+    if (!PROJECT_ID.test(projectId)) return ERR(400, 'bad project id');
+    const res = await mutate(accountId, d, (a) => decideRecommendation(a, projectId, b.action as 'approve' | 'hold', `staff:${v.email}`, nowMs) ?? 'none');
+    return res.ok ? J({ account: res.account }) : ERR(res.reason === 'none' ? 409 : 503, res.reason === 'none' ? 'There is no agent recommendation waiting on this project.' : 'busy, try again');
   }
 
   if (b.action === 'move') {
@@ -278,6 +292,44 @@ export async function accountsPOST(req: Request, d: AccountDeps): Promise<Respon
     return J({ account: res.account });
   }
   return ERR(400, 'unknown action');
+}
+
+// ---------------------------------------------------------------- Reviewer Agent (server to server)
+
+/** POST /api/writers/review  Authorization: Bearer <WRITERS_REVIEWER_TOKEN>
+ *  {accountId, projectId, roomId, verdict:'release', reviewRef:'writers/.../REVIEW.json', reviewer:'reviewer@<version>'}
+ *  Refuses everything when no token is configured. Only verdict 'release' is accepted (a hold needs no call: the room
+ *  simply stays hidden). In calibration mode (default ON) the release is recorded as a recommendation that staff
+ *  Approve or Hold in /console/writers; with calibration off it opens the room for the writer directly. */
+export async function reviewPOST(req: Request, d: AccountDeps): Promise<Response> {
+  const token = d.reviewerToken();
+  if (!token) return ERR(503, 'reviewer release is not configured');
+  if (!reviewerAuthorized(req.headers.get('authorization'), token)) return ERR(401, 'not authorized');
+  const r = await readJsonBody(req);
+  if (!r.ok) return r.res;
+  const b = r.body;
+  if (b.verdict !== 'release') return ERR(400, "only verdict 'release' is accepted");
+  const reviewRef = typeof b.reviewRef === 'string' ? b.reviewRef : '';
+  if (!REVIEW_REF.test(reviewRef)) return ERR(400, 'reviewRef must be the Blob path of a REVIEW.json');
+  const reviewer = typeof b.reviewer === 'string' ? b.reviewer : '';
+  if (!REVIEWER_ID.test(reviewer)) return ERR(400, "reviewer must look like 'reviewer@<version>'");
+  const accountId = typeof b.accountId === 'string' ? b.accountId : '';
+  const projectId = typeof b.projectId === 'string' ? b.projectId : '';
+  const roomId = typeof b.roomId === 'string' ? b.roomId : '';
+  if (!ACCOUNT_ID.test(accountId) || !PROJECT_ID.test(projectId) || !ROOM_ID_RE.test(roomId)) return ERR(400, 'bad accountId / projectId / roomId');
+  if (!(await d.reviewExists(reviewRef))) return ERR(404, 'reviewRef not found');
+  if (!(await d.roomExists(roomId))) return ERR(404, 'room not found');
+  const cur = await d.readAccount(accountId);
+  if (!cur) return ERR(404, 'account not found');
+  const p = cur.value.projects.find((x) => x.projectId === projectId);
+  if (!p || p.status === 'uploading') return ERR(404, 'project not found');
+  if (p.releasedAt) return J({ state: 'released', already: true });
+  if (p.release?.state === 'held') return ERR(409, 'staff placed this project on hold');
+  const recommend = d.calibration();
+  const nowMs = (d.now ?? Date.now)();
+  const res = await mutate(accountId, d, (a) => releaseProject(a, projectId, roomId, nowMs, { releasedBy: `agent:${reviewer}`, reviewRef }, recommend) ?? 'missing');
+  if (!res.ok) return ERR(res.reason === 'missing' ? 404 : 503, res.reason === 'missing' ? 'project not found' : 'busy, try again');
+  return J({ state: recommend ? 'recommended' : 'released', calibration: recommend });
 }
 
 export { DIRECT_UPLOAD_MAX_BYTES, jobKey };

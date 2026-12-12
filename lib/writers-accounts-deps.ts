@@ -6,7 +6,7 @@ import { del, get, list, put } from '@vercel/blob';
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { getViewer } from '@/lib/session';
 import { manifestKey } from '@/lib/writers-core';
-import { accountKey, emailKey, jobKey, parseAccount, type Account } from '@/lib/writers-accounts';
+import { accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account } from '@/lib/writers-accounts';
 import { accountForEmail, type AccountDeps, type Stored } from '@/lib/writers-account-handlers';
 
 async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
@@ -84,6 +84,11 @@ export const accountDeps: AccountDeps = {
   putJob: async (job) => {
     await put(jobKey(job.jobId), JSON.stringify(job, null, 2), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false });
   },
+  reviewExists: async (ref) => !!(await readJson(ref)),
+  // WRITERS_REVIEWER_TOKEN: the Reviewer Agent's shared secret (>= 24 chars). Unset by default = no agent releases.
+  reviewerToken: () => process.env.WRITERS_REVIEWER_TOKEN || undefined,
+  // WRITERS_REVIEWER_CALIBRATION: default ON; set to 'off' to let agent releases open rooms without staff approval.
+  calibration: () => calibrationOn(process.env.WRITERS_REVIEWER_CALIBRATION),
   roomExists: async (roomId) => { const r = await readJson(manifestKey(roomId)); return !!r && (r.json as { roomId?: unknown })?.roomId === roomId; },
 };
 
