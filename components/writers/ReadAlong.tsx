@@ -310,7 +310,7 @@ function ReadAlongImpl({ audio, roomId, path, scenes }: { audio: RefObject<HTMLA
       </header>
 
       <div className="ra-body">
-        <div ref={scroller} className="ra-scroll" onClick={onClick} aria-label="Script. Space plays or pauses; arrow keys move between lines; Enter plays from a line.">
+        <div ref={scroller} className="ra-scroll" onClick={onClick} role="region" aria-label="Script. Space plays or pauses; arrow keys move between lines; Enter plays from a line.">
           {script ? (
             <Rows script={script} />
           ) : failed ? (
