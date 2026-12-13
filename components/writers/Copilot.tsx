@@ -20,6 +20,19 @@ function Card({ c }: { c: RoomManifest['copilot'][number] }) {
   const { state, send } = useRoom();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // The Character Bible is self-serve now (built on demand in the room), so its card opens it instead of asking us.
+  if (c.action === 'request_bible') {
+    return (
+      <article className="wr-tip">
+        <h3>{c.title}</h3>
+        <p>{c.body}</p>
+        <a href="#wr-bible" className="wr-btn primary small" style={{ alignSelf: 'flex-start' }}
+          onClick={(e) => { const el = document.getElementById('wr-bible'); if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }}>
+          Open your Character Bible
+        </a>
+      </article>
+    );
+  }
   const item = isRequestItem(c.action) ? c.action : null;
   const requested = item ? !!state.requests[item] : false;
 

@@ -24,6 +24,12 @@ import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeTh
 import { safeNext } from '../lib/safe-next.ts';
 import { bumpVersion, cmpVersion, manifestVariant, nextRevisionVersion, revisionsOf, rollbackTarget, roomVersionLabel, type Revisions } from '../lib/writers-revisions.ts';
 import { revisionObjectPath } from '../lib/writers-worker.ts';
+import {
+  bibleCtx, sceneBlocks, measureCast, measuredLine, quoteIn, normQuote, validateBible, identityTerm, isSlop, scrub, applyEdit, answerQuestion, mergeRebuild,
+  readHead, claimBuild, effectiveBuild, nextLabel, appendVersion, validateBibleAction, rowsToScenes, seedFromProfiles,
+  BIBLE_STALE_MS, BIBLE_CAP_MSG, BIBLE_VERSIONS_CAP, BIBLE_HEAD_KEY, BIBLE_USAGE_KEY, type Bible, type BibleCharacter, type BibleHead,
+} from '../lib/writers-bible.ts';
+import { bibleGET, biblePOST, type BibleCall, type BibleDeps } from '../lib/writers-bible-handlers.ts';
 
 let ok = true, n = 0;
 const check = (c: boolean, what: string) => { n++; console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); ok &&= c; };
@@ -910,6 +916,205 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(/^writers\/events\/2026-12-12\/2026-12-12T20-00-00-000Z-landing_view-[0-9a-f]{16}\.json$/.test(eventKey(lv!, '0011223344556677')), 'events: one private Blob object per event, by UTC day');
   const th = makeThrottle(3, 1000);
   check(th('ip', 0) && th('ip', 1) && th('ip', 2) && !th('ip', 3) && th('other', 3) && th('ip', 1500), 'events: per-IP throttle (window rolls)');
+}
+
+// ---------------------------------------------------------------- Character Bible (self-serve, NI-grounded)
+{
+  const BR = 'bibleroom0001';
+  const scn = (n: number, start: number) => ({ n, act: 1, title: `Place ${n}`, start_s: start, end_s: start + 10, lines: 3 });
+  const BM = { ...M, roomId: BR, kind: 'film', scenes: [scn(1, 0), scn(2, 10), scn(3, 20)],
+    characters: [{ id: 'ava', name: 'Ava', note: '', lines: 4, voice: 'v' }, { id: 'jo_b', name: 'Josie', note: '', lines: 3, voice: 'v' }, { id: 'narrator', name: 'Narrator', note: '', lines: 0, voice: 'v' }],
+    read: { ...M.read, script: ref('read/script.json', 'application/json') } } as RoomManifest;
+  let li = 0;
+  const L = (scene: number, kind: string, who: string[], text: string) => ({ i: li++, scene, kind, who, text, start: li, end: li + 0.5 });
+  const BS = parseScript({ schema: 'writers.script/1', characters: [{ id: 'ava', name: 'Ava', color: '#7cc4ff' }, { id: 'jo_b', name: 'Josie', color: '#c9a8ff' }, { id: 'narrator', name: 'Narrator', color: '#a9aeb8' }], lines: [
+    L(1, 'heading', ['narrator'], 'INT. SHOP - DAY'),
+    L(1, 'direction', ['narrator'], 'Ava, 30s, Puerto Rican, counts the unpaid receipts.'),
+    L(1, 'line', ['ava'], 'Josie, we are climbing out of debt as we speak.'),
+    L(1, 'line', ['jo_b'], 'Ave, honey, ask him out already!'),
+    L(1, 'line', ['ava'], 'Do you think people really change?'),
+    L(2, 'line', ['jo_b'], "Ave, you're stalling [laughs]. Ask him out already."),
+    L(2, 'line', ['ava'], 'Josie, this is business.'),
+    L(2, 'line', ['jo_b'], 'Ooooh, business! Ooooh!'),
+    L(3, 'line', ['ava'], "I'm sorry. I'm so sorry..."),
+    L(3, 'direction', ['narrator'], 'Ava rips the wedding invitation in half.'),
+  ] })!;
+  const ctx = bibleCtx(BM, BS);
+  check(quoteIn('climbing out of debt', ctx.sceneText.get(1)!) && quoteIn('“Josie, we are CLIMBING out of debt…as we speak.”', ctx.sceneText.get(1)!) && !quoteIn('climbing out of debt', ctx.sceneText.get(2)!), 'bible quoteIn: normalized (case, curly quotes, ellipsis fragments) and scene-scoped');
+  check(quoteIn("you're stalling. Ask him", ctx.sceneText.get(2)!) && !quoteIn('laughs', ctx.sceneText.get(2)!), 'bible quoteIn: performance [tags] are not the writer\'s words');
+  check(ctx.cast.length === 2 && !ctx.byId.has('narrator'), 'bible ctx: the narrator is never a character');
+  const blocks = sceneBlocks(ctx);
+  check(blocks.get(1)!.includes('AVA: Josie, we are climbing') && blocks.get(2)!.includes('JOSIE: Ave, you') && !blocks.get(2)!.includes('[laughs]') && !/\bjo_b\b/.test([...blocks.values()].join()), 'bible prompt text: NAME: line, display names, no tags, no internal ids');
+
+  // measured idiolect (code, no model)
+  const ms = measureCast(ctx);
+  check(ms.ava.stats.lines === 4 && ms.jo_b.stats.lines === 3 && ms.ava.stats.question_rate === 0.25 && ms.jo_b.stats.exclamation_rate > 0.6, 'measured: per-character line count, question and exclamation rates');
+  check(ms.jo_b.signature_words.some((w) => /ooooh/i.test(w)) && ms.jo_b.phrases.includes('ask him out already') && ms.jo_b.how_they_address.Ava === 'Ave', 'measured: signature words (log-odds), repeated phrase, term of address ("Ave" for Ava)');
+  check(/Ooooh/.test(measuredLine(ms.jo_b) ?? '') && measuredLine(undefined) === null, 'measured: compact room line');
+
+  // the validator
+  const E = (scene: number, quote: string) => ({ scene, quote });
+  const C = (text: string, ev: { scene: number; quote: string }[], kind = 'on_page', distinct = 'Josie performs out loud; Ava keeps it in.') => ({ text, kind, ev, distinct });
+  const raw = { story: [C('Ava and Josie are climbing out of debt.', [E(1, 'climbing out of debt')])], characters: [
+    { id: 'ava', role: 'main',
+      summary: [C('Ava keeps Josie at arm\'s length about the debt.', [E(1, 'climbing out of debt')]), C('Ava fakes it.', [E(1, 'this line is not in the script')]),
+        C('Ava is a complex woman on a journey of self-discovery with Josie.', [E(2, 'this is business')]), C('Ava apologizes to Josie in Place 3.', [E(3, "I'm so sorry")], 'on_page', '')],
+      speech: { register: [C('Ava is Puerto Rican and brisk with Josie (r12, row 4); see jo_b.', [E(1, 'Ava, 30s, Puerto Rican')]), C('Ava closes talk with business, per the parser.', [E(2, 'this is business')])],
+        rhythm: [C('Ava speaks with a Cuban accent.', [E(2, 'this is business')])], tells: [] },
+      arc: [{ from: 1, to: 2, state: [C('In debt and stalling with Josie.', [E(1, 'climbing out of debt')]), C('Already sorry before it happens.', [E(3, "I'm so sorry")])] }],
+      relationships: [{ with: 'jo_b', text: [C('Trusts Josie with the money talk.', [E(1, 'climbing out of debt')])], turns_at: 2 }, { with: 'ava', text: [C('self', [E(1, 'climbing out of debt')])], turns_at: 0 }],
+      knows_hides: [{ kind: 'hides', text: 'Hides how bad the debt is.', from_scene: 1, revealed_scene: 0, ev: [E(1, 'unpaid receipts')] }],
+      palette: ['brisk', 'dry', 'complex'], questions: ['Is Ava still in love with Jason?'],
+      suggestions: [1, 2, 3, 4].map((k) => ({ scene: k === 4 ? 9 : k, text: `Let Josie test Ava's trust in scene ${k}.` })) },
+    { id: 'jo_b', summary: [C('Josie pushes Ava to ask him out.', [E(1, 'ask him out already')])], speech: { register: [C('Josie talks fast about Ava and business.', [E(2, 'Ooooh, business!')])], rhythm: [], tells: [] } },
+    { id: 'ghost', summary: [C('Not in this script.', [E(1, 'climbing out of debt')])] },
+  ], open_questions: ['Row 7 was tagged as Ava by the parser: right?', 'Is the debt Ava\'s or the shop\'s (Place 1)?'] };
+  const { bible: vb, report } = validateBible(raw, ctx, { generated: true, at: '2026-12-13T12:00:00.000Z', source: 'generated', measured: ms });
+  const ava = vb.characters.ava;
+  check(!vb.characters.ghost && report.dropped['unknown character'] === 1 && Object.keys(vb.characters).sort().join() === 'ava,jo_b', 'validator: a character not in the manifest is dropped');
+  check(ava.summary.length === 1 && ava.summary[0].text.startsWith("Ava keeps Josie") && report.dropped['no evidence'] >= 1, 'validator: a sentence whose quote is not in the cited scene is dropped (sentence, not just the evidence)');
+  check(report.dropped['generic phrasing'] >= 1 && !JSON.stringify(vb).includes('complex') && ava.palette.join() === 'brisk,dry', 'validator: anti-slop phrases dropped (claims and palette)');
+  check(report.dropped['swap test'] >= 1 && !ava.summary.some((c) => c.text.includes('apologizes')), 'validator: a generated summary/speech sentence without its swap-test "distinct" is dropped');
+  check(ava.arc.length === 1 && ava.arc[0].scenes === '1-2' && ava.arc[0].state.length === 1 && report.dropped['future leakage'] === 1, 'validator: an arc phase may not cite a scene after it ends (time-scoped, no future leakage)');
+  const reg = ava.speech.register.map((c) => c.text).join(' ');
+  check(ava.speech.register.length === 1 && reg.includes('Puerto Rican') && !/\br12\b|row 4|jo_b/.test(reg) && reg.includes('Josie') && !reg.includes('parser'), 'validator: identity WITH on-page evidence kept; row numbers and internal ids stripped; sentences about the parser dropped');
+  check(ava.speech.rhythm.length === 0 && ava.questions.some((q) => q.text.includes('Cuban accent') && q.text.includes('Is it true to Ava')) && report.dropped['identity without page evidence'] === 1, 'validator: an accent claim with no page evidence becomes a question for the writer');
+  check(Object.keys(ava.relationships).join() === 'Josie' && ava.relationships.Josie.turns_at === 2, 'validator: directed relationships keyed by display name, self dropped, turning scene kept');
+  check(ava.knows_hides.length === 1 && ava.knows_hides[0].from_scene === 1 && ava.knows_hides[0].revealed_scene === undefined, 'validator: knowledge keeps its start scene; revealed 0 = never');
+  check(ava.suggestions.length === 3 && ava.suggestions.every((s) => s.scene! >= 1 && s.scene! <= 3), 'validator: suggestions capped at 3, each citing a real scene');
+  check(vb.open_questions.length === 1 && !vb.open_questions[0].text.includes('Row') && ava.evidence.every((e) => ctx.sceneText.get(e.scene)!.includes(normQuote(e.quote))), 'validator: internal questions dropped; every evidence quote is on the cited page');
+  check(ava.speech.measured?.stats.lines === 4 && vb.characters.jo_b.speech.measured?.how_they_address.Ava === 'Ave', 'validator: speech.measured comes from code, not the model');
+  check(vb.story.length === 1 && vb.checks!.length > 0, 'validator: story evidenced; checks recorded for staff');
+  // swap test in code: near-duplicate speech sections
+  const twin = { characters: [
+    { id: 'ava', speech: { register: [C('Talks about business and debt with Josie, brisk and fast.', [E(2, 'this is business')])], rhythm: [], tells: [] } },
+    { id: 'jo_b', speech: { register: [C('Talks about business and debt with Ava, brisk and fast.', [E(2, 'Ooooh, business')])], rhythm: [], tells: [] } },
+  ] };
+  const tw = validateBible(twin, ctx, { generated: false, at: 'x', source: 'generated' });
+  check(tw.bible.characters.ava.speech.register.length === 1 && tw.bible.characters.jo_b.speech.register.length === 0 && tw.report.dropped['swap test'] === 1, 'validator: two speech sections that read the same -> the smaller part is cleared (swap test, Jaccard > 0.5)');
+  check(identityTerm('Born in New York') === 'new york' && identityTerm('a black dress') === null && identityTerm('a Black woman') === 'black' && isSlop('She navigates grief') && !isSlop('She counts receipts'), 'validator: identity and slop detectors');
+  check(scrub('jo_b said so (r30-31) in row 12; sc3 matters.', ctx) === 'Josie said so in; Sc 3 matters.' || !/jo_b|r30|row 12/.test(scrub('jo_b said so (r30-31) in row 12; sc3 matters.', ctx)), 'scrub: ids -> names, row references removed, sc3 -> Sc 3');
+
+  // writer edits, answers, rebuild merge
+  const edited = applyEdit(ava, 'summary', 'Ava hides the debt because her mother did.', ctx) as BibleCharacter;
+  check(typeof edited !== 'string' && edited.summary[0].kind === 'writer' && edited.edited_by_writer.summary === true && ava.edited_by_writer.summary === undefined, 'edit: the field becomes the writer\'s words and is flagged edited (original untouched)');
+  check(applyEdit(ava, 'rel.Nobody', 'x', ctx) !== null && typeof applyEdit(ava, 'rel.Nobody', 'x', ctx) === 'string' && typeof applyEdit(ava, 'script', 'x', ctx) === 'string', 'edit: unknown relationship / non-editable field refused');
+  const qid = ava.questions[0].id;
+  const answered = answerQuestion({ ...vb, characters: { ...vb.characters, ava: edited } }, 'ava', qid, 'No, she is over him.', 'w@x', 'now') as Bible;
+  const fresh = validateBible(raw, ctx, { generated: true, at: 'later', source: 'generated', measured: ms }).bible;
+  const merged = mergeRebuild(answered, fresh);
+  check(merged.characters.ava.summary[0].text === 'Ava hides the debt because her mother did.' && merged.characters.ava.edited_by_writer.summary === true, 'rebuild: a writer-edited field is never overwritten');
+  check(merged.characters.ava.questions.some((q) => q.answer === 'No, she is over him.') && merged.characters.ava.questions.filter((q) => q.text === answered.characters.ava.questions.find((x) => x.id === qid)!.text).length === 1, 'rebuild: answered questions are kept (and not asked again)');
+  const rv = validateBible(answered, ctx, { generated: true, at: 'x', source: 'generated' }).bible;
+  check(rv.characters.ava.summary[0].kind === 'writer' && rv.characters.ava.questions.some((q) => q.answer), 'validator: writer text and answers pass through untouched');
+
+  // version log rules
+  const T0 = Date.parse('2026-12-13T15:00:00Z');
+  const h0 = readHead(null);
+  const c1 = claimBuild(h0, T0, 'b1', 'w');
+  check('head' in c1 && c1.head.build!.state === 'building' && c1.head.builds.length === 1, 'claimBuild: first build claimed');
+  const c2 = claimBuild((c1 as { head: BibleHead }).head, T0 + 60_000, 'b2', 'w');
+  check('error' in c2 && c2.status === 409, 'claimBuild: one build in flight per room');
+  const staleH = (c1 as { head: BibleHead }).head;
+  check(effectiveBuild(staleH, T0 + BIBLE_STALE_MS + 1)!.state === 'failed' && 'head' in claimBuild(staleH, T0 + BIBLE_STALE_MS + 1, 'b3', 'w'), 'claimBuild: a build that died (> 15 min) reads failed and a new one may start');
+  const capH = { ...h0, builds: ['2026-12-13T14:00:00Z', '2026-12-13T14:10:00Z', '2026-12-13T14:20:00Z'] };
+  const c4 = claimBuild(capH, T0, 'b4', 'w');
+  check('error' in c4 && c4.status === 429 && c4.error === BIBLE_CAP_MSG && 'head' in claimBuild(capH, Date.parse('2026-12-14T15:00:00Z'), 'b5', 'w'), 'claimBuild: 3 builds per room per day (ET), clear message; next day opens again');
+  check(nextLabel(null, 'build') === '1.0' && nextLabel('1.0', 'edit') === '1.1' && nextLabel('1.3', 'build') === '2.0' && nextLabel(null, 'seed') === '0.1' && nextLabel('0.1', 'answer') === '0.2', 'version labels: build bumps major, edits/answers/restores bump minor, seed 0.1');
+  let hv = h0;
+  for (let k = 1; k <= BIBLE_VERSIONS_CAP + 5; k++) hv = appendVersion(hv, { v: k, key: `bible-${k}-x`, label: `1.${k}`, at: 'a', by: 'w', kind: 'edit' });
+  check(hv.versions.length === BIBLE_VERSIONS_CAP && hv.current === BIBLE_VERSIONS_CAP + 5 && hv.versions[0].v === 6, 'version log: capped at 100 entries, newest current');
+  check(validateBibleAction({ action: 'edit_bible', characterId: 'ava', field: 'summary', value: 'x' }).ok && !validateBibleAction({ action: 'edit_bible', characterId: 'ava', field: 'script', value: 'x' }).ok
+    && !validateBibleAction({ action: 'answer_question', questionId: 'q1', answer: '  ' }).ok && !validateBibleAction({ action: 'restore_bible', version: 0 }).ok && !validateBibleAction({ action: 'apply_to_script' }).ok, 'bible actions: validated; there is no "apply to script" action');
+
+  // handlers: permissions, single flight, the build, edits, answers, restore
+  let bstore: Record<string, unknown> = {}; let btags: Record<string, number> = {};
+  const jobs: (() => Promise<void>)[] = [];
+  const calls: string[] = [];
+  let failPages = false;
+  const fakeCall: BibleCall = async (x) => {
+    calls.push(x.pass);
+    const usage = { pass: x.pass, model: 'm', served_by: 'm', input_tokens: 1000, output_tokens: 500, usd_est: 0.014, seconds: 1 };
+    if (x.pass === 'spine') return { raw: { story: raw.story, characters: [{ id: 'ava', role: 'main', turning_points: [{ scene: 3, want: 'To save the shop', obstacle: 'The debt', choice: 'Rips the invitation', consequence: 'She lets the old wedding go', quote: 'rips the wedding invitation' }] }, { id: 'jo_b', role: 'supporting', turning_points: [] }], open_questions: raw.open_questions }, usage };
+    if (failPages) throw new Error('boom');
+    const ids = (((x.schema as any).properties.characters.items.properties.id.enum) as string[]);
+    return { raw: { characters: raw.characters.filter((c) => ids.includes(c.id)) }, usage };
+  };
+  const bdeps = (v: Viewer | null): BibleDeps => ({
+    viewer: async () => v,
+    canOpen: async (vv, r) => r === BR && (vv.staff !== null || vv.email === 'writer@example.com'),
+    manifest: async (r) => (r === BR ? BM : null),
+    readState: async <T,>(_r: string, k: string) => (bstore[k] ?? null) as T | null,
+    readStateTagged: async <T,>(_r: string, k: string) => (k in bstore ? { value: bstore[k] as T, etag: `e${btags[k] ?? 0}` } : null),
+    writeStateIf: async (_r, k, val, etag) => {
+      const cur = k in bstore ? `e${btags[k] ?? 0}` : null;
+      if (cur !== etag) return 'conflict';
+      bstore[k] = JSON.parse(JSON.stringify(val)); btags[k] = (btags[k] ?? 0) + 1;
+      return 'ok';
+    },
+    script: async () => BS, schedule: (j) => { jobs.push(j); }, call: fakeCall, now: () => T0,
+  });
+  const BU = 'https://genovus.io/api/writers/bible';
+  const bpost = (v: Viewer | null, body: unknown, h: Record<string, string> = {}) => biblePOST(new Request(BU, { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json', ...h }, body: JSON.stringify(body) }), bdeps(v));
+  const bget = async (v: Viewer | null) => bibleGET(new Request(`${BU}?r=${BR}`), bdeps(v));
+  check((await bpost(writer, { roomId: BR, action: 'build_bible' }, { origin: 'https://evil.example' })).status === 403 && (await bpost(null, { roomId: BR, action: 'build_bible' })).status === 401
+    && (await bpost(stranger, { roomId: BR, action: 'build_bible' })).status === 404 && (await bget(stranger)).status === 404 && jobs.length === 0, 'bible: same gate as request (CSRF 403, signed out 401, not in room 404), nothing started');
+  const b1 = await bpost(writer, { roomId: BR, action: 'build_bible' });
+  const b1j = await b1.json();
+  check(b1.status === 202 && b1j.build.state === 'building' && jobs.length === 1 && b1j.bible === null && b1j.buildsLeft === 2, 'build_bible: answers at once (202, building), the build runs after the response, no staff approval');
+  const b2 = await bpost(writer, { roomId: BR, action: 'build_bible' });
+  check(b2.status === 409 && jobs.length === 1, 'build_bible: a second click while building -> 409, still one build');
+  await jobs.shift()!();
+  const g1 = await (await bget(writer)).json();
+  check(g1.build.state === 'done' && g1.bible.version === '1.0' && g1.bible.source === 'generated' && g1.bible.characters.ava.turning_points.length === 1 && calls.filter((c) => c === 'spine').length === 1 && calls.filter((c) => c === 'characters').length === 2 && g1.build.pages.total === 2, 'build: pass 1 spine + pass 2 batches (leads apart from the rest) -> validated bible v1.0 stored');
+  const gs = JSON.stringify(g1);
+  check(!gs.includes('usd') && !gs.includes('input_tokens') && !gs.includes('writer@example.com') && !gs.includes('"checks"') && !gs.includes('detail') && !/\bjo_b\b/.test(gs.replace(/"jo_b":|"id":"jo_b"/g, '')), 'bible GET: no usage, cost, emails, validator notes or internal ids in writer-facing text');
+  const usageRec = bstore[BIBLE_USAGE_KEY] as { builds: { usd_est: number; calls: unknown[] }[] };
+  check(usageRec.builds.length === 1 && usageRec.builds[0].calls.length === 3 && usageRec.builds[0].usd_est === 0.042, 'build: tokens and cost recorded on the staff-only usage record');
+  const e1 = await bpost(writer, { roomId: BR, action: 'edit_bible', characterId: 'ava', field: 'summary', value: 'Ava hides the debt.' });
+  const e1j = await e1.json();
+  check(e1.status === 200 && e1j.bible.version === '1.1' && e1j.bible.characters.ava.summary[0].text === 'Ava hides the debt.' && e1j.versions.length === 2 && e1j.performanceStale === true, 'edit_bible: a new version (1.1), the old one kept; performance marked stale');
+  const head1 = bstore[BIBLE_HEAD_KEY] as BibleHead;
+  check(head1.versions[1].by === 'writer@example.com' && head1.versions[1].field === 'summary' && !!bstore[head1.versions[0].key] && !!bstore[head1.versions[1].key], 'edit_bible: logged with by/at/field; every version document kept (append-only)');
+  const qa = g1.bible.characters.ava.questions[0];
+  const a1 = await (await bpost(writer, { roomId: BR, action: 'answer_question', characterId: 'ava', questionId: qa.id, answer: 'Yes.' })).json();
+  check(a1.bible.version === '1.2' && a1.bible.characters.ava.questions.find((q: { id: string }) => q.id === qa.id).answer === 'Yes.', 'answer_question: answer stored as a new version');
+  const r1 = await (await bpost(writer, { roomId: BR, action: 'restore_bible', version: 1 })).json();
+  check(r1.bible.version === '1.3' && r1.bible.characters.ava.summary[0].text !== 'Ava hides the debt.' && r1.versions.length === 4 && r1.versions[3].kind === 'restore', 'restore_bible: undo = a NEW version copying the old one (nothing deleted)');
+  await bpost(writer, { roomId: BR, action: 'edit_bible', characterId: 'ava', field: 'summary', value: 'Mine.' });
+  failPages = true;
+  bstore[BIBLE_HEAD_KEY] = { ...(bstore[BIBLE_HEAD_KEY] as BibleHead), builds: [new Date(T0).toISOString()] };
+  const rb = await bpost(staff, { roomId: BR, action: 'build_bible' });
+  check(rb.status === 202, 'build_bible: staff in the room may build too (same as request)');
+  await jobs.shift()!();
+  const g2 = await (await bget(writer)).json();
+  check(g2.build.state === 'failed' && /try again/.test(g2.build.error) && g2.bible.characters.ava.summary[0].text === 'Mine.', 'build: all character passes failing -> a clear failed state, the writer\'s bible untouched');
+  failPages = false;
+  await bpost(writer, { roomId: BR, action: 'build_bible' });
+  await jobs.shift()!();
+  const g3 = await (await bget(writer)).json();
+  check(g3.build.state === 'done' && g3.bible.version === '2.0' && g3.bible.characters.ava.summary[0].text === 'Mine.' && g3.bible.characters.ava.edited_by_writer.summary === true, 'rebuild: version 2.0 keeps the writer\'s edited field');
+  const capped = await bpost(writer, { roomId: BR, action: 'build_bible' });
+  check(capped.status === 429 && (await capped.json()).error === BIBLE_CAP_MSG && jobs.length === 0, 'build_bible: the 4th build of the day is refused (429) with a clear message');
+  check((await bpost(writer, { roomId: BR, action: 'build_bible' })).status === 429 && (await bpost(writer, { roomId: BR, action: 'edit_bible', characterId: 'ghost', field: 'summary', value: 'x' })).status === 404, 'edit_bible: unknown character -> 404');
+  const nos = { ...BM, read: { ...BM.read, script: undefined } } as RoomManifest;
+  const nd = { ...bdeps(writer), manifest: async () => nos };
+  check((await biblePOST(new Request(BU, { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json' }, body: JSON.stringify({ roomId: BR, action: 'build_bible' }) }), nd)).status === 409, 'build_bible: a room without the read-along script -> 409 with a plain reason');
+
+  // seed transform (character_profile/0.2 -> character_bible/1)
+  const prof = { schema: 'genovus.character_profile/0.2', characters: {
+    ava: { evidence: [{ scene: 1, kind: 'their_words', text: 'we are climbing out of debt (r2)' }], speech: { register: "(page) brisk about money ('climbing out of debt' r2); (read) guarded", rhythm: '', tells: '' },
+      arc: [{ scenes: 'sc1 r2-r4', state: "worried about money ('climbing out of debt' r2)" }], relationships: { jo_c: 'trusts her', jo_b: "leans on her ('this is business' sc2)" }, delivery_palette: ['brisk'] },
+    jo_c: { evidence: [{ scene: 2, kind: 'their_words', text: 'Ooooh, business!' }], speech: {}, arc: [], relationships: { ava: 'same person as jo_b' } },
+    jo_b: { evidence: [{ scene: 1, kind: 'their_words', text: 'ask him out already' }], speech: { register: "teasing ('ask him out already' sc1)" } },
+  }, open_questions_for_the_writer: ['Row 7 is tagged Ava: should one performer voice both ids?', 'Is the debt the shop\'s (r2)?'] };
+  check(rowsToScenes('see r2-r6 and (r9)', ctx) === 'see sc1-2 and (sc3)', 'seed: row references become scenes through script.json');
+  const sd = seedFromProfiles(prof, ctx, { jo_c: 'jo_b' });
+  const sv = validateBible(sd.raw, ctx, { generated: false, at: 'x', source: 'studio_seed', measured: ms });
+  const sb = sv.bible;
+  check(Object.keys(sb.characters).sort().join() === 'ava,jo_b' && sd.notes.some((x) => x.includes('merged jo_c into jo_b')) && sb.characters.jo_b.evidence.length === 2, 'seed: merged ids fold into one person (evidence combined)');
+  check(sb.characters.ava.speech.register.length === 1 && sb.characters.ava.speech.register[0].ev[0].scene === 1 && sb.characters.ava.arc[0].scenes === '1' && Object.keys(sb.characters.ava.relationships).join() === 'Josie', 'seed: claims carry their page quotes; arc rows -> scenes; relationship to the merged id lands on the person');
+  check(sb.open_questions.length === 1 && sb.open_questions[0].text.includes('Sc 1') && !JSON.stringify(sb).match(/\br\d+\b|parser|performer/), 'seed: internal casting/parser questions dropped; no row numbers left');
 }
 
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');

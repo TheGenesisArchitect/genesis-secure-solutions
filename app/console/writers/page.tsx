@@ -5,7 +5,8 @@ import { ConsoleShell } from '@/components/ConsoleShell';
 import { Panel, Chip, Bar, Empty } from '@/components/ui';
 import { requireStaff } from '@/lib/session';
 import { roomsFor, loadManifest } from '@/lib/writers';
-import { loadInbox, loadWriterState } from '@/components/writers/data';
+import { loadBibleStaff, loadInbox, loadWriterState } from '@/components/writers/data';
+import { effectiveBuild } from '@/lib/writers-bible';
 import { pressCount, TIER_LABEL, KIND_LABEL, shortSha } from '@/components/writers/shared';
 import { formatET } from '@/lib/writers-handlers';
 import { accountDeps, jobStatus } from '@/lib/writers-accounts-deps';
@@ -68,6 +69,16 @@ export default async function WritersConsole() {
   const notes = rooms.flatMap(({ id, m, s }) => (m && s ? s.notes.map((n) => ({ id, title: m.title, n, scene: n.scene !== undefined ? m.scenes.find((x) => x.n === n.scene) : undefined })) : []))
     .sort((a, b) => b.n.at.localeCompare(a.n.at));
   const et = (at: string) => { const t = Date.parse(at); return Number.isFinite(t) ? formatET(t) : at; };
+
+  // Character Bible (self-serve): every room on the access list plus every released account room
+  const bibleIds = [...new Set([...ids, ...(accounts ?? []).flatMap((a) => a.projects).filter((p) => p.releasedAt && p.roomId).map((p) => p.roomId as string)])];
+  const bibles = (await Promise.all(bibleIds.map(async (id) => {
+    const [b, m] = await Promise.all([loadBibleStaff(id), rooms.find((r) => r.id === id)?.m ?? loadManifest(id)]);
+    return b && m && (b.head.versions.length || b.head.build) ? { id, m, ...b } : null;
+  }))).filter((x): x is NonNullable<typeof x> => !!x);
+  const bibleEdits = bibles.flatMap(({ id, m, head }) => head.versions.filter((e) => e.kind === 'edit' || e.kind === 'answer' || e.kind === 'restore')
+    .map((e) => ({ id, title: m.title, e, who: e.characterId ? m.characters.find((c) => c.id === e.characterId)?.name ?? e.characterId : null })))
+    .sort((a, b) => b.e.at.localeCompare(a.e.at)).slice(0, 200);
 
   return (
     <ConsoleShell title="Writers" crumbs={[{ href: '/console', label: 'Console' }, { label: 'Writers' }]} actions={<Link href="/writers" className="btn small">Open the writer view</Link>}>
@@ -175,6 +186,53 @@ export default async function WritersConsole() {
                 ))}
               </ul>
             ) : <Empty title="No notes yet">When a writer saves a note in their room, it shows here.</Empty>}
+          </Panel>
+        </div>
+
+        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))' }}>
+          <Panel title="Character Bibles" sub="Built by writers on demand in their room (no approval step). Cost is staff-only. When a writer changes their bible after the last performance, stage a re-perform: run the direction + fix for that room.">
+            {bibles.length ? (
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10 }}>
+                {bibles.map(({ id, m, head, usage }) => {
+                  const b = effectiveBuild(head, now);
+                  const cur = head.versions.find((x) => x.v === head.current);
+                  const stale = head.performanceStale && (!m.revision?.at || !head.staleSince || m.revision.at < head.staleSince);
+                  const usd = (usage?.builds ?? []).reduce((a, x) => a + (x.usd_est || 0), 0);
+                  return (
+                    <li key={id} style={{ display: 'grid', gap: 4, paddingBottom: 10, borderBottom: '1px solid var(--line)' }}>
+                      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <Link href={`/writers/${id}#wr-bible`}><b>{m.title}</b></Link>
+                        {cur ? <Chip kind="info">v{cur.label}</Chip> : null}
+                        {b ? <Chip kind={b.state === 'done' ? 'done' : b.state === 'failed' ? 'blocked' : 'pending'}>{b.state === 'building' ? `Building · ${b.progress.stage}` : b.state === 'failed' ? 'Last build failed' : 'Built'}</Chip> : null}
+                        {stale ? <Chip kind="pending">Bible changed since last performance — stage re-perform</Chip> : null}
+                      </div>
+                      <span className="muted" style={{ fontSize: 12 }}>{head.versions.length} versions · {head.builds.length} builds recorded{usage?.builds?.length ? ` · $${usd.toFixed(2)} est. across ${usage.builds.length} builds` : ''}</span>
+                      {b?.state === 'failed' && b.detail ? <span className="muted" style={{ ...MONO, fontSize: 11 }}>{b.detail}</span> : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <Empty title="No bibles yet">When a writer builds their Character Bible, it shows here.</Empty>}
+          </Panel>
+
+          <Panel title="Writer bible edits" sub="Every edit, answer and restore in a writer's Character Bible, newest first. Each is a version; nothing is overwritten.">
+            {bibleEdits.length ? (
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10, maxHeight: 560, overflowY: 'auto' }}>
+                {bibleEdits.map(({ id, title, e, who }) => (
+                  <li key={`${id}-${e.v}`} style={{ display: 'grid', gap: 4, paddingBottom: 10, borderBottom: '1px solid var(--line)' }}>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <Chip kind={e.kind === 'answer' ? 'done' : e.kind === 'restore' ? 'pending' : 'new'}>{e.kind === 'answer' ? 'Answer' : e.kind === 'restore' ? `Restored v${e.from}` : 'Edit'}</Chip>
+                      <Link href={`/writers/${id}#wr-bible`}><b>{title}</b></Link>
+                      {who ? <span>{who}</span> : null}
+                      {e.field && e.kind === 'edit' ? <span className="muted" style={{ ...MONO, fontSize: 12 }}>{e.field}</span> : null}
+                      <span className="muted" style={{ fontSize: 12 }}>v{e.label} · {et(e.at)}</span>
+                    </div>
+                    {e.text ? <span style={{ fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{e.text}</span> : null}
+                    <span className="muted" style={{ ...MONO, fontSize: 11 }}>{e.by}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <Empty title="No bible edits yet" />}
           </Panel>
         </div>
 

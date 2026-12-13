@@ -55,6 +55,29 @@ export function TableRead({ m }: { m: RoomManifest }) {
     }
   }
 
+  // Other sections (Character Bible scene chips, the welcome card) ask the player to play a scene or a moment:
+  // window CustomEvent 'wr:seek' {scene?: number, t?: number, play?: boolean}. Only ever on a click, never on its own.
+  const goRef = useRef(go);
+  goRef.current = go;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const d = ((e as CustomEvent).detail ?? {}) as { scene?: unknown; t?: unknown; play?: unknown };
+      const a = audio.current;
+      document.getElementById('listen')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const s = typeof d.scene === 'number' ? m.scenes.find((x) => x.n === d.scene) : undefined;
+      if (typeof d.t === 'number' && full && a) {
+        const t = Math.max(0, d.t);
+        if (a.readyState < 1) a.addEventListener('loadedmetadata', () => { a.currentTime = t; }, { once: true });
+        else a.currentTime = t;
+        setTime(t);
+        a.play().catch(() => {});
+      } else if (s && (full || chapterMedia.has(s.n))) goRef.current(s);
+      else if (d.play && a) a.play().catch(() => {});
+    };
+    window.addEventListener('wr:seek', on);
+    return () => window.removeEventListener('wr:seek', on);
+  }, [m.scenes, full, chapterMedia]);
+
   function onEnded() {
     setPlaying(false);
     if (full || chapter == null) return;
