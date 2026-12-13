@@ -3,6 +3,8 @@ import 'server-only';
 import { get, list, put } from '@vercel/blob';
 import { getViewer } from '@/lib/session';
 import { canOpen, isWriter, loadManifest, readState, writeState } from '@/lib/writers';
+import { STATE_KEY, stateKey } from '@/lib/writers-core';
+import { readJson, writeJson } from '@/lib/writers-accounts-deps';
 import type { Deps, Receipt } from '@/lib/writers-handlers';
 
 async function readReceipt(pathname: string): Promise<Receipt | null> {
@@ -18,6 +20,15 @@ async function readReceipt(pathname: string): Promise<Receipt | null> {
 export const realDeps: Deps = {
   viewer: () => getViewer().catch(() => null),
   canOpen, isWriter, manifest: loadManifest, readState, writeState,
+  readStateTagged: async <T,>(roomId: string, key: string) => {
+    if (!STATE_KEY.test(key)) return null;
+    const r = await readJson(stateKey(roomId, key));
+    return r ? { value: r.json as T, etag: r.etag } : null;
+  },
+  writeStateIf: async (roomId, key, value, etag) => {
+    if (!STATE_KEY.test(key)) throw new Error('bad state key');
+    return writeJson(stateKey(roomId, key), value, etag);
+  },
   blob: async (key, range) => (await get(key, { access: 'private', useCache: false, ...(range ? { headers: { range } } : {}) })) as never,
   putFile: async (key, body, contentType) => {
     await put(key, typeof body === 'string' ? body : Buffer.from(body), { access: 'private', contentType, addRandomSuffix: false, allowOverwrite: false });

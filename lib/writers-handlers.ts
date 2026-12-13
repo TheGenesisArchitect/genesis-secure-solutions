@@ -13,6 +13,9 @@ export type Deps = {
   blob: (key: string, range: string | null) => Promise<BlobRes>;
   readState: <T>(roomId: string, key: string) => Promise<T | null>;
   writeState: (roomId: string, key: string, value: unknown) => Promise<void>;
+  /** ETag-guarded state (notes): read with its etag; write create-only (etag null) or ifMatch. */
+  readStateTagged: <T>(roomId: string, key: string) => Promise<{ value: T; etag: string } | null>;
+  writeStateIf: (roomId: string, key: string, value: unknown, etag: string | null) => Promise<'ok' | 'conflict'>;
   /** create-only private write (never overwrites) */
   putFile: (key: string, body: Uint8Array | string, contentType: string) => Promise<void>;
   /** every receipt.json under writers/inbox/ (order not guaranteed) */
@@ -51,12 +54,18 @@ export type RequestItem = (typeof REQUEST_ITEMS)[number];
 export type CoverState = { coverId: string; by: string; at: string };
 export type CorrectionState = Record<string, { decision: 'ok' | 'change'; note?: string; by: string; at: string }>;
 export type RequestState = { item: RequestItem; by: string; at: string }[];
-export type RoomState = { cover: CoverState | null; corrections: CorrectionState; requests: RequestState };
+export type Note = { id: string; text: string; scene?: number; by: string; at: string };
+export type NotesState = Note[];
+export type RoomState = { cover: CoverState | null; corrections: CorrectionState; requests: RequestState; notes: NotesState };
+export const NOTE_MAX_CHARS = 1000;
+export const NOTES_CAP = 200;
+export const NOTES_FULL = `This room already holds ${NOTES_CAP} notes, the most it keeps. Please reach the studio directly with anything more.`;
 
 export type StateAction =
   | { action: 'choose_cover'; coverId: string }
   | { action: 'confirm_correction'; line: number; decision: 'ok' | 'change'; note?: string }
-  | { action: 'request'; item: RequestItem };
+  | { action: 'request'; item: RequestItem }
+  | { action: 'note'; text: string; scene?: number };
 
 const cleanText = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim();
 
@@ -85,13 +94,37 @@ export function validateAction(body: unknown, m: RoomManifest): { ok: true; a: S
       if (typeof b.item !== 'string' || !(REQUEST_ITEMS as readonly string[]).includes(b.item)) return { ok: false, error: 'unknown request' };
       return { ok: true, a: { action: 'request', item: b.item as RequestItem } };
     }
+    case 'note': {
+      if (typeof b.text !== 'string') return { ok: false, error: 'note must be text' };
+      const text = cleanText(b.text);
+      if (!text) return { ok: false, error: 'Write a note first.' };
+      if (text.length > NOTE_MAX_CHARS) return { ok: false, error: `Notes are up to ${NOTE_MAX_CHARS} characters.` };
+      let scene: number | undefined;
+      if (b.scene !== undefined && b.scene !== null) {
+        if (typeof b.scene !== 'number' || !Number.isInteger(b.scene) || !m.scenes.some((x) => x.n === b.scene)) return { ok: false, error: 'unknown scene' };
+        scene = b.scene;
+      }
+      return { ok: true, a: { action: 'note', text, ...(scene !== undefined ? { scene } : {}) } };
+    }
     default:
       return { ok: false, error: 'unknown action' };
   }
 }
 
-/** Apply a validated action; returns the state key that changed and its new value. */
-export function applyAction(s: RoomState, a: StateAction, by: string, at: string): { key: 'cover' | 'corrections' | 'requests'; value: unknown; state: RoomState } {
+/** Append one note (append-only, oldest first); the cap refuses with NOTES_FULL instead of dropping old notes. */
+export function appendNote(list: NotesState, a: { text: string; scene?: number }, by: string, at: string, id: string): NotesState | string {
+  if (list.length >= NOTES_CAP) return NOTES_FULL;
+  return [...list, { id, text: a.text, ...(a.scene !== undefined ? { scene: a.scene } : {}), by, at }];
+}
+
+/** Notes as stored, keeping only well-formed entries. */
+export function readNotes(v: unknown): NotesState {
+  if (!Array.isArray(v)) return [];
+  return v.filter((x): x is Note => !!x && typeof x === 'object' && typeof x.id === 'string' && typeof x.text === 'string' && typeof x.at === 'string');
+}
+
+/** Apply a validated action (not 'note': notes go through the ETag-guarded append in statePOST). */
+export function applyAction(s: RoomState, a: Exclude<StateAction, { action: 'note' }>, by: string, at: string): { key: 'cover' | 'corrections' | 'requests'; value: unknown; state: RoomState } {
   if (a.action === 'choose_cover') {
     const cover = { coverId: a.coverId, by, at };
     return { key: 'cover', value: cover, state: { ...s, cover } };
@@ -185,13 +218,15 @@ export async function mediaGET(req: Request, d: Deps): Promise<Response> {
 }
 
 async function loadState(roomId: string, d: Deps): Promise<RoomState> {
-  const [cover, corrections, requests] = await Promise.all([
+  const [cover, corrections, requests, notes] = await Promise.all([
     d.readState<CoverState>(roomId, 'cover'), d.readState<CorrectionState>(roomId, 'corrections'), d.readState<RequestState>(roomId, 'requests'),
+    d.readState<unknown>(roomId, 'notes'),
   ]);
   return {
     cover: cover && typeof cover === 'object' ? cover : null,
     corrections: corrections && typeof corrections === 'object' && !Array.isArray(corrections) ? corrections : {},
     requests: Array.isArray(requests) ? requests : [],
+    notes: readNotes(notes),
   };
 }
 
@@ -224,6 +259,22 @@ export async function statePOST(req: Request, d: Deps): Promise<Response> {
   const chk = validateAction(body, m);
   if (!chk.ok) return ERR(400, chk.error);
   const at = new Date((d.now ?? Date.now)()).toISOString();
+  if (chk.a.action === 'note') {
+    const a = chk.a, id = makeUploadId(d.randomBytes);
+    // Read-modify-write guarded by the notes blob's ETag (null = first note, create-only); a concurrent save retries
+    // against the fresh list, so two people saving at once both keep their note.
+    for (let i = 0; i < 6; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 150 * i));
+      let cur: { value: unknown; etag: string } | null;
+      try { cur = await d.readStateTagged<unknown>(roomId, 'notes'); } catch { return ERR(502, 'could not save, try again'); }
+      const next = appendNote(readNotes(cur?.value), a, v.email, at, id);
+      if (typeof next === 'string') return ERR(409, next);
+      let res: 'ok' | 'conflict';
+      try { res = await d.writeStateIf(roomId, 'notes', next, cur ? cur.etag : null); } catch { return ERR(502, 'could not save, try again'); }
+      if (res === 'ok') return J({ ...(await loadState(roomId, d)), notes: next });
+    }
+    return ERR(503, 'The room is busy, please save again.');
+  }
   const cur = await loadState(roomId, d);
   const next = applyAction(cur, chk.a, v.email, at);
   try { await d.writeState(roomId, next.key, next.value); } catch { return ERR(502, 'could not save, try again'); }

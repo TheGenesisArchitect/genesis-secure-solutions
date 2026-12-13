@@ -7,6 +7,7 @@ import { requireStaff } from '@/lib/session';
 import { roomsFor, loadManifest } from '@/lib/writers';
 import { loadInbox, loadWriterState } from '@/components/writers/data';
 import { pressCount, TIER_LABEL, KIND_LABEL, shortSha } from '@/components/writers/shared';
+import { formatET } from '@/lib/writers-handlers';
 import { accountDeps, jobStatus } from '@/lib/writers-accounts-deps';
 import { FORMAT_LABEL, STEP_LABEL, calibrationOn, isAgent, usedSlots, type Account, type Project } from '@/lib/writers-accounts';
 import { MoveAccount, ReleaseProject, ReviewDecision } from '@/components/writers/AccountActions';
@@ -63,6 +64,9 @@ export default async function WritersConsole() {
     m && s ? m.corrections.filter((c) => c.writer_to_confirm && s.corrections[c.line]).map((c) => ({ id, title: m.title, c, a: s.corrections[c.line] })) : [],
   );
   const requests = rooms.flatMap(({ id, m, s }) => (m && s ? Object.entries(s.requests).map(([item, r]) => ({ id, title: m.title, item, at: r.at })) : []));
+  const notes = rooms.flatMap(({ id, m, s }) => (m && s ? s.notes.map((n) => ({ id, title: m.title, n, scene: n.scene !== undefined ? m.scenes.find((x) => x.n === n.scene) : undefined })) : []))
+    .sort((a, b) => b.n.at.localeCompare(a.n.at));
+  const et = (at: string) => { const t = Date.parse(at); return Number.isFinite(t) ? formatET(t) : at; };
 
   return (
     <ConsoleShell title="Writers" crumbs={[{ href: '/console', label: 'Console' }, { label: 'Writers' }]} actions={<Link href="/writers" className="btn small">Open the writer view</Link>}>
@@ -152,6 +156,24 @@ export default async function WritersConsole() {
                 ))}
               </ul>
             ) : <Empty title="No requests yet" />}
+          </Panel>
+
+          <Panel title="Writer notes" sub="Notes to the studio from the Copilot panel in the room, newest first.">
+            {notes.length ? (
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10, maxHeight: 560, overflowY: 'auto' }}>
+                {notes.map(({ id, title, n, scene }) => (
+                  <li key={`${id}-${n.id}`} style={{ display: 'grid', gap: 4, paddingBottom: 10, borderBottom: '1px solid var(--line)' }}>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                      <Link href={`/writers/${id}`}><b>{title}</b></Link>
+                      {n.scene !== undefined ? <span className="muted" style={{ ...MONO, fontSize: 12 }}>scene {n.scene}{scene?.title ? ` · ${scene.title}` : ''}</span> : null}
+                      <span className="muted" style={{ fontSize: 12 }}>{et(n.at)}</span>
+                    </div>
+                    <span style={{ fontSize: 13, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{n.text}</span>
+                    {n.by ? <span className="muted" style={{ ...MONO, fontSize: 11 }}>{n.by}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : <Empty title="No notes yet">When a writer saves a note in their room, it shows here.</Empty>}
           </Panel>
         </div>
 

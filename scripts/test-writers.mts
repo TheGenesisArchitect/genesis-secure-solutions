@@ -5,7 +5,7 @@
 import { listedPaths, emailInAccess, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, type RoomManifest, type AccessDoc } from '../lib/writers-core.ts';
 import {
   resolveMediaPath, validateAction, applyAction, formatET, makeUploadId, checkScript, sha256Hex, buildReceipt, publicReceipt, sameOrigin, cleanRange,
-  mediaGET, stateGET, statePOST, uploadPOST, inboxGET, UPLOAD_ID, type Deps, type Receipt, type RoomState,
+  mediaGET, stateGET, statePOST, uploadPOST, inboxGET, UPLOAD_ID, appendNote, readNotes, NOTES_CAP, NOTES_FULL, NOTE_MAX_CHARS, type Deps, type Receipt, type RoomState, type Note,
 } from '../lib/writers-handlers.ts';
 import type { Viewer } from '../lib/session.ts';
 import {
@@ -98,7 +98,7 @@ check(!validateAction({ action: 'confirm_correction', line: 42, decision: 'ok', 
 check(validateAction({ action: 'request', item: 'listening_room' }, M).ok && !validateAction({ action: 'request', item: 'buy_everything' }, M).ok, 'request: allowlisted items only');
 check(!validateAction({ action: 'delete_room' }, M).ok && !validateAction(null, M).ok && !validateAction([], M).ok, 'unknown action / non-object refused');
 
-const S0: RoomState = { cover: null, corrections: {}, requests: [] };
+const S0: RoomState = { cover: null, corrections: {}, requests: [], notes: [] };
 const s1 = applyAction(S0, { action: 'confirm_correction', line: 42, decision: 'ok' }, 'w@x.com', 't1').state;
 const s2 = applyAction({ ...s1, corrections: { ...s1.corrections, '7': { decision: 'ok', by: 'o', at: 't0' } } }, { action: 'confirm_correction', line: 42, decision: 'change', note: 'n' }, 'w@x.com', 't2').state;
 check(s2.corrections['42'].decision === 'change' && s2.corrections['42'].note === 'n' && s2.corrections['7']?.by === 'o', 'corrections merge: line replaced, other lines kept');
@@ -131,6 +131,10 @@ check(!('email' in publicReceipt(rc)) && rc.email === 'w@x.com', 'publicReceipt:
 const viewer = (email: string, staff = false): Viewer => ({ userId: 'u-' + email, email, staff: staff ? { role: 'operator', name: 'S' } : null, memberships: [], networks: [] });
 const writer = viewer('writer@example.com'), stranger = viewer('x@example.com'), staff = viewer('s@genovus.io', true);
 let store: Record<string, unknown> = {};
+// ETag-guarded state (notes): a version per key; `raceOnce` makes the next guarded write lose to a concurrent one.
+let tags: Record<string, number> = {};
+let raceOnce: (() => void) | null = null;
+let guardedWrites = 0;
 const files: Record<string, { body: Uint8Array | string; ct: string }> = {};
 let lastRange: string | null = null;
 const deps = (v: Viewer | null): Deps => ({
@@ -146,7 +150,16 @@ const deps = (v: Viewer | null): Deps => ({
     return { statusCode: 200, stream: new Response('0123456789').body, headers: h };
   },
   readState: async <T,>(_r: string, k: string) => (store[k] ?? null) as T | null,
-  writeState: async (_r, k, val) => { store[k] = JSON.parse(JSON.stringify(val)); },
+  writeState: async (_r, k, val) => { store[k] = JSON.parse(JSON.stringify(val)); tags[k] = (tags[k] ?? 0) + 1; },
+  readStateTagged: async <T,>(_r: string, k: string) => (k in store ? { value: store[k] as T, etag: `e${tags[k] ?? 0}` } : null),
+  writeStateIf: async (_r, k, val, etag) => {
+    guardedWrites++;
+    if (raceOnce) { const f = raceOnce; raceOnce = null; f(); }
+    const cur = k in store ? `e${tags[k] ?? 0}` : null;
+    if (cur !== etag) return 'conflict';
+    store[k] = JSON.parse(JSON.stringify(val)); tags[k] = (tags[k] ?? 0) + 1;
+    return 'ok';
+  },
   putFile: async (key, body, ct) => { if (files[key]) throw new Error('exists'); files[key] = { body, ct }; },
   receipts: async () => Object.entries(files).filter(([k]) => k.endsWith('/receipt.json')).map(([, f]) => JSON.parse(String(f.body)) as Receipt),
   now: () => Date.parse('2026-12-12T15:04:00Z'),
@@ -194,7 +207,51 @@ check(g.status === 200 && gj.cover?.coverId === 'cv2' && gj.corrections['42']?.n
 check((await stateGET(new Request(U('state', `r=${ROOM}`)), deps(stranger))).status === 404 && (await stateGET(new Request(U('state', `r=${ROOM}`)), deps(null))).status === 401, 'state GET: stranger 404, signed out 401');
 store = {};
 const empty = await (await stateGET(new Request(U('state', `r=${ROOM}`)), deps(writer))).json() as RoomState;
-check(empty.cover === null && JSON.stringify(empty.corrections) === '{}' && Array.isArray(empty.requests) && empty.requests.length === 0, 'state GET: defaults null / {} / []');
+check(empty.cover === null && JSON.stringify(empty.corrections) === '{}' && Array.isArray(empty.requests) && empty.requests.length === 0 && Array.isArray(empty.notes) && empty.notes.length === 0, 'state GET: defaults null / {} / [] / notes []');
+
+// notes to the studio
+const MSC = { ...M, scenes: [{ n: 1, act: 1, title: 'Kitchen', start_s: 0, end_s: 10, lines: 4 }, { n: 3, act: 1, title: 'Porch', start_s: 10, end_s: 20, lines: 2 }] } as RoomManifest;
+const vn = validateAction({ action: 'note', text: '  Love \u0007Barb.  ', id: 'mine', by: 'x', at: 'y' }, M);
+check(vn.ok && vn.a.action === 'note' && vn.a.text === 'Love Barb.' && !('scene' in vn.a) && !('id' in vn.a) && !('by' in vn.a), 'note: valid (trimmed, control chars stripped, client id/by/at ignored)');
+check(!validateAction({ action: 'note', text: '' }, M).ok && !validateAction({ action: 'note', text: ' \n\t ' }, M).ok && !validateAction({ action: 'note' }, M).ok, 'note: empty / whitespace / missing refused');
+check(!validateAction({ action: 'note', text: 5 }, M).ok && !validateAction({ action: 'note', text: ['a'] }, M).ok, 'note: non-text refused');
+const v1000 = validateAction({ action: 'note', text: 'x'.repeat(NOTE_MAX_CHARS) }, M);
+check(NOTE_MAX_CHARS === 1000 && v1000.ok && !validateAction({ action: 'note', text: 'x'.repeat(1001) }, M).ok, 'note: 1000 chars ok, 1001 refused');
+const vs = validateAction({ action: 'note', text: 'Scene note', scene: 3 }, MSC);
+check(vs.ok && vs.a.action === 'note' && vs.a.scene === 3, 'note: scene listed in the manifest ok');
+check(!validateAction({ action: 'note', text: 'n', scene: 2 }, MSC).ok && !validateAction({ action: 'note', text: 'n', scene: '3' }, MSC).ok && !validateAction({ action: 'note', text: 'n', scene: 1.5 }, MSC).ok && !validateAction({ action: 'note', text: 'n', scene: 1 }, M).ok, 'note: unknown / string / fractional scene refused (no scenes = none allowed)');
+const vnull = validateAction({ action: 'note', text: 'n', scene: null }, MSC);
+check(vnull.ok && vnull.a.action === 'note' && !('scene' in vnull.a), 'note: scene null = no scene');
+const l1 = appendNote([], { text: 'a' }, 'w', 't1', 'id1') as Note[];
+const l2 = appendNote(l1, { text: 'b', scene: 3 }, 'w', 't2', 'id2') as Note[];
+check(l1.length === 1 && l2.length === 2 && l2[0] === l1[0] && l2[1].scene === 3 && l2[1].id === 'id2' && !('scene' in l2[0]), 'appendNote: appends, earlier notes untouched');
+const full200 = Array.from({ length: NOTES_CAP }, (_, k) => ({ id: `n${k}`, text: 't', by: 'w', at: 'a' }));
+check(NOTES_CAP === 200 && appendNote(full200, { text: 'x' }, 'w', 't', 'z') === NOTES_FULL && appendNote(full200.slice(1), { text: 'x' }, 'w', 't', 'z').length === 200, 'appendNote: 200 is the cap, 201st refused');
+check(readNotes(null).length === 0 && readNotes([{ id: 'a', text: 't', at: 'x', by: 'w' }, { id: 1, text: 't', at: 'x' }, 'junk', null]).length === 1, 'readNotes: malformed entries dropped');
+
+store = {}; tags = {};
+check((await post(writer, { roomId: ROOM, action: 'note', text: 'hi' }, { origin: 'https://evil.example' })).status === 403 && store.notes === undefined, 'note POST: foreign Origin -> 403 (same CSRF gate as request)');
+check((await statePOST(new Request(U('state', ''), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ roomId: ROOM, action: 'note', text: 'hi' }) }), deps(writer))).status === 403, 'note POST: missing Origin -> 403');
+check((await post(writer, { roomId: ROOM, action: 'note', text: 'hi' }, { 'content-type': 'text/plain' })).status === 415, 'note POST: non-JSON -> 415');
+check((await post(null, { roomId: ROOM, action: 'note', text: 'hi' })).status === 401 && (await post(stranger, { roomId: ROOM, action: 'note', text: 'hi' })).status === 404 && store.notes === undefined, 'note POST: signed out 401, not in room 404, nothing stored');
+check((await post(writer, { roomId: ROOM, action: 'note', text: '   ' })).status === 400 && (await post(writer, { roomId: ROOM, action: 'note', text: 'y'.repeat(1001) })).status === 400 && (await post(writer, { roomId: ROOM, action: 'note', text: 'hi', scene: 1 })).status === 400 && store.notes === undefined, 'note POST: empty / too long / unknown scene -> 400, nothing stored');
+const n1 = await post(writer, { roomId: ROOM, action: 'note', text: 'First thought', id: 'forged', by: 'boss@x.com' });
+const n1j = await n1.json() as RoomState;
+check(n1.status === 200 && n1j.notes.length === 1 && n1j.notes[0].text === 'First thought' && n1j.notes[0].by === 'writer@example.com' && n1j.notes[0].at === '2026-12-12T15:04:00.000Z' && /^[a-z0-9]{16}$/.test(n1j.notes[0].id) && n1j.notes[0].id !== 'forged', 'note POST: saved {id, text, by, at}; server id/by, client values ignored');
+check(Array.isArray(n1j.requests) && n1j.cover === null && (store.notes as Note[]).length === 1, 'note POST: returns full state, stored under notes');
+const firstNote = JSON.stringify((store.notes as Note[])[0]);
+const n2 = await (await post(staff, { roomId: ROOM, action: 'note', text: 'Staff reply' })).json() as RoomState;
+check(n2.notes.length === 2 && JSON.stringify(n2.notes[0]) === firstNote && n2.notes[1].by === 's@genovus.io' && n2.notes[0].id !== n2.notes[1].id, 'note POST: append-only (first note unchanged), staff may write too');
+guardedWrites = 0;
+raceOnce = () => { store.notes = [...(store.notes as Note[]), { id: 'concurrent', text: 'Saved at the same moment', by: 'other@x.com', at: 't' }]; tags.notes = (tags.notes ?? 0) + 1; };
+const n3 = await (await post(writer, { roomId: ROOM, action: 'note', text: 'Racing note' })).json() as RoomState;
+check(guardedWrites === 2 && n3.notes.length === 4 && n3.notes[2].id === 'concurrent' && n3.notes[3].text === 'Racing note', 'note POST: concurrent save -> ETag conflict, retried, both notes kept');
+const gn = await (await stateGET(new Request(U('state', `r=${ROOM}`)), deps(writer))).json() as RoomState;
+check(gn.notes.length === 4 && gn.notes[0].text === 'First thought', 'state GET: notes listed oldest first as stored');
+store.notes = full200; tags.notes = 9;
+const capRes = await post(writer, { roomId: ROOM, action: 'note', text: 'one too many' });
+check(capRes.status === 409 && (await capRes.json() as { error: string }).error === NOTES_FULL && (store.notes as Note[]).length === 200, 'note POST: at 200 notes -> 409 with a clear message, list unchanged');
+store = {}; tags = {};
 
 // upload
 const up = (v: Viewer | null, fields: Record<string, string | File>, h: Record<string, string> = { origin: 'https://genovus.io' }) => {

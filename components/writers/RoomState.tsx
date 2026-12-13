@@ -1,5 +1,5 @@
 'use client';
-// The writer's choices for one room (cover, correction confirmations, Copilot requests), shared by the room's
+// The writer's choices for one room (cover, correction confirmations, Copilot requests, notes), shared by the room's
 // interactive sections. Starts from what the server read, refreshes from GET /api/writers/state on mount, and
 // records each choice with POST /api/writers/state. Nothing is shown as saved until the server says it is.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -8,7 +8,8 @@ import { EMPTY_STATE, normalizeState, type Decision, type RequestItem, type Writ
 type Body =
   | { action: 'choose_cover'; coverId: string }
   | { action: 'confirm_correction'; line: number; decision: Decision; note?: string }
-  | { action: 'request'; item: RequestItem };
+  | { action: 'request'; item: RequestItem }
+  | { action: 'note'; text: string; scene?: number };
 
 type Ctx = {
   roomId: string;
@@ -39,6 +40,8 @@ async function errorText(res: Response): Promise<string> {
 function apply(s: WriterState, b: Body): WriterState {
   if (b.action === 'choose_cover') return { ...s, cover: b.coverId };
   if (b.action === 'confirm_correction') return { ...s, corrections: { ...s.corrections, [b.line]: { decision: b.decision, note: b.note } } };
+  // A note is only shown once the server has stored it (it returns the list with the new note and its id).
+  if (b.action === 'note') return s;
   return { ...s, requests: { ...s.requests, [b.item]: {} } };
 }
 
@@ -72,7 +75,7 @@ export function RoomStateProvider({ roomId, initial, children }: { roomId: strin
       let fromServer: WriterState | null = null;
       try {
         const j = (await res.json()) as Record<string, unknown>;
-        if (j && ('cover' in j || 'corrections' in j || 'requests' in j || 'state' in j)) fromServer = normalizeState(j);
+        if (j && ('cover' in j || 'corrections' in j || 'requests' in j || 'notes' in j || 'state' in j)) fromServer = normalizeState(j);
       } catch { /* empty body is fine */ }
       setState((s) => (fromServer ? apply(fromServer, b) : apply(s, b)));
       setKnown(true);

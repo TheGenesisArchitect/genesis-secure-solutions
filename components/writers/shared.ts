@@ -1,5 +1,5 @@
 // Writer's Room helpers safe for both server and client code (no secrets, no Blob access).
-// The state API (/api/writers/state) returns {cover, corrections, requests}; this file reads that answer tolerantly so
+// The state API (/api/writers/state) returns {cover, corrections, requests, notes}; this file reads that answer tolerantly so
 // the pages never show a value the state did not actually hold.
 import type { RoomManifest, Tier } from '@/lib/writers';
 
@@ -8,8 +8,11 @@ export type WriterState = {
   cover: string | null;
   corrections: Record<number, { decision: Decision; note?: string; at?: string }>;
   requests: Record<string, { at?: string }>;
+  /** Notes to the studio, oldest first as stored (append-only). */
+  notes: WriterNote[];
 };
-export const EMPTY_STATE: WriterState = { cover: null, corrections: {}, requests: {} };
+export type WriterNote = { id: string; text: string; scene?: number; by?: string; at: string };
+export const EMPTY_STATE: WriterState = { cover: null, corrections: {}, requests: {}, notes: [] };
 
 export const REQUEST_ITEMS = ['request_bible', 'request_teaser', 'foley_all', 'listening_room'] as const;
 export type RequestItem = (typeof REQUEST_ITEMS)[number];
@@ -73,11 +76,21 @@ function readRequests(v: unknown): WriterState['requests'] {
   return out;
 }
 
+function readNotes(v: unknown): WriterNote[] {
+  if (!Array.isArray(v)) return [];
+  const out: WriterNote[] = [];
+  for (const it of v) {
+    if (!isObj(it) || typeof it.id !== 'string' || typeof it.text !== 'string' || typeof it.at !== 'string') continue;
+    out.push({ id: it.id, text: it.text, at: it.at, ...(typeof it.scene === 'number' ? { scene: it.scene } : {}), ...(typeof it.by === 'string' ? { by: it.by } : {}) });
+  }
+  return out;
+}
+
 /** Reads a state answer of any reasonable shape; anything unrecognised becomes "nothing recorded". */
 export function normalizeState(raw: unknown): WriterState {
   if (!isObj(raw)) return EMPTY_STATE;
   const src = isObj(raw.state) ? raw.state : raw;
-  return { cover: readCover(src.cover), corrections: readCorrections(src.corrections), requests: readRequests(src.requests) };
+  return { cover: readCover(src.cover), corrections: readCorrections(src.corrections), requests: readRequests(src.requests), notes: readNotes(src.notes) };
 }
 
 export const mediaUrl = (roomId: string, path: string) => `/api/writers/media?r=${encodeURIComponent(roomId)}&f=${encodeURIComponent(path)}`;

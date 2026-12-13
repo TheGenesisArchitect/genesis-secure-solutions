@@ -1,9 +1,34 @@
 'use client';
 // Meet the Cast: one card per character, each with its voice sample. One shared <audio> means one sample at a time,
 // and the room's OneSoundAtATime pauses the table read when a sample starts (and the reverse).
+// A character with a profile (newer packages) gets a collapsed "How we hear them" disclosure; manifest text is
+// rendered as text, never HTML, and fields of the wrong type are skipped.
 import { useRef, useState } from 'react';
 import type { RoomManifest } from '@/lib/writers';
 import { mediaUrl } from './shared';
+
+const txt = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+function Profile({ p }: { p: unknown }) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
+  const r = p as Record<string, unknown>;
+  const rows = ([['Speech', txt(r.speech)], ['Arc', txt(r.arc)], ['Relationships', txt(r.relationships)]] as const).filter(([, v]) => v);
+  const palette = Array.isArray(r.palette) ? r.palette.map(txt).filter((x): x is string => !!x).slice(0, 12) : [];
+  if (!rows.length && !palette.length) return null;
+  return (
+    <details className="wr-profile">
+      <summary>How we hear them</summary>
+      <dl>
+        {rows.map(([k, v]) => (
+          <div key={k}><dt>{k}</dt><dd>{v}</dd></div>
+        ))}
+        {palette.length ? (
+          <div><dt>Palette</dt><dd className="wr-tags">{palette.map((t, i) => <span key={i} className="wr-tag">{t}</span>)}</dd></div>
+        ) : null}
+      </dl>
+    </details>
+  );
+}
 
 export function Cast({ m }: { m: RoomManifest }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -51,6 +76,7 @@ export function Cast({ m }: { m: RoomManifest }) {
               </div>
               {c.note ? <p>{c.note}</p> : null}
               {c.voice ? <span className="voice">Voice: {c.voice}</span> : null}
+              <Profile p={c.profile} />
               {c.sample ? (
                 <button type="button" className={'wr-btn small' + (active ? ' primary' : '')} aria-pressed={active} onClick={() => toggle(c.id, c.sample!.path)}>
                   <span aria-hidden="true">{active ? '❚❚' : '▶'}</span>

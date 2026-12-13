@@ -8,6 +8,8 @@ export const STATE_KEY = /^[a-z0-9_-]{1,40}$/;
 export type Tier = 'page' | 'stage' | 'press';
 export type MediaRef = { path: string; type: string; bytes?: number; sha256?: string; duration_s?: number };
 
+export type CharacterProfile = { speech?: string; arc?: string; relationships?: string; palette?: string[] };
+
 export type RoomManifest = {
   schema: 'writers.room/1';
   roomId: string;
@@ -22,7 +24,8 @@ export type RoomManifest = {
   setting: string;
   acts: { act: number; scenes: number[] }[];
   scenes: { n: number; act: number; title: string; start_s: number; end_s: number; lines: number }[];
-  characters: { id: string; name: string; note: string; lines: number; voice: string; sample?: MediaRef; speaks_most_to?: string[] }[];
+  /** `profile` (optional, newer packages): how the read hears each character, plain text only (never HTML). */
+  characters: { id: string; name: string; note: string; lines: number; voice: string; sample?: MediaRef; speaks_most_to?: string[]; profile?: CharacterProfile }[];
   /** `script` (optional, newer packages): the read-along script, writers.script/1 JSON, times in `full`'s seconds. */
   read: { title: string; duration_s: number; narration: boolean; full?: MediaRef; script?: MediaRef; chapters: { scene: number; media: MediaRef }[] };
   foley: { scene: number; version: string; media: MediaRef; note: string }[];

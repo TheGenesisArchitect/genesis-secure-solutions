@@ -1,8 +1,11 @@
 'use client';
 // The Copilot panel: cards from manifest.copilot. A card with a known action asks the studio for it; once the
-// request is recorded the card says so (and keeps saying so on the next visit, from state).
-import { useState } from 'react';
+// request is recorded the card says so (and keeps saying so on the next visit, from state). Below the cards, "Notes to
+// the studio": the writer (or staff in the room) saves a note, optionally about one scene; saved notes are listed
+// newest first. A note only appears once the server has stored it.
+import { useId, useState, type FormEvent } from 'react';
 import type { RoomManifest } from '@/lib/writers';
+import { formatET } from '@/lib/writers-handlers';
 import { useRoom } from './RoomState';
 import { isRequestItem, type RequestItem } from './shared';
 
@@ -46,13 +49,81 @@ function Card({ c }: { c: RoomManifest['copilot'][number] }) {
   );
 }
 
+const NOTE_MAX = 1000;
+const when = (at: string) => { const t = Date.parse(at); return Number.isFinite(t) ? formatET(t) : null; };
+
+function Notes({ m }: { m: RoomManifest }) {
+  const { state, send } = useRoom();
+  const uid = useId();
+  const [text, setText] = useState('');
+  const [scene, setScene] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
+  const titles = new Map(m.scenes.map((x) => [x.n, x.title]));
+  const notes = [...state.notes].reverse();
+  const empty = !text.trim();
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (empty || busy) return;
+    setBusy(true); setStatus(null);
+    const r = await send({ action: 'note', text, ...(scene ? { scene: Number(scene) } : {}) });
+    setBusy(false);
+    if (r.ok) { setText(''); setScene(''); setStatus({ ok: true, msg: 'Saved. The studio will see your note.' }); }
+    else setStatus({ ok: false, msg: r.error });
+  }
+
+  return (
+    <div className="wr-notes">
+      <h3 id={`${uid}-h`}>Notes to the studio</h3>
+      <form onSubmit={save} aria-labelledby={`${uid}-h`}>
+        <label className="wr-note-label" htmlFor={`${uid}-t`}>Your note</label>
+        <textarea
+          id={`${uid}-t`}
+          value={text}
+          maxLength={NOTE_MAX}
+          rows={4}
+          onChange={(e) => setText(e.target.value)}
+          aria-describedby={`${uid}-c`}
+          placeholder="A thought on a voice, a line or a scene"
+        />
+        <small id={`${uid}-c`} className="wr-count">{text.length.toLocaleString('en-US')} / {NOTE_MAX.toLocaleString('en-US')}</small>
+        {m.scenes.length ? (
+          <label className="wr-field" htmlFor={`${uid}-s`}>
+            <span>About a scene (optional)</span>
+            <select id={`${uid}-s`} value={scene} onChange={(e) => setScene(e.target.value)}>
+              <option value="">No particular scene</option>
+              {m.scenes.map((x) => <option key={x.n} value={String(x.n)}>Scene {x.n}{x.title ? `: ${x.title}` : ''}</option>)}
+            </select>
+          </label>
+        ) : null}
+        <button type="submit" className="wr-btn primary" disabled={empty || busy} aria-busy={busy}>{busy ? 'Saving…' : 'Save note'}</button>
+        <p className={status && !status.ok ? 'wr-err' : 'wr-done-note'} aria-live="polite" role="status">{status?.msg ?? ''}</p>
+      </form>
+      {notes.length ? (
+        <ol className="wr-note-list" aria-label="Saved notes, newest first">
+          {notes.map((n) => (
+            <li key={n.id}>
+              <p>{n.text}</p>
+              <span className="meta">
+                {n.scene !== undefined ? <>Scene {n.scene}{titles.get(n.scene) ? `: ${titles.get(n.scene)}` : ''} · </> : null}
+                {when(n.at) ?? ''}
+              </span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </div>
+  );
+}
+
 export function Copilot({ m }: { m: RoomManifest }) {
-  if (!m.copilot.length) return null;
   return (
     <section className="wr-card warm wr-copilot" aria-labelledby="wr-copilot">
-      <p className="wr-eyebrow">Copilot · gives first</p>
-      <h2 id="wr-copilot">From the Copilot</h2>
+      <p className="wr-eyebrow">Copilot{m.copilot.length ? ' · gives first' : ''}</p>
+      <h2 id="wr-copilot">{m.copilot.length ? 'From the Copilot' : 'Copilot'}</h2>
       {m.copilot.map((c) => <Card key={c.id} c={c} />)}
+      <Notes m={m} />
     </section>
   );
 }
