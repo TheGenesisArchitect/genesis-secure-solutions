@@ -17,7 +17,7 @@ export function WritersHeader({ current, label, staff }: { current: 'dashboard' 
       <div className="wr-top-actions">
         {current !== 'upload' ? <Link href="/writers/upload" className="wr-btn primary small">+ Submit a script</Link> : null}
         <form action="/auth/signout" method="post">
-          <input type="hidden" name="to" value="/writers/join" />
+          <input type="hidden" name="to" value="/writers" />
           <button type="submit" className="wr-btn ghost small">Sign out</button>
         </form>
       </div>
