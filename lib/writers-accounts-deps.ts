@@ -142,6 +142,17 @@ export const workerDeps: WorkerDeps = {
   uploadToken: (pathname, o) => generateClientTokenFromReadWriteToken({
     pathname, allowedContentTypes: [o.contentType], maximumSizeInBytes: o.maximumSizeInBytes, validUntil: o.validUntil, addRandomSuffix: false, allowOverwrite: true,
   }),
+  listRetained: async (jobId) => {
+    const out: { pathname: string; bytes: number }[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix: `writers/retained/${jobId}/`, cursor, limit: 1000 });
+      for (const b of page.blobs) out.push({ pathname: b.pathname, bytes: b.size });
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+    return out;
+  },
+  deleteRetained: async (pathnames) => { if (pathnames.length) await del(pathnames); },
   direct: directClaude,
   readDirection: async (jobId) => {
     const r = await readJson(directionKey(jobId));
