@@ -272,11 +272,18 @@ export async function stateGET(req: Request, d: Deps): Promise<Response> {
   if (!v) return ERR(401, 'sign in first');
   const roomId = new URL(req.url).searchParams.get('r') ?? '';
   if (!ROOM_ID.test(roomId) || !(await d.canOpen(v, roomId))) return ERR(404, 'not found');
-  return J(await viewState(roomId, d));
+  return J(await viewState(roomId, d, v));
 }
 
-async function viewState(roomId: string, d: Deps, s?: RoomState): Promise<RoomState> {
-  const st = s ?? (await loadState(roomId, d));
+/** Room state as this viewer may see it: people by first name; a reviewer sees only their own notes and none of the
+ *  writer's notes on flagged fixes (the writer's notes to the studio stay between them and the studio). */
+async function viewState(roomId: string, d: Deps, v: Viewer, s?: RoomState): Promise<RoomState> {
+  let st = s ?? (await loadState(roomId, d));
+  if (d.canEdit && !(await d.canEdit(v, roomId))) {
+    const me = v.email.toLowerCase();
+    st = { ...st, notes: st.notes.filter((n) => typeof n.by === 'string' && n.by.toLowerCase() === me),
+      corrections: Object.fromEntries(Object.entries(st.corrections).map(([k, c]) => { const { note: _n, ...rest } = c; return [k, rest]; })) as CorrectionState };
+  }
   const label = d.labels ? await d.labels(roomId).catch(() => null) : null;
   return labelState(st, label ?? ((e: string) => displayName(e)));
 }
@@ -314,14 +321,14 @@ export async function statePOST(req: Request, d: Deps): Promise<Response> {
       if (typeof next === 'string') return ERR(409, next);
       let res: 'ok' | 'conflict';
       try { res = await d.writeStateIf(roomId, 'notes', next, cur ? cur.etag : null); } catch { return ERR(502, 'could not save, try again'); }
-      if (res === 'ok') return J(await viewState(roomId, d, { ...(await loadState(roomId, d)), notes: next }));
+      if (res === 'ok') return J(await viewState(roomId, d, v, { ...(await loadState(roomId, d)), notes: next }));
     }
     return ERR(503, 'The room is busy, please save again.');
   }
   const cur = await loadState(roomId, d);
   const next = applyAction(cur, chk.a, v.email, at);
   try { await d.writeState(roomId, next.key, next.value); } catch { return ERR(502, 'could not save, try again'); }
-  return J(await viewState(roomId, d, next.state));
+  return J(await viewState(roomId, d, v, next.state));
 }
 
 /** POST /api/writers/upload multipart {file, title, accept_terms=yes} -> receipt without email */

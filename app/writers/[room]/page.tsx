@@ -37,8 +37,14 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
   const share = roomShare(shares, room);
   const label = labelsFor(share);
   // people are shown by first name (who said what), never by email
-  const state = rawState ? { ...rawState, notes: rawState.notes.map((n) => ({ ...n, by: n.by ? label(n.by) : undefined })) } : rawState;
   const editor = canEditRole(role);
+  // a reviewer sees only their own notes, and none of the writer's notes on flagged fixes
+  const mine = (n: { by?: string }) => editor || (n.by ?? '').toLowerCase() === v.email.toLowerCase();
+  const state = rawState ? {
+    ...rawState,
+    notes: rawState.notes.filter(mine).map((n) => ({ ...n, by: n.by ? label(n.by) : undefined })),
+    corrections: editor ? rawState.corrections : Object.fromEntries(Object.entries(rawState.corrections).map(([k, c]) => [k, { decision: c.decision, at: c.at }])),
+  } : rawState;
   if (!m) notFound();
   const bible = await loadBibleView(m);
   const version = roomVersionLabel(m);

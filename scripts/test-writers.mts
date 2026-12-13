@@ -23,7 +23,7 @@ import { writersEntry, landingFlagOn, previewParam, afterJoin, JOIN_LANDING, wri
 import { roomFacts } from '../components/writers/shared.ts';
 import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeThrottle, EVENT_MAX_BYTES } from '../lib/writers-events-core.ts';
 import { safeNext } from '../lib/safe-next.ts';
-import { bumpVersion, cmpVersion, manifestVariant, nextRevisionVersion, revisionsOf, rollbackTarget, roomVersionLabel, type Revisions } from '../lib/writers-revisions.ts';
+import { bumpVersion, cmpVersion, liveMedia, manifestVariant, nextRevisionVersion, revisionsOf, rollbackTarget, roomVersionLabel, type Revisions } from '../lib/writers-revisions.ts';
 import { revisionObjectPath, roomTypeOk } from '../lib/writers-worker.ts';
 import { sharePOST, shareGET, type ShareDeps, type InviteMail } from '../lib/writers-share-handlers.ts';
 import { readShares, isReviewer, roleRule, canEditRole, canDownloadRule, roomShare, emptyShares, sharedRoomsOf, labelsFor, labelState, displayName,
@@ -1278,9 +1278,18 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const coverBefore = JSON.stringify(store.cover ?? null);
   check((await rpost({ roomId: ROOM, action: 'choose_cover', coverId: 'cv1' })).status === 403 && (await rpost({ roomId: ROOM, action: 'request', item: 'request_teaser' })).status === 403
     && JSON.stringify(store.cover ?? null) === coverBefore, 'share: a reviewer cannot pick the cover, confirm fixes or request work (403, nothing stored)');
+  await post(writer, { roomId: ROOM, action: 'note', text: 'Writer to studio, private' });
+  await post(writer, { roomId: ROOM, action: 'confirm_correction', line: 42, decision: 'change', note: 'private fix note' });
   const rn = await rpost({ roomId: ROOM, action: 'note', text: 'Love scene two' });
   const rnj = await rn.json() as RoomState;
   check(rn.status === 200 && rnj.notes.some((n) => n.text === 'Love scene two' && n.by === 'Rev') && (store.notes as Note[]).some((n) => n.by === 'rev@team.com'), 'share: a reviewer leaves notes, shown under their first name');
+  const others = (store.notes as Note[]).filter((n) => n.by !== 'rev@team.com').length;
+  const rg = await (await stateGET(new Request(U('state', `r=${ROOM}`)), rdeps(rev))).json() as RoomState;
+  const wg = await (await stateGET(new Request(U('state', `r=${ROOM}`)), { ...deps(writer), canEdit: async () => true })).json() as RoomState;
+  check(others > 0 && rnj.notes.every((n) => n.by === 'Rev') && rg.notes.length === 1 && rg.notes[0].text === 'Love scene two'
+    && Object.values(rg.corrections).every((c) => !('note' in c)) && wg.notes.length === others + 1, "share: a reviewer sees only their own notes and none of the writer's fix notes; the writer sees everyone's");
+  const lm = liveMedia({ ...M, source: { path: 'source/P.pdf', type: 'application/pdf', sha256: 'abc', bytes: 3, name: 'P.pdf' } } as RoomManifest);
+  check(lm.some((x) => x.path === 'source/P.pdf' && x.sha256 === 'abc'), 'source: the live map a revision claim carries includes the original (reused when unchanged)');
 }
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

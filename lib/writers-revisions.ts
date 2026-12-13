@@ -127,7 +127,8 @@ export const manifestVariant = (staff: boolean, rev: unknown): 'live' | 'next' =
 /** The live manifest's media (path + sha256), so a revision can reuse unchanged files by reference. */
 export function liveMedia(m: RoomManifest | null): { path: string; sha256: string }[] {
   if (!m) return [];
-  return [...listedPaths(m).values()].filter((r) => typeof r.sha256 === 'string' && r.sha256).map((r) => ({ path: r.path, sha256: r.sha256 as string }));
+  // + the original script (never served by the media route, but a revision that keeps it reuses the live file)
+  return [...listedPaths(m).values(), ...(m.source ? [m.source] : [])].filter((r) => typeof r.sha256 === 'string' && r.sha256).map((r) => ({ path: r.path, sha256: r.sha256 as string }));
 }
 
 /** The version label a room shows: the manifest's revision, else the one in the read's title (v0.1 rooms). */
