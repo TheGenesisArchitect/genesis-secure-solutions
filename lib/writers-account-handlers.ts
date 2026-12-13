@@ -12,6 +12,7 @@ import {
   randomId, receiveProject, releaseProject, reserveProject, decideRecommendation, reviewerAuthorized, REVIEWER_ID, REVIEW_REF, validEmail, writerView, type Account, type Job,
 } from './writers-accounts.ts';
 import { sameOrigin } from './writers-handlers.ts';
+import { sidFromCookieHeader } from './writers-events-core.ts';
 import { ROOM_ID as ROOM_ID_RE } from './writers-core.ts';
 import type { Viewer } from './session.ts';
 
@@ -44,6 +45,8 @@ export type AccountDeps = {
   calibration: () => boolean;
   now?: () => number;
   randomBytes?: (n: number) => Uint8Array;
+  /** Funnel analytics (optional; never awaited into a failure): first_script_activated with the anonymous sid only. */
+  track?: (event: 'first_script_activated', sid: string | null) => Promise<void>;
 };
 
 const H = { 'cache-control': 'private, no-store' };
@@ -236,6 +239,10 @@ export async function projectsPOST(req: Request, d: AccountDeps): Promise<Respon
     return receiveProject(a, projectId, { bytes: info.bytes, sha256: info.sha256, jobId, nowMs });
   });
   if (!res.ok) return res.reason === 'quota' ? refuse(402, QUOTA_MESSAGE, { upgrade: true }) : ERR(503, 'Your file arrived, but we couldn’t save the receipt. Please press Try again.');
+  // Funnel: the account's FIRST script became "received". Anonymous session id only, never the title or file.
+  if (d.track && res.account.projects.filter((p) => p.status !== 'uploading').length === 1) {
+    await d.track('first_script_activated', sidFromCookieHeader(req.headers.get('cookie'))).catch(() => {});
+  }
   const view = writerView(res.account, nowMs);
   return J({ project: view.projects.find((p) => p.projectId === projectId) ?? null, account: view });
 }

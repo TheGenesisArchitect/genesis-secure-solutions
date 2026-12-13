@@ -18,6 +18,9 @@ import { workerPOST, roomObjectPath, advanceProject, claimJob, WORKER_STEPS, MAX
 import { JOB_LABEL, JOB_STATUSES, STEP_IDS } from '../lib/writers-accounts.ts';
 import { homeFor } from '../lib/home.ts';
 import { readFileSync } from 'node:fs';
+import { writersEntry, landingFlagOn, previewParam, afterJoin, JOIN_LANDING } from '../lib/writers-landing-core.ts';
+import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeThrottle, EVENT_MAX_BYTES } from '../lib/writers-events-core.ts';
+import { safeNext } from '../lib/safe-next.ts';
 
 let ok = true, n = 0;
 const check = (c: boolean, what: string) => { n++; console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); ok &&= c; };
@@ -243,6 +246,7 @@ let calibration = true;
 let etagN = 0;
 const uploads = new Map<string, Uint8Array>();
 const jobs: Job[] = [];
+const tracked: { event: string; sid: string | null }[] = [];
 const tokens: TokenOptions[] = [];
 let clock = Date.parse('2026-12-12T18:00:00Z');
 const rnd = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -268,6 +272,7 @@ const ad = (v: Viewer | null, over: Partial<AccountDeps> = {}): AccountDeps => (
   calibration: () => calibration,
   now: () => clock,
   randomBytes: rnd,
+  track: async (event, sid) => { tracked.push({ event, sid }); },
   ...over,
 });
 const W = 'https://genovus.io/api/writers/';
@@ -340,6 +345,7 @@ check(jobs.length === 1 && jobs[0].status === 'queued' && jobs[0].accountId === 
 check((await fin(alice, PIDS[0])).status === 200 && jobs.length === 1, 'finalize: idempotent (a second call queues nothing new)');
 check((await submit(alice, aid, PIDS[1], 'fountain', enc('INT. STAGE - NIGHT\n\nMARA\nAgain.'), 'Night Shift')).status === 200, 'submit #2 (Fountain): ok');
 check((await submit(alice, aid, PIDS[2], 'docx', new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]), 'Kitchen Table')).status === 200, 'submit #3 (Word .docx): ok');
+check(tracked.length === 1 && tracked[0].event === 'first_script_activated' && tracked[0].sid === null, 'funnel: first_script_activated fires once, on the FIRST received script only (not #2, #3, or an idempotent re-finalize)');
 const fourth = await tokenReq(alice, pathFor(aid, PIDS[3]));
 const fourthJ = await fourth.json() as { error: string; upgrade: boolean };
 check(fourth.status === 402 && fourthJ.upgrade === true && /3 submissions/.test(fourthJ.error) && tokens.length === 5, 'QUOTA: 4th submission refused server-side (402 + upgrade), no token issued');
@@ -617,6 +623,53 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const L4 = c4.j.claimed.leaseId as string;
   check((await wk({ action: 'status', jobId: J2c, leaseId: L4, step: 'table_read' }, `Bearer ${WTOK}`, flaky)).status === 200 && !conflictOnce, 'job writes: an ETag conflict is re-read and retried (mutateDoc)');
   check(typeof advanceProject((await ad(erin).readAccount(eid))!.value, 'nopenopenopenope', 'casting', clock) === 'string', 'advanceProject: unknown project refused');
+}
+
+// ---------------------------------------------------------------- landing (GEN-WRITERS-021-HERO-001): routing rules
+{
+  const E = (signedIn: boolean, staff: boolean, flagOn: boolean, preview: boolean) => writersEntry({ signedIn, staff, flagOn, preview });
+  check(E(false, false, false, false) === 'join' && E(false, false, false, true) === 'join', 'landing: signed out + flag off -> /writers/join (today), ?preview=1 does nothing signed out');
+  check(E(false, false, true, false) === 'landing' && E(false, false, true, true) === 'landing', 'landing: signed out + WRITERS_LANDING=on -> the landing');
+  check(E(true, false, false, false) === 'shelf' && E(true, false, true, false) === 'shelf' && E(true, false, true, true) === 'shelf' && E(true, false, false, true) === 'shelf', 'landing: a signed-in writer always gets the shelf (flag or ?preview=1 never change it)');
+  check(E(true, true, false, true) === 'landing' && E(true, true, true, true) === 'landing', 'landing: staff + ?preview=1 -> the landing (flag on or off)');
+  check(E(true, true, false, false) === 'shelf' && E(true, true, true, false) === 'shelf', 'landing: staff without ?preview=1 -> the shelf');
+  check(landingFlagOn('on') && landingFlagOn(' ON ') && !landingFlagOn('1') && !landingFlagOn('true') && !landingFlagOn('') && !landingFlagOn(undefined) && !landingFlagOn('off'), 'landing flag: only "on" turns it on (instant rollback = unset / off)');
+  check(previewParam('1') && previewParam(['1', '0']) && !previewParam('true') && !previewParam(undefined) && !previewParam(['0', '1']), 'preview param: exactly ?preview=1');
+  // sign-in hand-off: staff and other homes -> /go; writers with no other home -> /writers
+  const staffV = { userId: 's', email: 'staff@example.test', staff: { role: 'admin', name: 'S' }, memberships: [], networks: [] } as unknown as Viewer;
+  const agencyV = { userId: 'a', email: 'agent@example.test', staff: null, memberships: [{ slug: 'acme' }], networks: [] } as unknown as Viewer;
+  const writerV = { userId: 'w', email: 'writer@example.test', staff: null, memberships: [], networks: [] } as unknown as Viewer;
+  check(afterJoin(homeFor(staffV)) === '/go' && afterJoin(homeFor(agencyV)) === '/go', 'join hand-off: staff / agency signing in via /writers/join -> /go (their normal home), not the shelf');
+  check(afterJoin(homeFor(writerV)) === '/writers', 'join hand-off: a writer with no other home -> /writers');
+  check(safeNext(JOIN_LANDING) === '/writers/enter' && safeNext(encodeURIComponent(JOIN_LANDING)) === '/writers/enter', 'join hand-off: /writers/enter passes safeNext (emailed button + code step)');
+  const nc = readFileSync(new URL('../next.config.ts', import.meta.url), 'utf8');
+  check(/source: '\/writers-room', destination: '\/writers', permanent: true/.test(nc) && /source: '\/writers-room\/:path\*', destination: '\/writers', permanent: true/.test(nc), 'redirect: /writers-room (and below) -> /writers, permanent (308)');
+  const page = readFileSync(new URL('../app/writers/page.tsx', import.meta.url), 'utf8');
+  check(/robots: \{ index: false, follow: false \}/.test(page), 'landing: /writers stays noindex');
+}
+
+// ---------------------------------------------------------------- landing: analytics sanitizer
+{
+  const T = Date.parse('2026-12-12T20:00:00Z');
+  const SID = '0123456789abcdef0123456789abcdef';
+  const S = (o: unknown) => sanitizeClientEvent(JSON.stringify(o), T);
+  const lv = S({ event: 'landing_view', sid: SID, props: {} });
+  check(!!lv && lv.event === 'landing_view' && lv.sid === SID && lv.at === '2026-12-12T20:00:00.000Z' && Object.keys(lv.props).length === 0 && lv.schema === 'writers.event/1', 'events: landing_view accepted (server time, anonymous sid)');
+  check(S({ event: 'evil', sid: SID }) === null && S({ event: 'auth_complete', sid: SID }) === null && S({ event: 'first_script_activated', sid: SID }) === null, 'events: unknown and server-only names refused from the browser');
+  const ap = S({ event: 'audition_play', sid: SID, props: { context: 'Betrayal', ready: false, title: 'My Script', email: 'a@b.c', file: 'draft.pdf', text: 'INT. HOUSE' }, email: 'x@y.z', url: 'https://x' });
+  check(!!ap && JSON.stringify(ap.props) === '{"context":"Betrayal","ready":false}' && !JSON.stringify(ap).includes('@') && !JSON.stringify(ap).includes('Script') && !JSON.stringify(ap).includes('pdf'), 'events: audition_play keeps context + ready only; titles, emails, file names, script text dropped');
+  check(S({ event: 'audition_play', sid: SID, props: { context: 'Romance' } }) === null && S({ event: 'audition_play', sid: SID }) === null, 'events: audition_play needs a known context (Affection | Betrayal | Threat)');
+  const cta = S({ event: 'cta_click', sid: SID, props: { where: 'hero', href: '/writers/join?email=a@b.c' } });
+  check(!!cta && JSON.stringify(cta.props) === '{"where":"hero"}' && JSON.stringify(S({ event: 'cta_click', sid: SID, props: { where: 'a@b.c' } })!.props) === '{}', 'events: cta_click keeps an allowlisted where only');
+  check(S({ event: 'landing_view', sid: 'not-a-sid' })!.sid === null && S({ event: 'landing_view', sid: 'a@b.c' })!.sid === null && S({ event: 'landing_view', sid: SID.toUpperCase() })!.sid === null, 'events: a bad sid is dropped (32 lowercase hex only)');
+  check(sanitizeClientEvent('{"event":"landing_view","pad":"' + 'x'.repeat(EVENT_MAX_BYTES) + '"}', T) === null, 'events: body over 1 KB refused');
+  check(sanitizeClientEvent('not json', T) === null && sanitizeClientEvent('[]', T) === null && sanitizeClientEvent('', T) === null, 'events: bad JSON / array / empty refused');
+  const se = serverEvent('auth_complete', 'bad sid', T);
+  check(se.sid === null && Object.keys(se.props).length === 0 && serverEvent('first_script_activated', SID, T).sid === SID, 'events: server events carry no properties, only a valid sid');
+  check(sidFromCookieHeader(`a=1; gv_as=${SID}; b=2`) === SID && sidFromCookieHeader('gv_as=a@b.c') === null && sidFromCookieHeader(null) === null, 'events: sid read from the gv_as cookie, validated');
+  check(/^writers\/events\/2026-12-12\/2026-12-12T20-00-00-000Z-landing_view-[0-9a-f]{16}\.json$/.test(eventKey(lv!, '0011223344556677')), 'events: one private Blob object per event, by UTC day');
+  const th = makeThrottle(3, 1000);
+  check(th('ip', 0) && th('ip', 1) && th('ip', 2) && !th('ip', 3) && th('other', 3) && th('ip', 1500), 'events: per-IP throttle (window rolls)');
 }
 
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');

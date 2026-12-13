@@ -75,7 +75,10 @@ export function SubmitScript({ accountId, used, quota, upgradeRequested }: { acc
     setPending(null);
     setReceipt(j.project);
     setPhase('done');
-    router.refresh();
+    // The last allowed upload (e.g. 3 of 3): don't refresh. The server page would now render the upgrade notice in
+    // place of this component and the receipt would vanish. The receipt shows first; the next visit to
+    // /writers/upload shows the upgrade notice.
+    if (used + 1 < quota) router.refresh();
   }
 
   async function submit(e: React.FormEvent) {
@@ -124,7 +127,7 @@ export function SubmitScript({ accountId, used, quota, upgradeRequested }: { acc
     await finalize(projectId);
   }
 
-  if (quotaHit && phase !== 'done') return <UpgradePrompt quota={quota} requested={upgradeRequested} message={err} />;
+  if (quotaHit && !(phase === 'done' && receipt)) return <UpgradePrompt quota={quota} requested={upgradeRequested} message={err} />;
 
   if (phase === 'done' && receipt) {
     return (

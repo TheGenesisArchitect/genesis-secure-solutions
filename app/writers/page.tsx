@@ -1,6 +1,8 @@
 // The writer's workspace: a project shelf (one production card per script in their own account), the plan meter and
 // the way to submit the next script. Rooms granted on writers/access.json (the first rooms) still show here as before.
-// A writer only ever sees their own account; a signed-out visitor is sent to /writers/join.
+// A writer only ever sees their own account. A signed-out visitor gets the landing (GEN-WRITERS-021-HERO-001) when
+// WRITERS_LANDING=on, else /writers/join as before; staff can preview the landing with ?preview=1
+// (lib/writers-landing-core.ts writersEntry, tested).
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getViewer } from '@/lib/session';
@@ -14,9 +16,18 @@ import { WritersHeader } from '@/components/writers/WritersHeader';
 import { PressMeter } from '@/components/writers/Press';
 import { ProjectCard, PlanMeter } from '@/components/writers/ProjectShelf';
 import { chosenCover, mediaUrl, KIND_LABEL, TIER_LABEL } from '@/components/writers/shared';
+import { landingFlagOn, previewParam, writersEntry } from '@/lib/writers-landing-core';
+import { landingMedia } from '@/lib/writers-landing-media';
+import { WritersLanding } from '@/components/writers/landing/Landing';
 import './writers.css';
+import './landing.css';
 
-export const metadata = { title: "Writer's Room", robots: { index: false, follow: false } };
+export const metadata = {
+  title: "Writer's Room · Genovus",
+  description: 'Turn your screenplay into an expressive table read. Cast your characters. Direct their performances. Hear your story take shape.',
+  // Public indexing is the operator's decision; until then, noindex like every writer surface.
+  robots: { index: false, follow: false },
+};
 export const dynamic = 'force-dynamic';
 
 const STEPS = [
@@ -45,9 +56,11 @@ function RoomCard({ m, cover }: { m: RoomManifest; cover: string | null }) {
   );
 }
 
-export default async function WritersWorkspace() {
-  const v = await getViewer();
-  if (!v) redirect('/writers/join');
+export default async function WritersWorkspace({ searchParams }: { searchParams: Promise<{ preview?: string | string[] }> }) {
+  const [v, sp] = await Promise.all([getViewer(), searchParams]);
+  const entry = writersEntry({ signedIn: !!v, staff: !!v?.staff, flagOn: landingFlagOn(process.env.WRITERS_LANDING), preview: previewParam(sp.preview) });
+  if (entry === 'landing') return <WritersLanding media={landingMedia()} preview={!!v} />;
+  if (entry === 'join' || !v) redirect('/writers/join');
   // A first-time writer arriving from the email button: create their (empty) account now that the inbox is proven.
   let account = await accountOf(v.email);
   if (!account && homeFor(v).startsWith('/signin')) account = (await ensureAccount(v.email, accountDeps).catch(() => null))?.value ?? null;

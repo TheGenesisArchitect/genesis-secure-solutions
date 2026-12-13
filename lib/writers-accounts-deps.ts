@@ -9,6 +9,7 @@ import { manifestKey } from '@/lib/writers-core';
 import { JOB_ID, accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account, type Job } from '@/lib/writers-accounts';
 import { accountForEmail, type AccountDeps, type Stored } from '@/lib/writers-account-handlers';
 import type { WorkerDeps } from '@/lib/writers-worker';
+import { recordServerEvent } from '@/lib/writers-events';
 
 async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
   try {
@@ -94,6 +95,7 @@ export const accountDeps: AccountDeps = {
   reviewerToken: () => process.env.WRITERS_REVIEWER_TOKEN || undefined,
   // WRITERS_REVIEWER_CALIBRATION: default ON; set to 'off' to let agent releases open rooms without staff approval.
   calibration: () => calibrationOn(process.env.WRITERS_REVIEWER_CALIBRATION),
+  track: (event, sid) => recordServerEvent(event, sid),
   roomExists: async (roomId) => { const r = await readJson(manifestKey(roomId)); return !!r && (r.json as { roomId?: unknown })?.roomId === roomId; },
 };
 

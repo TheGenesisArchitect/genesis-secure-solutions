@@ -53,6 +53,9 @@ const nextConfig: NextConfig = {
       { source: '/:path*', has: [{ type: 'host', value: 'app.genovus.io' }], destination: 'https://genovus.io/app/:path*', permanent: true },
       { source: '/:path*', has: [{ type: 'host', value: 'partners.genovus.io' }], destination: 'https://genovus.io/network', permanent: true },
       { source: '/:path*', has: [{ type: 'host', value: 'www.genovus.io' }], destination: 'https://genovus.io/:path*', permanent: true },
+      // The Writer's Room lives at /writers (operator, 2026-12-12); the older name redirects for good.
+      { source: '/writers-room', destination: '/writers', permanent: true },
+      { source: '/writers-room/:path*', destination: '/writers', permanent: true },
     ];
   },
   async rewrites() {

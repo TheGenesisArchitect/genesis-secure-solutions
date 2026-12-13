@@ -2,7 +2,7 @@
 // Writer's Room self-serve sign-up / sign-in (/writers/join). Email only; the same "Continue" button + code email as
 // /signin; throttled per address and per network on both the send and the code check (lib/writers-signup-core.ts,
 // tested). The auth user is created WITHOUT a password and with no staff / membership / network row, so the person
-// lands only on /writers (lib/writers.ts landingFor).
+// lands only on /writers (lib/writers.ts landingFor, via /writers/enter).
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from './supabase/server';
@@ -12,9 +12,11 @@ import { clientIp, throttleRecent, throttleRecord } from './auth-throttle';
 import { ensureAccount } from './writers-account-handlers';
 import { accountDeps } from './writers-accounts-deps';
 import { signUpCore, verifyCore, type SignupDeps } from './writers-signup-core';
+import { JOIN_LANDING } from './writers-landing-core';
 
 const COOKIE = { httpOnly: true, secure: true, sameSite: 'lax' as const, path: '/' };
-const NEXT = '/writers';
+// After sign-in: /writers/enter sends writers to their shelf and anyone with another home (staff, agencies) to it.
+const NEXT = JOIN_LANDING;
 
 async function origin() {
   const h = await headers();
