@@ -4,7 +4,8 @@
 //   POST /api/writers/upload-token   Vercel Blob client-upload token (signed in, own account, under quota)
 //   GET  /api/writers/projects       the signed-in writer's own projects (never anyone else's)
 //   POST /api/writers/projects       {action:'finalize'|'abandon', projectId} | {action:'request_upgrade'}
-//   GET/POST /api/writers/accounts   staff only: list; {action:'move'|'release'|'approve'|'hold', ...}
+//   GET/POST /api/writers/accounts   staff only: list; {action:'move'|'release'|'approve'|'hold'|'publish_revision'|
+//                                    'rollback_revision'|'discard_revision', ...}
 //   POST /api/writers/review         Reviewer Agent (server-to-server, Bearer WRITERS_REVIEWER_TOKEN): verdict 'release'
 import {
   ACCOUNT_ID, PROJECT_ID, DIRECT_UPLOAD_MAX_BYTES, DIRECT_UPLOAD_TOO_LARGE, SOURCE_CT, UPLOAD_WINDOW_MS,
@@ -14,6 +15,9 @@ import {
 import { sameOrigin } from './writers-handlers.ts';
 import { sidFromCookieHeader } from './writers-events-core.ts';
 import { ROOM_ID as ROOM_ID_RE } from './writers-core.ts';
+import {
+  LIVE_DOC, NEXT_DOC, archiveDoc, discardRevision, parseManifestText, publishRevision, revisionsOf, rollbackRevision, rollbackTarget,
+} from './writers-revisions.ts';
 import type { Viewer } from './session.ts';
 
 export type Stored<T> = { value: T; etag: string };
@@ -37,6 +41,12 @@ export type AccountDeps = {
   deleteUpload: (pathname: string) => Promise<void>;
   putJob: (job: Job) => Promise<void>;
   roomExists: (roomId: string) => Promise<boolean>;
+  /** living rooms: raw text of a room document (manifest.json | manifest.next.json | manifest.v<x.y>.json), or null */
+  readRoomDoc: (roomId: string, name: string) => Promise<string | null>;
+  /** overwrite a room document (staff publish / rollback only) */
+  putRoomDoc: (roomId: string, name: string, text: string) => Promise<void>;
+  /** delete a room document (only ever manifest.next.json; media are never deleted by this flow) */
+  dropRoomDoc: (roomId: string, name: string) => Promise<void>;
   /** Reviewer Agent: its REVIEW.json must exist in Blob */
   reviewExists: (ref: string) => Promise<boolean>;
   /** WRITERS_REVIEWER_TOKEN (unset by default: the review endpoint then refuses everything) */
@@ -289,6 +299,55 @@ export async function accountsPOST(req: Request, d: AccountDeps): Promise<Respon
     if (!PROJECT_ID.test(projectId)) return ERR(400, 'bad project id');
     const res = await mutate(accountId, d, (a) => decideRecommendation(a, projectId, b.action as 'approve' | 'hold', `staff:${v.email}`, nowMs) ?? 'none');
     return res.ok ? J({ account: res.account }) : ERR(res.reason === 'none' ? 409 : 503, res.reason === 'none' ? 'There is no agent recommendation waiting on this project.' : 'busy, try again');
+  }
+
+  // ---- living rooms (operator 2026-12-13): revisions of a RELEASED room, staff-gated. Each step is safe to repeat after a
+  // crash: the live manifest is detected as already promoted / restored, and the archive copy is written before it.
+  if (b.action === 'publish_revision' || b.action === 'rollback_revision' || b.action === 'discard_revision') {
+    const projectId = typeof b.projectId === 'string' ? b.projectId : '';
+    if (!PROJECT_ID.test(projectId)) return ERR(400, 'bad project id');
+    const p = cur.value.projects.find((x) => x.projectId === projectId);
+    if (!p) return ERR(404, 'project not found');
+    if (!p.releasedAt || !p.roomId || !ROOM_ID_RE.test(p.roomId)) return ERR(409, 'Revisions are for released rooms.');
+    const roomId = p.roomId, r = revisionsOf(p), by = `staff:${v.email}`;
+    const done = (res: { ok: true; account: Account } | { ok: false; reason: string }) =>
+      res.ok ? J({ account: res.account }) : ERR(res.reason === 'none' ? 409 : 503, res.reason === 'none' ? 'Nothing to do for this project.' : 'busy, try again');
+
+    if (b.action === 'discard_revision') {
+      if (!r.staged) return ERR(409, 'There is no staged revision.');
+      await d.dropRoomDoc(roomId, NEXT_DOC);
+      return done(await mutate(accountId, d, (a) => discardRevision(a, projectId, by, nowMs)));
+    }
+
+    const liveTxt = await d.readRoomDoc(roomId, LIVE_DOC);
+    const live = parseManifestText(liveTxt, roomId);
+    if (!live || !liveTxt) return ERR(409, 'The live manifest could not be read.');
+
+    if (b.action === 'publish_revision') {
+      const s = r.staged;
+      if (!s) return ERR(409, 'There is no staged revision.');
+      const nextTxt = await d.readRoomDoc(roomId, NEXT_DOC);
+      if (live.revision?.version !== s.version) {          // not promoted yet (a repeat after a crash skips this)
+        const next = parseManifestText(nextTxt, roomId);
+        if (!next || !nextTxt) return ERR(409, 'The staged manifest is missing. Discard it and run the revision again.');
+        if (next.revision?.version !== s.version) return ERR(409, `The staged manifest is not ${s.version}.`);
+        await d.putRoomDoc(roomId, archiveDoc(r.live), liveTxt);   // archive first
+        await d.putRoomDoc(roomId, LIVE_DOC, nextTxt);              // then the one write the writer sees
+      }
+      if (nextTxt) await d.dropRoomDoc(roomId, NEXT_DOC);
+      return done(await mutate(accountId, d, (a) => publishRevision(a, projectId, by, nowMs)));
+    }
+
+    // rollback_revision
+    const to = rollbackTarget(r);
+    if (!to) return ERR(409, 'There is no earlier version to roll back to.');
+    const oldTxt = await d.readRoomDoc(roomId, archiveDoc(to));
+    if (!parseManifestText(oldTxt, roomId) || !oldTxt) return ERR(409, `The archived manifest for ${to} is missing.`);
+    if (liveTxt !== oldTxt) {
+      await d.putRoomDoc(roomId, archiveDoc(r.live), liveTxt);
+      await d.putRoomDoc(roomId, LIVE_DOC, oldTxt);
+    }
+    return done(await mutate(accountId, d, (a) => rollbackRevision(a, projectId, by, nowMs)));
   }
 
   if (b.action === 'move') {

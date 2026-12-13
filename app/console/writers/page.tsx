@@ -10,7 +10,8 @@ import { pressCount, TIER_LABEL, KIND_LABEL, shortSha } from '@/components/write
 import { formatET } from '@/lib/writers-handlers';
 import { accountDeps, jobStatus } from '@/lib/writers-accounts-deps';
 import { FORMAT_LABEL, STEP_LABEL, calibrationOn, isAgent, usedSlots, type Account, type Project } from '@/lib/writers-accounts';
-import { MoveAccount, ReleaseProject, ReviewDecision } from '@/components/writers/AccountActions';
+import { MoveAccount, ReleaseProject, ReviewDecision, RevisionActions } from '@/components/writers/AccountActions';
+import { revisionsOf, rollbackTarget } from '@/lib/writers-revisions';
 
 /** Who reviewed it (agent vs staff), the verdict and the evidence, for the Review column. */
 function ReviewCell({ p }: { p: Project }) {
@@ -56,7 +57,7 @@ export default async function WritersConsole() {
     accountDeps.listAccounts().then((l) => l.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))).catch(() => null as Account[] | null),
   ]);
   const jobs = new Map<string, string | null>();
-  await Promise.all((accounts ?? []).flatMap((a) => a.projects).filter((p) => p.jobId && !p.releasedAt)
+  await Promise.all((accounts ?? []).flatMap((a) => a.projects).filter((p) => p.jobId && (!p.releasedAt || p.revisions?.staged))
     .map(async (p) => { jobs.set(p.jobId as string, await jobStatus(p.jobId as string).catch(() => null)); }));
   const now = Date.now();
 
@@ -203,7 +204,23 @@ export default async function WritersConsole() {
                               <td>{p.jobId ? <span><span style={MONO}>{p.jobId}</span> {jobs.get(p.jobId) ? <span className="muted">· {jobs.get(p.jobId)}</span> : null}</span> : <span className="muted">None</span>}</td>
                               <td>{p.source.name}{p.source.bytes ? <span className="muted"> · {size(p.source.bytes)}</span> : null}{p.source.sha256 ? <div title={p.source.sha256} style={{ ...MONO, fontSize: 11 }}>{shortSha(p.source.sha256)}</div> : null}</td>
                               <td style={{ minWidth: 180 }}><ReviewCell p={p} /></td>
-                              <td>{p.releasedAt && p.roomId ? <Link href={`/writers/${p.roomId}`} style={MONO}>{p.roomId}</Link>
+                              <td>{p.releasedAt && p.roomId ? (
+                                  <div style={{ display: 'grid', gap: 6 }}>
+                                    <span><Link href={`/writers/${p.roomId}`} style={MONO}>{p.roomId}</Link> <span className="muted">· live {revisionsOf(p).live}</span></span>
+                                    <RevisionActions accountId={a.accountId} projectId={p.projectId} roomId={p.roomId} live={revisionsOf(p).live}
+                                      staged={revisionsOf(p).staged ? { version: revisionsOf(p).staged!.version, summary: revisionsOf(p).staged!.summary } : null}
+                                      rollbackTo={rollbackTarget(revisionsOf(p))} />
+                                    {revisionsOf(p).history.length ? (
+                                      <details style={{ fontSize: 12 }}><summary className="muted">History ({revisionsOf(p).history.length})</summary>
+                                        <ul style={{ margin: '4px 0 0', paddingLeft: 16 }}>
+                                          {[...revisionsOf(p).history].reverse().map((h, k) => (
+                                            <li key={k}>{h.action} <b>{h.version}</b>{h.from ? <span className="muted"> from {h.from}</span> : null} · {et(h.at)} · <span style={MONO}>{h.by.replace(/^staff:/, '')}</span>{h.summary ? <div className="muted">{h.summary}</div> : null}</li>
+                                          ))}
+                                        </ul>
+                                      </details>
+                                    ) : null}
+                                  </div>
+                                )
                                 : p.status === 'uploading' ? <span className="muted">Not received</span>
                                 : p.release?.state === 'recommended' ? (
                                   <div style={{ display: 'grid', gap: 6 }}>

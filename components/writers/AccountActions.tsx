@@ -1,5 +1,6 @@
 'use client';
-// Staff controls in /console/writers: move a writer account to its real email, and release a built room to a project.
+// Staff controls in /console/writers: move a writer account to its real email, release a built room to a project, and
+// (living rooms) publish / discard / roll back revisions of a released room.
 // Both call the staff-only POST /api/writers/accounts (same-origin JSON); errors are shown as the server words them.
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -82,6 +83,42 @@ export function ReviewDecision({ accountId, projectId }: { accountId: string; pr
       <button type="button" className="btn small primary" disabled={!!busy} onClick={() => go('approve')}>{busy === 'approve' ? 'Approving…' : 'Approve'}</button>
       <button type="button" className="btn small" disabled={!!busy} onClick={() => go('hold')}>{busy === 'hold' ? 'Holding…' : 'Hold'}</button>
       {err ? <span role="alert" style={{ color: 'var(--bad, #e5484d)', fontSize: 12 }}>{err}</span> : null}
+    </div>
+  );
+}
+
+/** Living rooms (staff): a released room's staged revision (Preview / Publish / Discard) and Roll back. The writer keeps
+ *  hearing the live version until Publish; old versions' media are never deleted. */
+export function RevisionActions({ accountId, projectId, roomId, live, staged, rollbackTo }: {
+  accountId: string; projectId: string; roomId: string; live: string; staged: { version: string; summary: string } | null; rollbackTo: string | null;
+}) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  async function go(action: 'publish_revision' | 'discard_revision' | 'rollback_revision', ask: string) {
+    if (!window.confirm(ask)) return;
+    setBusy(action); setErr(null);
+    const x = await call({ action, accountId, projectId });
+    setBusy(null);
+    if (x) setErr(x); else router.refresh();
+  }
+  if (!staged && !rollbackTo) return null;
+  return (
+    <div style={{ display: 'grid', gap: 6, fontSize: 12 }}>
+      {staged ? (
+        <>
+          <span><b>Revision {staged.version} ready</b>{staged.summary ? <span className="muted"> · {staged.summary}</span> : null}</span>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <a className="btn small" href={`/writers/${roomId}?rev=next`} target="_blank" rel="noreferrer">Preview</a>
+            <button type="button" className="btn small primary" disabled={!!busy} onClick={() => go('publish_revision', `Publish ${staged.version}? The writer's room switches from ${live} to ${staged.version} and shows a small Updated note.`)}>{busy === 'publish_revision' ? 'Publishing…' : 'Publish revision'}</button>
+            <button type="button" className="btn small" disabled={!!busy} onClick={() => go('discard_revision', `Discard staged ${staged.version}? The writer keeps ${live}.`)}>{busy === 'discard_revision' ? 'Discarding…' : 'Discard'}</button>
+          </div>
+        </>
+      ) : null}
+      {rollbackTo ? (
+        <div><button type="button" className="btn small" disabled={!!busy} onClick={() => go('rollback_revision', `Roll the writer's room back from ${live} to ${rollbackTo}?`)}>{busy === 'rollback_revision' ? 'Rolling back…' : `Roll back to ${rollbackTo}`}</button></div>
+      ) : null}
+      {err ? <span role="alert" style={{ color: 'var(--bad, #e5484d)' }}>{err}</span> : null}
     </div>
   );
 }

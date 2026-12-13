@@ -10,6 +10,8 @@ export type Deps = {
   canOpen: (v: Viewer, roomId: string) => Promise<boolean>;
   isWriter: (v: Viewer) => Promise<boolean>;
   manifest: (roomId: string) => Promise<RoomManifest | null>;
+  /** living rooms: the staged revision (manifest.next.json), consulted for STAFF media requests only */
+  stagedManifest?: (roomId: string) => Promise<RoomManifest | null>;
   blob: (key: string, range: string | null) => Promise<BlobRes>;
   readState: <T>(roomId: string, key: string) => Promise<T | null>;
   writeState: (roomId: string, key: string, value: unknown) => Promise<void>;
@@ -202,7 +204,13 @@ export async function mediaGET(req: Request, d: Deps): Promise<Response> {
   const roomId = q.get('r') ?? '', f = q.get('f') ?? '';
   if (!ROOM_ID.test(roomId) || !(await d.canOpen(v, roomId))) return ERR(404, 'not found');
   const m = await d.manifest(roomId);
-  const r = m ? resolveMediaPath(m, f) : null;
+  let r = m ? resolveMediaPath(m, f) : null;
+  // living rooms: staff previewing a staged revision may also stream its new media (media/<version>/...); a writer only
+  // ever gets what the LIVE manifest lists
+  if (!r && v.staff && d.stagedManifest) {
+    const sm = await d.stagedManifest(roomId).catch(() => null);
+    r = sm && sm.roomId === roomId ? resolveMediaPath(sm, f) : null;
+  }
   if (!r) return ERR(404, 'not found');
   const range = cleanRange(req.headers.get('range'));
   let res: BlobRes;

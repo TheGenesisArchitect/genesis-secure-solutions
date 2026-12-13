@@ -24,6 +24,12 @@
 //                                                            the released jobs whose retained work is still held
 //   {action:'purged', jobId}                                 no lease: delete the job's retained work (refused unless
 //                                                            the room is released) and record the deletion on the job
+// Living rooms (operator 2026-12-13, "a release shouldn't lock the project"): claim {fix:true} may reopen a RELEASED
+// room's job as a REVISION (job.revision = {version, base}; the claim view says released + the live media map). Its
+// uploads may only go to media/<version>/..., REVIEW.<version>.json and manifest.next.json (never manifest.json or a live
+// media key), and its room-ready stages the revision on the project for staff to Publish / Discard. The writer keeps
+// hearing the live version the whole time. Released rooms keep their retained work (a revision needs it) unless
+// purgeAfterRelease is on (WRITERS_PURGE_AFTER_RELEASE=on); an explicit 'purged' still deletes it.
 // Every write is a read-modify-write with ETag ifMatch (mutateDoc), every call is idempotent by jobId + leaseId, and a
 // stale lease (a pod whose job was reclaimed) gets 409 so it can never overwrite the new attempt.
 // No server-only imports: scripts/test-writers.mts runs the real rules on synthetic data.
@@ -31,6 +37,7 @@ import { createHash } from 'node:crypto';
 import { JOB_ID, STEP_IDS, randomId, reviewerAuthorized, stepsFor, type Account, type Job, type JobEvent, type StepId } from './writers-accounts.ts';
 import { mutate, mutateDoc, readJsonBody, type AccountDeps, type Stored } from './writers-account-handlers.ts';
 import { ROOM_ID } from './writers-core.ts';
+import { NEXT_DOC, LIVE_DOC, cleanSummary, liveMedia, nextRevisionVersion, parseManifestText, reviewDoc, revisionsOf, stageRevision, validVersion, type JobRevision } from './writers-revisions.ts';
 import { DIRECT_MODEL, parseDirectInput, validateDirection, type DirectInput, type DirectUsage, type StoredDirection } from './writers-direction.ts';
 
 export type UploadTokenOpts = { contentType: string; maximumSizeInBytes: number; validUntil: number };
@@ -56,6 +63,9 @@ export type WorkerDeps = AccountDeps & {
   readDirection: (jobId: string) => Promise<StoredDirection | null>;
   /** create-only write; 'conflict' if one is already stored */
   writeDirection: (rec: StoredDirection) => Promise<'ok' | 'conflict'>;
+  /** WRITERS_PURGE_AFTER_RELEASE=on: released rooms' retained work is listed as due for deletion (the pre-living-rooms
+   *  policy). Default off: it is kept so a released room can still take revisions without a rebuild. */
+  purgeAfterRelease?: () => boolean;
 };
 
 const H = { 'cache-control': 'private, no-store' };
@@ -106,6 +116,14 @@ export function roomObjectPath(p: unknown): string | null {
   return segs.every((s) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/.test(s) && !s.includes('..')) ? p : null;
 }
 
+/** A revision's object path (relative to writers/rooms/<roomId>/): only manifest.next.json, REVIEW.<version>.json or
+ *  media/<version>/...; never manifest.json, REVIEW.json or a live media key. */
+export function revisionObjectPath(p: unknown, version: string): string | null {
+  if (!validVersion(version) || typeof p !== 'string') return null;
+  if (p === NEXT_DOC || p === reviewDoc(version)) return p;
+  return p.startsWith(`media/${version}/`) ? roomObjectPath(p) : null;
+}
+
 /** Forward-only shelf status: received -> reading -> casting -> table_read. Never regresses, never sets room_ready. */
 export function advanceProject(a: Account, projectId: string, step: StepId, nowMs: number): Account | string {
   const p = a.projects.find((x) => x.projectId === projectId);
@@ -136,7 +154,7 @@ export type ClaimResult = { ok: true; job: Job; fresh: boolean } | { ok: false; 
 /** The lease rule, pure. A queued job (or a failed one with retry) gets attempt+1; a running job with an expired lease
  *  is reclaimed (attempt+1, up to MAX_ATTEMPTS); the same worker re-claiming its live lease gets the same lease back;
  *  a terminal job (review) is never re-claimed. */
-export function claimJob(j: Job, x: { worker: string; nowMs: number; leaseMs: number; leaseId: string; roomId: string; retry: boolean; fix?: boolean }): ClaimResult {
+export function claimJob(j: Job, x: { worker: string; nowMs: number; leaseMs: number; leaseId: string; roomId: string; retry: boolean; fix?: boolean; revision?: JobRevision | null }): ClaimResult {
   const live = !!j.lease && Date.parse(j.lease.until) > x.nowMs;
   // fix (operator 2026-12-13, "fix Bag Lady"): a built, UNRELEASED room may be reopened by name to re-voice the lines its
   // review flagged. The caller checks release first; the room id and the retained work are kept.
@@ -149,11 +167,15 @@ export function claimJob(j: Job, x: { worker: string; nowMs: number; leaseMs: nu
   const attempt = (j.attempt ?? 0) + 1;
   if (j.status === 'running' && attempt > MAX_ATTEMPTS && !x.retry) return { ok: false, status: 409, reason: `attempts exhausted (${MAX_ATTEMPTS}); claim with retry:true`, job: j };
   const at = new Date(x.nowMs).toISOString();
+  // living rooms: a reopen from review takes the version the caller assigned; a reclaim / retry keeps the one it had
+  const revision = x.revision === undefined ? j.revision ?? null
+    : x.revision === null ? null
+    : j.status === 'review' || !j.revision ? x.revision : j.revision;
   const next: Job = {
-    ...j, status: 'running', attempt, roomId: j.roomId ?? x.roomId, error: null,
+    ...j, status: 'running', attempt, roomId: j.roomId ?? x.roomId, error: null, revision,
     lease: { id: x.leaseId, by: x.worker, until: new Date(x.nowMs + x.leaseMs).toISOString() }, updatedAt: at,
   };
-  next.history = event(next, x.nowMs, j.status === 'review' ? 'reopened for fixes' : j.status === 'running' ? 'reclaimed' : 'claimed', x.worker);
+  next.history = event(next, x.nowMs, j.status === 'review' ? (revision ? `reopened for revision ${revision.version}` : 'reopened for fixes') : j.status === 'running' ? 'reclaimed' : 'claimed', x.worker);
   return { ok: true, job: next, fresh: true };
 }
 
@@ -175,12 +197,16 @@ async function jobMutate(d: WorkerDeps, jobId: string, fn: (j: Job) => Job | str
 // writerKey (operator 2026-12-13, voice reuse across a writer's scripts): an opaque, stable per-writer code. One-way
 // from the account id, so the pod can match "this writer's Avery" without ever seeing who the writer is.
 export const writerKey = (accountId: string) => createHash('sha256').update(`genovus-writer-key:v1:${accountId}`).digest('hex').slice(0, 12);
-const claimView = (j: Job) => ({
+const claimView = (j: Job, live: { path: string; sha256: string }[] | null = null) => ({
   writerKey: writerKey(j.accountId),
   jobId: j.jobId, leaseId: j.lease?.id ?? null, leaseUntil: j.lease?.until ?? null, attempt: j.attempt ?? 0, roomId: j.roomId ?? null,
   title: j.title, format: j.format, createdAt: j.createdAt, status: j.status,
   source: { name: j.source.name, bytes: j.source.bytes, sha256: j.source.sha256, contentType: j.source.contentType },
   retained: j.retained && !j.purge ? { parts: j.retained.parts, bytes: j.retained.bytes } : null,
+  // living rooms: a revision of a released room (null = an unreleased room, today's behaviour) + the live media map
+  released: !!j.revision,
+  revision: j.revision ?? null,
+  live: j.revision ? live ?? [] : null,
 });
 
 export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response> {
@@ -220,13 +246,17 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       if (!pre) { if (scan) continue; return ERR(404, 'job not found'); }
       const acct = await d.readAccount(pre.value.accountId);
       const proj = acct?.value.projects.find((p) => p.projectId === pre.value.projectId);
+      // living rooms: a released room reopens only by name, as a fix, on its own room, with its working files still held
       const why = !proj || proj.jobId !== jobId ? 'the project no longer points at this job'
-        : proj.releasedAt ? 'the project is already released'
+        : proj.releasedAt && !fix ? 'the project is already released (revise it with fix:true)'
+        : proj.releasedAt && (!pre.value.roomId || proj.roomId !== pre.value.roomId) ? 'the project is released with a different room'
+        : proj.releasedAt && (pre.value.purge || !pre.value.retained) ? "the room's working files were deleted after release: a revision needs a fresh build"
         : proj.roomId && proj.roomId !== pre.value.roomId ? 'the project is linked to a different room' : null;
       if (why) { if (scan) continue; return ERR(409, why); }
+      const revision: JobRevision | null = proj!.releasedAt ? { version: nextRevisionVersion(proj!, pre.value.revision), base: revisionsOf(proj!).live } : null;
       let outcome: ClaimResult | null = null;
       const res = await jobMutate(d, jobId, (j) => {
-        outcome = claimJob(j, { worker, nowMs, leaseMs: mins * 60_000, leaseId: rnd(24), roomId: rnd(20), retry, fix });
+        outcome = claimJob(j, { worker, nowMs, leaseMs: mins * 60_000, leaseId: rnd(24), roomId: rnd(20), retry, fix, revision });
         if (!outcome.ok) return outcome.reason;
         return outcome.fresh ? outcome.job : j;
       });
@@ -240,7 +270,8 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       const job = res.value;
       if (!job.roomId || !ROOM_ID.test(job.roomId)) return ERR(500, 'bad room id on job');
       if (!fix) await mutate(job.accountId, d, (a) => advanceProject(a, job.projectId, 'reading', nowMs));   // a fix keeps the shelf
-      return J({ claimed: claimView(job) });
+      const live = job.revision ? liveMedia(parseManifestText(await d.readRoomDoc(job.roomId, LIVE_DOC), job.roomId)) : null;
+      return J({ claimed: claimView(job, live) });
     }
     return J({ claimed: null });
   }
@@ -257,7 +288,8 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       const all = (await d.listJobIds()).filter((id) => JOB_ID.test(id));
       const docs = (await Promise.all(all.map((id) => d.readJob(id)))).filter((x): x is Stored<Job> => !!x).map((x) => x.value);
       const due: string[] = [];
-      for (const j of docs) if (j.retained && !j.purge && (await releasedOf(j))) due.push(j.jobId);
+      // living rooms: by default nothing is due (a released room keeps its work so it can take revisions)
+      if (d.purgeAfterRelease?.()) for (const j of docs) if (j.retained && !j.purge && j.status !== 'running' && (await releasedOf(j))) due.push(j.jobId);
       return J({ due });
     }
     const id = typeof b.jobId === 'string' ? b.jobId : '';
@@ -267,6 +299,7 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     const released = await releasedOf(cur0.value);
     if (b.action === 'retention') return J({ jobId: id, known: true, released, roomId: cur0.value.roomId ?? null, retained: cur0.value.retained ?? null, purged: cur0.value.purge ?? null });
     if (!released) return ERR(409, 'the room is not released: the work is kept until it is');
+    if (cur0.value.status === 'running') return ERR(409, 'a revision of this room is running: the work is in use');
     if (cur0.value.purge) return J({ ok: true, already: true, purge: cur0.value.purge });
     const held = (await d.listRetained(id)).filter((o) => o.pathname.startsWith(retainedPrefix(id)));
     if (held.length) await d.deleteRetained(held.map((o) => o.pathname));
@@ -331,18 +364,25 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
   if (b.action === 'upload-tokens') {
     const roomId = j0.roomId ?? '';
     if (!ROOM_ID.test(roomId)) return ERR(409, 'job has no room id');
+    const rev = j0.revision ?? null;
+    if (!rev) {
+      // released while this (unreleased-mode) run was working: never let it overwrite what the writer now hears
+      const acct = await d.readAccount(j0.accountId);
+      const proj = acct?.value.projects.find((p) => p.projectId === j0.projectId);
+      if (proj?.releasedAt) return ERR(409, 'the room was released while this run was working: claim it again as a revision');
+    }
     if (!Array.isArray(b.files) || !b.files.length || b.files.length > UPLOAD_MAX_FILES) return ERR(400, `files: 1-${UPLOAD_MAX_FILES} objects`);
     const until = nowMs + UPLOAD_TOKEN_MS;
     const out: { path: string; pathname: string; clientToken: string }[] = [];
     const seen = new Set<string>();
     for (const f of b.files as unknown[]) {
       const o = (f ?? {}) as { path?: unknown; bytes?: unknown; contentType?: unknown };
-      const path = roomObjectPath(o.path);
-      if (!path) return ERR(400, `bad room path: ${String(o.path).slice(0, 80)}`);
+      const path = rev ? revisionObjectPath(o.path, rev.version) : roomObjectPath(o.path);
+      if (!path) return ERR(400, rev ? `a revision may only upload media/${rev.version}/..., ${reviewDoc(rev.version)} and ${NEXT_DOC}: ${String(o.path).slice(0, 80)}` : `bad room path: ${String(o.path).slice(0, 80)}`);
       if (seen.has(path)) return ERR(400, `duplicate path: ${path}`);
       seen.add(path);
       const ct = typeof o.contentType === 'string' ? o.contentType : '';
-      if (!ROOM_TYPES.has(ct) || ((path === 'manifest.json' || path === 'REVIEW.json') && ct !== 'application/json')) return ERR(400, `type not allowed for ${path}`);
+      if (!ROOM_TYPES.has(ct) || (!path.startsWith('media/') && ct !== 'application/json')) return ERR(400, `type not allowed for ${path}`);
       const bytes = typeof o.bytes === 'number' && Number.isInteger(o.bytes) ? o.bytes : -1;
       if (bytes <= 0 || bytes > UPLOAD_MAX_BYTES) return ERR(400, `bytes out of range for ${path}`);
       const pathname = `writers/rooms/${roomId}/${path}`;
@@ -431,6 +471,30 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     const verdict = typeof b.verdict === 'string' && /^[a-z_]{2,24}$/.test(b.verdict) ? b.verdict : null;
     if (!verdict) return ERR(400, 'verdict required (the Reviewer Agent verdict, e.g. release or hold)');
     const reviewRef = typeof b.reviewRef === 'string' ? b.reviewRef : null;
+    if (j0.revision) {
+      // living rooms: stage the revision for staff (Publish / Discard); the live room, the release and the shelf stay
+      const rv = j0.revision;
+      const want = `writers/rooms/${roomId}/${reviewDoc(rv.version)}`;
+      if (reviewRef !== null && reviewRef !== want) return ERR(400, `reviewRef must be ${want}`);
+      const staged = parseManifestText(await d.readRoomDoc(roomId, NEXT_DOC), roomId);
+      if (!staged) return ERR(409, `the staged manifest (${NEXT_DOC}) is not uploaded yet`);
+      if (staged.revision?.version !== rv.version) return ERR(409, `the staged manifest is not ${rv.version}`);
+      if (reviewRef && !(await d.reviewExists(reviewRef))) return ERR(409, `${reviewDoc(rv.version)} is not uploaded yet`);
+      const summary = cleanSummary(staged.revision.summary) || `Revision ${rv.version}`;
+      const acc = await mutate(j0.accountId, d, (a) => {
+        const p = a.projects.find((x) => x.projectId === j0.projectId);
+        if (!p || p.jobId !== jobId) return 'project';
+        if (p.roomId !== roomId) return 'linked';
+        return stageRevision(a, j0.projectId, { version: rv.version, base: rv.base, jobId, at: new Date(nowMs).toISOString(), summary }, nowMs);
+      });
+      if (!acc.ok) return acc.reason === 'project' ? ERR(409, 'the project no longer points at this job') : acc.reason === 'linked' ? ERR(409, 'the project is linked to a different room') : acc.reason === 'not released' ? ERR(409, 'the project is no longer released') : ERR(503, 'busy, try again');
+      const res = await onLease((j) => ({
+        ...j, status: 'review', verdict, reviewRef, updatedAt: new Date(nowMs).toISOString(),
+        lease: { ...j.lease!, until: new Date(nowMs).toISOString() }, history: event(j, nowMs, 'room-ready', `${roomId} revision ${rv.version} staged, verdict ${verdict}`),
+      }));
+      if (!res.ok) return leaseFail(res.reason);
+      return J({ ok: true, status: 'review', roomId, released: true, staged: rv.version });
+    }
     if (reviewRef !== null && reviewRef !== `writers/rooms/${roomId}/REVIEW.json`) return ERR(400, `reviewRef must be writers/rooms/${roomId}/REVIEW.json`);
     if (!(await d.roomExists(roomId))) return ERR(409, 'the room manifest is not uploaded yet');
     if (reviewRef && !(await d.reviewExists(reviewRef))) return ERR(409, 'REVIEW.json is not uploaded yet');

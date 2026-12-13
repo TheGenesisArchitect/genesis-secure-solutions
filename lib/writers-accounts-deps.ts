@@ -6,6 +6,7 @@ import { del, get, issueSignedToken, list, presignUrl, put, BlobPreconditionFail
 import { generateClientTokenFromReadWriteToken, handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { getViewer } from '@/lib/session';
 import { manifestKey } from '@/lib/writers-core';
+import { ROOM_DOC, roomDocKey } from '@/lib/writers-revisions';
 import { JOB_ID, accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account, type Job } from '@/lib/writers-accounts';
 import { accountForEmail, type AccountDeps, type Stored } from '@/lib/writers-account-handlers';
 import type { WorkerDeps } from '@/lib/writers-worker';
@@ -99,6 +100,22 @@ export const accountDeps: AccountDeps = {
   calibration: () => calibrationOn(process.env.WRITERS_REVIEWER_CALIBRATION),
   track: (event, sid) => recordServerEvent(event, sid),
   roomExists: async (roomId) => { const r = await readJson(manifestKey(roomId)); return !!r && (r.json as { roomId?: unknown })?.roomId === roomId; },
+  // living rooms: manifest.json | manifest.next.json | manifest.v<x.y>.json only (never media, never state)
+  readRoomDoc: async (roomId, name) => {
+    if (!ROOM_DOC.test(name)) throw new Error('bad room doc');
+    try {
+      const r = await get(roomDocKey(roomId, name), { access: 'private', useCache: false });
+      return r && r.statusCode === 200 && r.stream ? await new Response(r.stream).text() : null;
+    } catch { return null; }
+  },
+  putRoomDoc: async (roomId, name, text) => {
+    if (!ROOM_DOC.test(name)) throw new Error('bad room doc');
+    await put(roomDocKey(roomId, name), text, { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true });
+  },
+  dropRoomDoc: async (roomId, name) => {
+    if (!ROOM_DOC.test(name)) throw new Error('bad room doc');
+    await del(roomDocKey(roomId, name)).catch(() => {});
+  },
 };
 
 /** The signed-in viewer's own account (null when they have none yet). */
@@ -119,6 +136,8 @@ export const workerDeps: WorkerDeps = {
   ...accountDeps,
   // WRITERS_WORKER_TOKEN: the cloud worker's shared secret (>= 24 chars). Unset by default = every call refused.
   workerToken: () => process.env.WRITERS_WORKER_TOKEN || undefined,
+  // WRITERS_PURGE_AFTER_RELEASE=on restores delete-after-release; default keeps released rooms' work for revisions
+  purgeAfterRelease: () => /^(on|1|true|yes)$/i.test((process.env.WRITERS_PURGE_AFTER_RELEASE ?? '').trim()),
   readJob: async (jobId) => {
     const r = await readJson(jobKey(jobId));
     const j = r?.json as Job | undefined;

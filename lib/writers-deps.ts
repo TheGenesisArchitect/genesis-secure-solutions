@@ -19,7 +19,7 @@ async function readReceipt(pathname: string): Promise<Receipt | null> {
 
 export const realDeps: Deps = {
   viewer: () => getViewer().catch(() => null),
-  canOpen, isWriter, manifest: loadManifest, readState, writeState,
+  canOpen, isWriter, manifest: (roomId) => loadManifest(roomId), stagedManifest: (roomId) => loadManifest(roomId, 'next'), readState, writeState,
   readStateTagged: async <T,>(roomId: string, key: string) => {
     if (!STATE_KEY.test(key)) return null;
     const r = await readJson(stateKey(roomId, key));

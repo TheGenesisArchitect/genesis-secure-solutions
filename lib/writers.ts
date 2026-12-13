@@ -2,6 +2,7 @@
 // Storage: PRIVATE Vercel Blob only. Nothing here is public; the Blob URL and token never reach the browser.
 //   writers/access.json                         who may open which room (staff always may)
 //   writers/rooms/<roomId>/manifest.json        writers.room/1 (built by writers-room-pilot/engine/room_package.py)
+//   writers/rooms/<roomId>/manifest.next.json   a staged revision of a released room (staff preview; lib/writers-revisions.ts)
 //   writers/rooms/<roomId>/media/<file>         every playable/viewable file, listed in the manifest
 //   writers/rooms/<roomId>/state/<key>.json     writer choices (cover pick, correction confirmations), one object per key
 //   writers/inbox/<uploadId>/...                new uploads: source file + receipt.json (queued for our worker)
@@ -13,6 +14,7 @@ import { get, put } from '@vercel/blob';
 import { homeFor, type Viewer } from './session';
 import { landingRule, roomOpenRule } from './writers-accounts';
 import { accountOf } from './writers-accounts-deps';
+import { NEXT_DOC, roomDocKey } from './writers-revisions';
 import { ROOM_ID, STATE_KEY, manifestKey, stateKey, emailInAccess, type AccessDoc, type RoomManifest } from './writers-core';
 
 export { ROOM_ID, manifestKey, mediaKey, stateKey, inboxSourceKey, inboxReceiptKey, listedPaths, emailInAccess, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE } from './writers-core';
@@ -68,9 +70,11 @@ export async function canOpen(v: Viewer, roomId: string): Promise<boolean> {
   return roomOpenRule({ staff: false, roomId, accessGrant, account: await accountOf(v.email) });
 }
 
-export async function loadManifest(roomId: string): Promise<RoomManifest | null> {
+/** The live manifest (what the writer hears), or with 'next' the staged revision (living rooms: staff preview only;
+ *  callers choose the variant with manifestVariant, which never gives 'next' to a non-staff viewer). */
+export async function loadManifest(roomId: string, which: 'live' | 'next' = 'live'): Promise<RoomManifest | null> {
   if (!ROOM_ID.test(roomId)) return null;
-  const m = await readJson<RoomManifest>(manifestKey(roomId));
+  const m = await readJson<RoomManifest>(which === 'next' ? roomDocKey(roomId, NEXT_DOC) : manifestKey(roomId));
   return m && m.schema === 'writers.room/1' && m.roomId === roomId ? m : null;
 }
 

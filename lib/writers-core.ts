@@ -33,6 +33,8 @@ export type RoomManifest = {
   corrections: { line: number; scene: number; who: string[]; script: string; read_as: string; why: string; writer_to_confirm: boolean }[];
   press: { tier: Tier; label: string; items: { id: string; label: string; status: 'done' | 'ready' | 'next' | 'locked'; gift?: boolean; note?: string }[] }[];
   copilot: { id: string; title: string; body: string; action?: string }[];
+  /** living rooms (optional): set on a revision of a released room; the room shows a one-time "Updated" note */
+  revision?: { version: string; summary: string; at: string };
 };
 
 export type AccessDoc = { schema: 'writers.access/1'; rooms: { roomId: string; emails: string[] }[] };

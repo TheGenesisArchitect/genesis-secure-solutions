@@ -22,6 +22,8 @@ import { readFileSync } from 'node:fs';
 import { writersEntry, landingFlagOn, previewParam, afterJoin, JOIN_LANDING } from '../lib/writers-landing-core.ts';
 import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeThrottle, EVENT_MAX_BYTES } from '../lib/writers-events-core.ts';
 import { safeNext } from '../lib/safe-next.ts';
+import { bumpVersion, cmpVersion, manifestVariant, nextRevisionVersion, revisionsOf, rollbackTarget, roomVersionLabel, type Revisions } from '../lib/writers-revisions.ts';
+import { revisionObjectPath } from '../lib/writers-worker.ts';
 
 let ok = true, n = 0;
 const check = (c: boolean, what: string) => { n++; console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); ok &&= c; };
@@ -298,6 +300,9 @@ check(sameOrigin(new Request('http://localhost:3000/x', { headers: { origin: 'ht
 // ================================================================ self-serve accounts (Tier 1, isolation, move, release)
 // In-memory Blob with ETags: create-only and ifMatch behave like Vercel Blob (allowOverwrite:false / ifMatch).
 const blob = new Map<string, { body: string; etag: string }>();
+// living rooms: room documents (manifest.json / manifest.next.json / manifest.v<x>.json) by `<roomId>/<name>`
+const roomDocs = new Map<string, string>();
+const droppedDocs: string[] = [];
 const REVIEW_OK = 'writers/reviews/roomforgamma001/REVIEW.json', REVIEW_OK2 = 'writers/reviews/roomforgamma001/v2/REVIEW.json';
 let reviewerToken: string | undefined = undefined;
 let calibration = true;
@@ -325,6 +330,9 @@ const ad = (v: Viewer | null, over: Partial<AccountDeps> = {}): AccountDeps => (
   deleteUpload: async (pn) => { uploads.delete(pn); },
   putJob: async (j) => { jobs.push(j); },
   roomExists: async (r) => r === ROOM || r === 'roomforbeta0001' || r === 'roomforgamma001',
+  readRoomDoc: async (r, name) => roomDocs.get(`${r}/${name}`) ?? null,
+  putRoomDoc: async (r, name, text) => { roomDocs.set(`${r}/${name}`, text); },
+  dropRoomDoc: async (r, name) => { droppedDocs.push(`${r}/${name}`); roomDocs.delete(`${r}/${name}`); },
   reviewExists: async (ref) => ref === REVIEW_OK || ref === REVIEW_OK2,
   reviewerToken: () => reviewerToken,
   calibration: () => calibration,
@@ -726,15 +734,97 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const LF = fx.j.claimed?.leaseId as string;
   check(fx.status === 200 && fx.j.claimed.attempt === 2 && fx.j.claimed.roomId === R1 && jobOf(J1).status === 'running' && jobOf(J1).history!.some((h) => h.event === 'reopened for fixes') && (await erinP(EP[0])).status === 'table_read' && !(await erinP(EP[0])).releasedAt, 'fix: an unreleased room reopens (attempt 2, same room, shelf kept, still unreleased)');
   check(fx.j.claimed.retained?.bytes === 620e6 && (await wj({ action: 'retained-url', jobId: J1, leaseId: LF })).status === 200, 'fix: the retained work is fetchable on the fix lease');
+  check(fx.j.claimed.released === false && fx.j.claimed.revision === null && fx.j.claimed.live === null && !jobOf(J1).revision && (await wk({ action: 'upload-tokens', jobId: J1, leaseId: LF, files: [{ path: 'manifest.json', bytes: 9000, contentType: 'application/json' }] })).status === 200 && (await wk({ action: 'upload-tokens', jobId: J1, leaseId: LF, files: [{ path: 'manifest.next.json', bytes: 9000, contentType: 'application/json' }] })).status === 400, 'LIVING: an UNRELEASED room is unchanged (no revision, manifest.json uploads as today, no staged manifest)');
   const rr3 = await wj({ action: 'room-ready', jobId: J1, leaseId: LF, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` });
   check(rr3.status === 200 && jobOf(J1).status === 'review' && rr3.j.released === false, 'fix: room-ready returns the job to review, still unreleased');
   const staffRel = await accountsPOST(jpost('accounts', { action: 'release', accountId: eid, projectId: EP[0], roomId: R1 }, staff), ad(staff, { roomExists: async (r) => rooms.has(r) }));
   check(staffRel.status === 200 && !!(await erinP(EP[0])).releasedAt && (await erinP(EP[0])).status === 'room_ready', 'release stays with staff: their release of the linked room then opens it');
-  check((await wk({ action: 'claim', worker: 'fix:a1', jobId: J1, fix: true })).status === 409, 'fix: a released room is never reopened');
+  check((await wk({ action: 'claim', worker: 'pod:a1', jobId: J1 })).status === 409 && jobOf(J1).status === 'review', 'a released room is never reopened by a plain claim (only as a fix / revision)');
+
+  // ---------------------------------------------------------------- living rooms (operator 2026-12-13)
+  const sha = (p: string) => ({ 'read/full.m4a': 'a1', 'voices/a.m4a': 'a2', 'read/s01.m4a': 'a3', 'foley/s01.m4a': 'a4', 'covers/cv1.png': 'a5', 'covers/cv1_t.webp': 'a6', 'covers/cv2.png': 'a7' } as Record<string, string>)[p];
+  const withSha = (m: RoomManifest): RoomManifest => JSON.parse(JSON.stringify(m), (k, v) => (v && typeof v === 'object' && typeof v.path === 'string' && sha(v.path) ? { ...v, sha256: sha(v.path) } : v));
+  const ML = withSha({ ...M, roomId: R1, read: { ...M.read, title: 'Full-cast table read v0.1' } });
+  const MLT = JSON.stringify(ML);
+  roomDocs.set(`${R1}/manifest.json`, MLT);
+  const rv = await wj({ action: 'claim', worker: 'fix:a1', jobId: J1, fix: true });
+  const LR = rv.j.claimed?.leaseId as string;
+  const ep0 = await erinP(EP[0]);
+  check(rv.status === 200 && rv.j.claimed.released === true && rv.j.claimed.revision?.version === 'v0.2' && rv.j.claimed.revision?.base === 'v0.1' && jobOf(J1).revision?.version === 'v0.2' && jobOf(J1).history!.some((h) => h.event === 'reopened for revision v0.2'), 'LIVING: claim fix on a RELEASED room ok -> revision v0.2 of v0.1');
+  check(rv.j.claimed.live.length === 7 && rv.j.claimed.live.some((x: any) => x.path === 'read/full.m4a' && x.sha256 === 'a1') && !JSON.stringify(rv.j.claimed).includes('writers/'), 'LIVING: the claim carries the live media map (path + sha256, no storage paths) so unchanged files are reused');
+  check(!!ep0.releasedAt && ep0.status === 'room_ready' && ep0.roomId === R1 && writerView((await ad(erin).readAccount(eid))!.value, clock).projects.find((p) => p.projectId === EP[0])!.released && roomOpenRule({ staff: false, roomId: R1, accessGrant: false, account: (await ad(erin).readAccount(eid))!.value }), 'LIVING: during a revision the writer keeps the room (still released, shelf Room ready, still opens)');
+  check((await wk({ action: 'status', jobId: J1, leaseId: LR, step: 'reading' })).status === 200 && (await erinP(EP[0])).status === 'room_ready', 'LIVING: status calls never move a released shelf');
+  check((await wk({ action: 'purged', jobId: J1 })).status === 409 && !jobOf(J1).purge, 'LIVING: the working files cannot be purged while a revision runs');
+  const badRev = ['manifest.json', 'REVIEW.json', 'media/read/full.m4a', 'media/v0.1/read/full.m4a', 'media/v0.3/read/full.m4a', 'REVIEW.v0.3.json', 'manifest.v0.1.json', 'media/v0.2/../x.m4a'];
+  const badRevS = await Promise.all(badRev.map((p) => wk({ action: 'upload-tokens', jobId: J1, leaseId: LR, files: [{ path: p, bytes: 10, contentType: p.endsWith('.json') ? 'application/json' : 'audio/mp4' }] }).then((r) => r.status)));
+  check(badRevS.every((x) => x === 400) && badRev.every((p) => revisionObjectPath(p, 'v0.2') === null), 'LIVING: a revision can NEVER upload manifest.json, REVIEW.json, a live media key or another version');
+  const upB = upTok.length;
+  const rut = await wj({ action: 'upload-tokens', jobId: J1, leaseId: LR, files: [{ path: 'media/v0.2/read/full.m4a', bytes: 140e6, contentType: 'audio/mp4' }, { path: 'REVIEW.v0.2.json', bytes: 900, contentType: 'application/json' }, { path: 'manifest.next.json', bytes: 9000, contentType: 'application/json' }] });
+  check(rut.status === 200 && upTok.slice(upB).map((t) => t.pathname).join() === [`writers/rooms/${R1}/media/v0.2/read/full.m4a`, `writers/rooms/${R1}/REVIEW.v0.2.json`, `writers/rooms/${R1}/manifest.next.json`].join(), 'LIVING: revision uploads go to version-scoped media keys + REVIEW.v0.2.json + manifest.next.json');
+  check((await wk({ action: 'upload-tokens', jobId: J1, leaseId: LR, files: [{ path: 'manifest.next.json', bytes: 9, contentType: 'audio/mp4' }] })).status === 400, 'LIVING: the staged manifest must be JSON');
+  // a run that started UNRELEASED and found the room released mid-run is fenced off the live manifest
+  { const cur = jobDocs.get(J1)!; const jj = JSON.parse(cur.body) as Job; jobDocs.set(J1, { body: JSON.stringify({ ...jj, revision: null }), etag: cur.etag });
+    check((await wk({ action: 'upload-tokens', jobId: J1, leaseId: LR, files: [{ path: 'manifest.json', bytes: 9, contentType: 'application/json' }] })).status === 409, 'LIVING: a run released mid-way can no longer upload manifest.json (409, claim again as a revision)');
+    jobDocs.set(J1, { body: JSON.stringify(jj), etag: cur.etag }); }
+  const NEXT = withSha({ ...ML, read: { ...ML.read, title: 'Full-cast table read v0.2', full: { path: 'v0.2/read/full.m4a', type: 'audio/mp4', sha256: 'b1' } }, revision: { version: 'v0.2', summary: 'Re-voiced 3 lines <for Avery>', at: '2026-12-13T12:00:00Z' } } as RoomManifest);
+  const NEXTT = JSON.stringify(NEXT);
+  check((await wk({ action: 'room-ready', jobId: J1, leaseId: LR, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.v0.2.json` })).status === 409, 'LIVING: room-ready refused until manifest.next.json is uploaded (the live manifest does not count)');
+  roomDocs.set(`${R1}/manifest.next.json`, NEXTT); reviews.add(`writers/rooms/${R1}/REVIEW.v0.2.json`);
+  check((await wk({ action: 'room-ready', jobId: J1, leaseId: LR, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` })).status === 400, 'LIVING: a revision reviewRef must be its own REVIEW.v0.2.json (the release evidence is kept)');
+  const rrv = await wj({ action: 'room-ready', jobId: J1, leaseId: LR, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.v0.2.json` });
+  const ep1 = await erinP(EP[0]);
+  check(rrv.status === 200 && rrv.j.staged === 'v0.2' && jobOf(J1).status === 'review' && ep1.revisions?.staged?.version === 'v0.2' && ep1.revisions?.staged?.summary === 'Re-voiced 3 lines for Avery' && ep1.revisions?.live === 'v0.1' && ep1.releasedAt === ep0.releasedAt && ep1.status === 'room_ready', 'LIVING: room-ready STAGES v0.2 on the project (live v0.1, release and shelf untouched)');
+  check(roomDocs.get(`${R1}/manifest.json`) === MLT, 'LIVING: the live manifest is untouched by the whole revision run');
+  // staged manifest never served to the writer
+  const okBlob = async () => ({ statusCode: 200, stream: new Response('x').body, headers: new Headers({ 'content-length': '1' }) });
+  const livingDeps = (vv: Viewer): Deps => ({ ...deps(vv), canOpen: async () => true, manifest: async () => ML, stagedManifest: async () => NEXT, blob: okBlob });
+  const mreq = (f: string) => new Request(U('media', `r=${R1}&f=${f}`));
+  check((await mediaGET(mreq('v0.2/read/full.m4a'), livingDeps(erin))).status === 404 && (await mediaGET(mreq('read/full.m4a'), livingDeps(erin))).status === 200, "LIVING: a writer never gets the staged revision's media (404); the live media plays");
+  check((await mediaGET(mreq('v0.2/read/full.m4a'), livingDeps(staff))).status === 200 && (await mediaGET(mreq('v0.9/read/full.m4a'), livingDeps(staff))).status === 404, 'LIVING: staff preview streams staged media (only what the staged manifest lists)');
+  check(manifestVariant(false, 'next') === 'live' && manifestVariant(true, 'next') === 'next' && manifestVariant(true, 'x') === 'live' && manifestVariant(true, ['next']) === 'live', 'LIVING: ?rev=next opens the staged manifest for staff only; a writer always gets the live room');
+  // non-staff cannot publish / discard / roll back
+  const rpost = (vv: Viewer, action: string) => accountsPOST(jpost('accounts', { action, accountId: eid, projectId: EP[0] }, vv), ad(vv));
+  check((await Promise.all(['publish_revision', 'discard_revision', 'rollback_revision'].map((a) => rpost(erin, a).then((r) => r.status)))).every((x) => x === 403) && (await accountsPOST(jpost('accounts', { action: 'publish_revision', accountId: eid, projectId: EP[0] }, staff, ad, { origin: 'https://evil.example' }), ad(staff))).status === 403 && (await erinP(EP[0])).revisions?.staged?.version === 'v0.2', 'LIVING: writers (and cross-origin posts) cannot publish, discard or roll back');
+  check((await rpost(staff, 'rollback_revision')).status === 409, 'LIVING: no earlier version yet -> nothing to roll back');
+  // publish
+  const pub = await rpost(staff, 'publish_revision');
+  const ep2 = await erinP(EP[0]);
+  check(pub.status === 200 && roomDocs.get(`${R1}/manifest.json`) === NEXTT && roomDocs.get(`${R1}/manifest.v0.1.json`) === MLT && !roomDocs.has(`${R1}/manifest.next.json`), 'LIVING: publish archives live as manifest.v0.1.json and promotes next -> live');
+  const h0 = ep2.revisions?.history.at(-1);
+  check(ep2.revisions?.live === 'v0.2' && ep2.revisions.staged === null && JSON.stringify(ep2.revisions.archived) === '["v0.1"]' && h0?.action === 'publish' && h0.version === 'v0.2' && h0.from === 'v0.1' && h0.by === 'staff:s@genovus.io' && h0.summary === 'Re-voiced 3 lines for Avery' && !!h0.at, 'LIVING: publish records {version, at, by, summary} on the project');
+  check(roomVersionLabel(NEXT) === 'v0.2' && roomVersionLabel(ML) === 'v0.1' && NEXT.revision?.summary.startsWith('Re-voiced'), 'LIVING: the room shows its version (and the one-time Updated note) from the manifest');
+  check((await rpost(staff, 'publish_revision')).status === 409 && roomDocs.get(`${R1}/manifest.json`) === NEXTT, 'LIVING: publish again -> 409, nothing changes');
+  // rollback
+  check(rollbackTarget(ep2.revisions!) === 'v0.1', 'LIVING: Roll back offers the previous archived version (v0.1)');
+  const rb = await rpost(staff, 'rollback_revision');
+  const ep3 = await erinP(EP[0]);
+  check(rb.status === 200 && roomDocs.get(`${R1}/manifest.json`) === MLT && roomDocs.get(`${R1}/manifest.v0.2.json`) === NEXTT && roomDocs.get(`${R1}/manifest.v0.1.json`) === MLT && ep3.revisions?.live === 'v0.1' && ep3.revisions.history.at(-1)?.action === 'rollback' && ep3.revisions.history.at(-1)?.from === 'v0.2', 'LIVING: rollback restores v0.1 live, archives v0.2, records it');
+  check((await rpost(staff, 'rollback_revision')).status === 409 && rollbackTarget(ep3.revisions!) === null, 'LIVING: nothing older than v0.1 -> no further rollback');
+  // the next revision after a rollback never reuses v0.2's media keys
+  const rv3 = await wj({ action: 'claim', worker: 'fix:a1', jobId: J1, fix: true });
+  const L3R = rv3.j.claimed?.leaseId as string;
+  check(rv3.status === 200 && rv3.j.claimed.revision?.version === 'v0.3' && rv3.j.claimed.revision?.base === 'v0.1' && (await wk({ action: 'upload-tokens', jobId: J1, leaseId: L3R, files: [{ path: 'media/v0.2/read/full.m4a', bytes: 9, contentType: 'audio/mp4' }] })).status === 400, 'LIVING: after a rollback the next revision is v0.3 (v0.2 keys stay untouched)');
+  roomDocs.set(`${R1}/manifest.next.json`, JSON.stringify({ ...NEXT, revision: { ...NEXT.revision, version: 'v0.3' } }));
+  check((await wj({ action: 'room-ready', jobId: J1, leaseId: L3R, roomId: R1, verdict: 'release', reviewRef: null })).status === 200 && (await erinP(EP[0])).revisions?.staged?.version === 'v0.3', 'LIVING: v0.3 staged');
+  // discard
+  const dropsBefore = droppedDocs.length;
+  const ds = await rpost(staff, 'discard_revision');
+  const ep4 = await erinP(EP[0]);
+  check(ds.status === 200 && !roomDocs.has(`${R1}/manifest.next.json`) && roomDocs.get(`${R1}/manifest.json`) === MLT && ep4.revisions?.staged === null && ep4.revisions?.live === 'v0.1' && ep4.revisions.history.at(-1)?.action === 'discard' && ep4.revisions.history.at(-1)?.version === 'v0.3', 'LIVING: discard drops the staged manifest; the writer keeps v0.1');
+  check(droppedDocs.slice(dropsBefore).every((k) => k.endsWith('/manifest.next.json')) && droppedDocs.every((k) => k.endsWith('/manifest.next.json')) && roomDocs.has(`${R1}/manifest.v0.2.json`), 'LIVING: only staged manifests are ever deleted (archives and media are kept)');
+  check((await rpost(staff, 'discard_revision')).status === 409, 'LIVING: discard with nothing staged -> 409');
+  const afterRb: Revisions = { live: 'v0.3', staged: null, archived: ['v0.1', 'v0.2'], history: [
+    { version: 'v0.2', at: 't1', by: 's', summary: '', action: 'publish', from: 'v0.1' }, { version: 'v0.1', at: 't2', by: 's', summary: '', action: 'rollback', from: 'v0.2' },
+    { version: 'v0.3', at: 't3', by: 's', summary: '', action: 'publish', from: 'v0.1' }] };
+  check(rollbackTarget(afterRb) === 'v0.1', 'LIVING: publish v0.2, roll back, publish v0.3 -> Roll back offers v0.1 (the version live before), never the rejected v0.2');
+  const pr: Revisions = { live: 'v0.2', staged: null, archived: ['v0.1', 'v0.10', 'v0.9'], history: [] };
+  check(bumpVersion('v0.9') === 'v0.10' && cmpVersion('v0.10', 'v0.9') > 0 && rollbackTarget({ ...pr, live: 'v0.11' }) === 'v0.10' && nextRevisionVersion({ ...ep4, revisions: pr }) === 'v0.11' && revisionsOf({ ...ep4, revisions: undefined }).live === 'v0.1', 'LIVING: version arithmetic (v0.9 -> v0.10, never reuses the highest seen)');
   const rt2 = await wj({ action: 'retention', jobId: J1 });
   check(rt2.j.released === true && rt2.j.roomId === R1 && rt2.j.purged === null && rt2.j.retained?.bytes === 620e6, 'retention: once released, the retained work is due for deletion');
   const due = await wj({ action: 'retention' });
-  check(due.status === 200 && JSON.stringify(due.j.due) === JSON.stringify([J1]), 'retention (no jobId): lists exactly the released jobs still holding work');
+  check(due.status === 200 && JSON.stringify(due.j.due) === '[]', 'LIVING: by default a released room KEEPS its working files (nothing auto-due), so it can take revisions');
+  const dueOn = await (await wk({ action: 'retention' }, `Bearer ${WTOK}`, wd({ purgeAfterRelease: () => true }))).json() as { due: string[] };
+  check(JSON.stringify(dueOn.due) === JSON.stringify([J1]), 'retention (WRITERS_PURGE_AFTER_RELEASE=on): lists exactly the released jobs still holding work');
   retainedStore.set(`writers/retained/${J2}/work.tar.gz`, 7);
   const pg = await wj({ action: 'purged', jobId: J1 });
   check(pg.status === 200 && jobOf(J1).purge?.files === 2 && jobOf(J1).purge?.bytes === 620e6 && jobOf(J1).purge?.where.includes(`writers/retained/${J1}/`) && jobOf(J1).history!.some((h) => h.event === 'purged'), 'purged: the server deletes the retained parts and records it on the job (counts only)');
@@ -742,6 +832,8 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const pg2 = await wj({ action: 'purged', jobId: J1 });
   check(pg2.j.already === true && jobOf(J1).purge?.files === 2 && JSON.stringify((await wj({ action: 'retention' })).j.due) === '[]', 'purged: idempotent (the first record stands); nothing left due');
   check((await wj({ action: 'retained-url', jobId: J1, leaseId: L1 })).status !== 200, 'retained-url: nothing to fetch after the purge');
+  const rvp = await wj({ action: 'claim', worker: 'fix:a1', jobId: J1, fix: true });
+  check(rvp.status === 409 && /fresh build/.test(rvp.j.error) && jobOf(J1).status === 'review', 'LIVING: a revision of a room whose working files were purged -> clear 409 before any lease');
 
   // expiry + reclaim + stale lease fencing
   const c2 = await wj({ action: 'claim', worker: 'pod:a1' });

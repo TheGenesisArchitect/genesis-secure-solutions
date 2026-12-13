@@ -7,6 +7,8 @@
 // `plan` is the account's subscription plan. It is NOT the per-room `Tier` ('page' | 'stage' | 'press', Printing Press
 // gating in writers-core.ts); the two never mix.
 
+import type { JobRevision, Revisions } from './writers-revisions.ts';
+
 export const ACCOUNT_ID = /^[a-z0-9]{20}$/;
 export const PROJECT_ID = /^[a-z0-9]{16}$/;
 export const JOB_ID = /^[a-z0-9]{16}$/;
@@ -55,6 +57,8 @@ export type Project = {
   releasedAt: string | null;
   /** Who reviewed / released it and on what evidence (see ReleaseRecord). Never shown to the writer. */
   release?: ReleaseRecord | null;
+  /** living rooms (operator 2026-12-13): the released room's live / staged / archived versions + history (staff only) */
+  revisions?: Revisions | null;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -109,6 +113,9 @@ export type Job = {
   verdict?: string | null;
   reviewRef?: string | null;
   error?: string | null;
+  /** living rooms: this run revises a RELEASED room (set at claim). Uploads go to media/<version>/ and manifest.next.json,
+   *  never the live manifest; null / absent = an unreleased room (today's behaviour). */
+  revision?: JobRevision | null;
   /** the job's working files (script + audio for targeted re-renders) held in private Blob under
    *  writers/retained/<jobId>/ until release (operator 2026-12-13, region-portable jobs): names + sizes only */
   retained?: { at: string; parts: { name: string; bytes: number }[]; bytes: number } | null;
