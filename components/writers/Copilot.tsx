@@ -24,8 +24,8 @@ function Card({ c }: { c: RoomManifest['copilot'][number] }) {
   if (c.action === 'request_bible') {
     return (
       <article className="wr-tip">
-        <h3>{c.title}</h3>
-        <p>{c.body}</p>
+        <h3>Your Character Bible</h3>
+        <p>Built from your pages in a few minutes, whenever you like: who each character is, how they talk, what they want and hide, and where the script could go deeper. Yours to edit; your script never changes.</p>
         <a href="#wr-bible" className="wr-btn primary small" style={{ alignSelf: 'flex-start' }}
           onClick={(e) => { const el = document.getElementById('wr-bible'); if (el) { e.preventDefault(); el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }}>
           Open your Character Bible

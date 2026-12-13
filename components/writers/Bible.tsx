@@ -6,7 +6,7 @@
 // All text renders as text (never HTML). Live build steps poll every 3 s; the elapsed clock ticks each second.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RoomManifest } from '@/lib/writers';
-import { BUILD_STEPS, measuredLine, type BibleCharacter, type BibleView, type Claim, type Question } from '@/lib/writers-bible';
+import { BIBLE_CAP_MSG, BUILD_STEPS, measuredLine, undoTarget, type BibleCharacter, type BibleView, type Claim, type Question } from '@/lib/writers-bible';
 import { useRoom } from './RoomState';
 
 type Ok = { ok: true } | { ok: false; error: string };
@@ -336,11 +336,11 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
     if (r.ok) setChanged(true);
     return r;
   };
+  const back = v ? undoTarget(v.versions, v.current) : null;
   async function undo() {
-    if (!v || v.versions.length < 2) return;
-    const prev = v.versions[v.versions.length - 2];
+    if (back === null) return;
     setBusy(true); setErr(null);
-    const r = await post({ action: 'restore_bible', version: prev.v });
+    const r = await post({ action: 'restore_bible', version: back });
     setBusy(false);
     if (r.ok) setChanged(true); else setErr(r.error);
   }
@@ -357,6 +357,7 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
     catch { setErr("Couldn't copy here. Use Print instead."); }
   }
 
+  const available = Boolean(m.read.script?.path);
   const b = v?.bible ?? null;
   const build_ = v?.build ?? null;
   const failed = build_?.state === 'failed';
@@ -376,7 +377,10 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
       {!b && !building ? (
         <div className="wr-bib-empty">
           <p className="wr-soft">Who each character is, how they talk, what they want and hide, and where your script could go deeper, every line of it drawn from your own pages. Yours to edit. Your script is never changed.</p>
-          <button type="button" className="wr-btn primary" onClick={build} disabled={busy || v?.buildsLeft === 0} aria-busy={busy}>{busy ? 'Starting…' : 'Build my Character Bible'}</button>
+          {available ? (
+            <button type="button" className="wr-btn primary" onClick={build} disabled={busy || v?.buildsLeft === 0} aria-busy={busy}>{busy ? 'Starting…' : 'Build my Character Bible'}</button>
+          ) : <p className="wr-muted" style={{ margin: 0 }}>Available once your read-along script is ready in this room.</p>}
+          {available && v?.buildsLeft === 0 ? <p className="wr-muted" role="status" style={{ margin: 0 }}>{BIBLE_CAP_MSG}</p> : null}
         </div>
       ) : null}
 
@@ -388,7 +392,7 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
       {b ? (
         <>
           <div className="wr-bib-tools">
-            {v && v.versions.length > 1 ? <button type="button" className="wr-btn ghost small" onClick={undo} disabled={busy || building}>Undo last change</button> : null}
+            {back !== null ? <button type="button" className="wr-btn ghost small" onClick={undo} disabled={busy || building}>Undo last change</button> : null}
             <button type="button" className="wr-btn ghost small" onClick={build} disabled={busy || building || v?.buildsLeft === 0}
               title="A fresh reading of your script. Everything you edited or answered is kept.">{building ? 'Rebuilding…' : 'Rebuild'}</button>
             <button type="button" className="wr-btn ghost small" onClick={copy}>{copied ? '✓ Copied' : 'Copy as text'}</button>

@@ -180,7 +180,9 @@ export async function runBibleBuild(roomId: string, buildId: string, by: string,
   const step = (done: number, extra: Partial<NonNullable<BibleHead['build']>> = {}) => updateHead(d, roomId, (h) => (mine(h)
     ? { ...h, build: { ...h.build!, progress: { done, total: BUILD_STEPS.length, stage: BUILD_STEPS[Math.min(done, BUILD_STEPS.length - 1)] }, ...extra } } : null)).catch(() => null);
   const fail = async (error: string, detail: string) => {
-    await updateHead(d, roomId, (h) => (mine(h) ? { ...h, build: { ...h.build!, state: 'failed', finishedAt: new Date(nowOf(d)).toISOString(), error, detail: detail.slice(0, 300) } } : null)).catch(() => null);
+    // a build that never reached the model cost nothing, so it does not count toward the day's 3
+    await updateHead(d, roomId, (h) => (mine(h) ? { ...h, build: { ...h.build!, state: 'failed', finishedAt: new Date(nowOf(d)).toISOString(), error, detail: detail.slice(0, 300) },
+      ...(usage.length ? {} : { builds: h.builds.filter((x) => x !== h.build!.startedAt) }) } : null)).catch(() => null);
   };
   try {
     const m = await d.manifest(roomId);

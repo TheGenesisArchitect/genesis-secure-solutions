@@ -749,7 +749,10 @@ export const nextVersion = (h: BibleHead) => (h.versions.length ? h.versions[h.v
  *  (no emails), and how many builds are left today. Usage and cost are never here. */
 export function writerBibleView(h: BibleHead, doc: Bible | null, nowMs: number, names: Map<string, string>) {
   const b = effectiveBuild(h, nowMs);
-  const { checks: _c, ...bible } = doc ?? ({} as Bible);
+  const { checks: _c, ...rest } = doc ?? ({} as Bible);
+  const noBy = (qs: Question[]) => qs.map(({ answeredBy: _b, ...q }) => q);
+  const bible = doc ? { ...rest, open_questions: noBy(rest.open_questions ?? []),
+    characters: Object.fromEntries(Object.entries(rest.characters ?? {}).map(([k, c]) => [k, { ...c, questions: noBy(c.questions ?? []) }])) } : null;
   const build = b ? (({ detail: _d, by: _by, ...rest }) => rest)(b) : null;
   return {
     build,
@@ -1067,4 +1070,17 @@ export function seedFromProfiles(profile: unknown, ctx: BibleCtx, merges: Record
   }
   // the seed's first arc phase stands in for a summary only where it is evidenced (the validator decides)
   return { raw: { version: '0.1', story: [], characters: [...chars.values()], open_questions: qs }, notes };
+}
+
+/** "Undo last change" steps BACK through history: a restore counts as the version it restored, so pressing Undo again
+ *  goes one further back instead of flipping between the last two. null = nothing earlier to go back to. */
+export function undoTarget(versions: { v: number; kind: string; from?: number }[], current: number | null): number | null {
+  let e = versions.find((x) => x.v === current);
+  for (let guard = 0; e && e.kind === 'restore' && e.from && guard < 200; guard++) {
+    const from: number = e.from;
+    e = versions.find((x) => x.v === from);
+  }
+  if (!e) return null;
+  const k = versions.indexOf(e);
+  return k > 0 ? versions[k - 1].v : null;
 }

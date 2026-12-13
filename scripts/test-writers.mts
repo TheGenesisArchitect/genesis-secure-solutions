@@ -27,10 +27,10 @@ import { bumpVersion, cmpVersion, manifestVariant, nextRevisionVersion, revision
 import { revisionObjectPath } from '../lib/writers-worker.ts';
 import {
   bibleCtx, sceneBlocks, measureCast, measuredLine, quoteIn, normQuote, validateBible, identityTerm, isSlop, scrub, applyEdit, answerQuestion, mergeRebuild,
-  readHead, claimBuild, effectiveBuild, nextLabel, appendVersion, validateBibleAction, rowsToScenes, seedFromProfiles,
+  readHead, claimBuild, effectiveBuild, nextLabel, appendVersion, validateBibleAction, rowsToScenes, seedFromProfiles, undoTarget,
   BIBLE_STALE_MS, BIBLE_CAP_MSG, BIBLE_VERSIONS_CAP, BIBLE_HEAD_KEY, BIBLE_USAGE_KEY, type Bible, type BibleCharacter, type BibleHead,
 } from '../lib/writers-bible.ts';
-import { bibleGET, biblePOST, type BibleCall, type BibleDeps } from '../lib/writers-bible-handlers.ts';
+import { bibleGET, biblePOST, runBibleBuild, type BibleCall, type BibleDeps } from '../lib/writers-bible-handlers.ts';
 
 let ok = true, n = 0;
 const check = (c: boolean, what: string) => { n++; console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); ok &&= c; };
@@ -1102,6 +1102,28 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const nd = { ...bdeps(writer), manifest: async () => nos };
   check((await biblePOST(new Request(BU, { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json' }, body: JSON.stringify({ roomId: BR, action: 'build_bible' }) }), nd)).status === 409, 'build_bible: a room without the read-along script -> 409 with a plain reason');
 
+  // undo steps back through history (a restore counts as what it restored)
+  const vl: { v: number; kind: string; from?: number }[] = [{ v: 1, kind: 'build' }, { v: 2, kind: 'edit' }, { v: 3, kind: 'edit' }, { v: 4, kind: 'edit' }];
+  const steps: number[] = [];
+  let curV = 4;
+  for (let k = 0; k < 3; k++) { const to = undoTarget(vl, curV)!; steps.push(to); vl.push({ v: vl.length + 1, kind: 'restore', from: to }); curV = vl.length; }
+  check(steps.join() === '3,2,1' && undoTarget(vl, curV) === null && undoTarget([{ v: 1, kind: 'build' }], 1) === null, 'undo: three edits then three undos land on v1 (never flips between the last two)');
+  // a build that never reached the model does not use up the day
+  const failDeps = { ...bdeps(writer), script: async () => null };
+  bstore[BIBLE_HEAD_KEY] = { ...(bstore[BIBLE_HEAD_KEY] as BibleHead), builds: [] };
+  await bpost(writer, { roomId: BR, action: 'build_bible' });
+  const before = (bstore[BIBLE_HEAD_KEY] as BibleHead).builds.length;
+  const job = jobs.shift()!;
+  void job;
+  const hb = bstore[BIBLE_HEAD_KEY] as BibleHead;
+  await runBibleBuild(BR, hb.build!.id, 'writer@example.com', failDeps);
+  const ha = bstore[BIBLE_HEAD_KEY] as BibleHead;
+  check(before === 1 && ha.build!.state === 'failed' && ha.builds.length === 0, 'build: a failure before any model call is refunded (does not count toward 3 a day)');
+  const q0 = (await (await bget(writer)).json()).bible.characters.ava.questions.find((q: { answer?: string }) => !q.answer);
+  await bpost(writer, { roomId: BR, action: 'answer_question', characterId: 'ava', questionId: q0.id, answer: 'Mine to say.' });
+  const vw = await (await bget(writer)).json();
+  const stored = bstore[(bstore[BIBLE_HEAD_KEY] as BibleHead).versions.at(-1)!.key] as Bible;
+  check(stored.characters.ava.questions.some((q) => q.answeredBy === 'writer@example.com') && JSON.stringify(vw).includes('Mine to say.') && !JSON.stringify(vw).includes('answeredBy'), 'bible GET: who answered (an email) stays out of the room view');
   // seed transform (character_profile/0.2 -> character_bible/1)
   const prof = { schema: 'genovus.character_profile/0.2', characters: {
     ava: { evidence: [{ scene: 1, kind: 'their_words', text: 'we are climbing out of debt (r2)' }], speech: { register: "(page) brisk about money ('climbing out of debt' r2); (read) guarded", rhythm: '', tells: '' },

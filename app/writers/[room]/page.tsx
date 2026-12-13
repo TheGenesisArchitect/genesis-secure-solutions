@@ -13,7 +13,7 @@ import { Cast } from '@/components/writers/Cast';
 import { PressBoard } from '@/components/writers/Press';
 import { Copilot } from '@/components/writers/Copilot';
 import { ScriptHealth } from '@/components/writers/ScriptHealth';
-import { KIND_LABEL, roomFacts, shortSha } from '@/components/writers/shared';
+import { KIND_LABEL, WRITER_KIND, roomFacts, shortSha } from '@/components/writers/shared';
 import { WelcomeCard } from '@/components/writers/Welcome';
 import { RevisionNote } from '@/components/writers/RevisionNote';
 import { manifestVariant, roomVersionLabel } from '@/lib/writers-revisions';
@@ -52,7 +52,7 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
           <section className="wr-hero" aria-labelledby="wr-title">
             <HeroCover m={m} />
             <div className="copy">
-              <p className="wr-eyebrow">{KIND_LABEL[m.kind] ?? m.kind}{m.setting ? ` · ${m.setting}` : ''}</p>
+              <p className="wr-eyebrow">{(staff ? KIND_LABEL[m.kind] : WRITER_KIND[m.kind]) ?? m.kind}{m.setting ? ` · ${m.setting}` : ''}</p>
               <h1 id="wr-title">{m.title}</h1>
               {staff ? (
                 <div className="wr-facts">
