@@ -109,6 +109,8 @@ export type Job = {
   verdict?: string | null;
   reviewRef?: string | null;
   error?: string | null;
+  /** the Director (LLM) call made by the worker endpoint: counts and cost only, never text */
+  direct?: { at: string; model: string; input_tokens: number; output_tokens: number; usd_est: number; fallback: boolean; refused: boolean } | null;
   updatedAt?: string;
   history?: JobEvent[];
 };

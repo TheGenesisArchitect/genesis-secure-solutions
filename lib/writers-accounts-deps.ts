@@ -9,6 +9,8 @@ import { manifestKey } from '@/lib/writers-core';
 import { JOB_ID, accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account, type Job } from '@/lib/writers-accounts';
 import { accountForEmail, type AccountDeps, type Stored } from '@/lib/writers-account-handlers';
 import type { WorkerDeps } from '@/lib/writers-worker';
+import { directionKey, type StoredDirection } from '@/lib/writers-direction';
+import { directClaude } from '@/lib/writers-direct-claude';
 
 async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
   try {
@@ -138,4 +140,11 @@ export const workerDeps: WorkerDeps = {
   uploadToken: (pathname, o) => generateClientTokenFromReadWriteToken({
     pathname, allowedContentTypes: [o.contentType], maximumSizeInBytes: o.maximumSizeInBytes, validUntil: o.validUntil, addRandomSuffix: false, allowOverwrite: true,
   }),
+  direct: directClaude,
+  readDirection: async (jobId) => {
+    const r = await readJson(directionKey(jobId));
+    const v = r?.json as StoredDirection | undefined;
+    return v && v.schema === 'writers.direction_record/1' && v.jobId === jobId ? v : null;
+  },
+  writeDirection: (rec) => writeJson(directionKey(rec.jobId), rec, null),       // create-only: stored once per job
 };

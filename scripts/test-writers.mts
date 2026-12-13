@@ -16,6 +16,7 @@ import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, 
 import { signUpCore, verifyCore, type SignupDeps } from '../lib/writers-signup-core.ts';
 import { workerPOST, roomObjectPath, advanceProject, claimJob, WORKER_STEPS, MAX_ATTEMPTS, type WorkerDeps } from '../lib/writers-worker.ts';
 import { JOB_LABEL, JOB_STATUSES, STEP_IDS } from '../lib/writers-accounts.ts';
+import { validateDirection, parseDirectInput, directSchema, bannedVoice, DEFAULT_VOICE, DEFAULT_NARRATOR, type StoredDirection, type DirectInput } from '../lib/writers-direction.ts';
 import { homeFor } from '../lib/home.ts';
 import { readFileSync } from 'node:fs';
 
@@ -522,6 +523,10 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   let workerToken: string | undefined;
   const signed: string[] = [], upTok: { pathname: string; contentType: string; maximumSizeInBytes: number }[] = [];
   const rooms = new Set<string>(), reviews = new Set<string>();
+  const directions = new Map<string, StoredDirection>();
+  let claudeCalls = 0;
+  let claudeAnswer: unknown | null = null;
+  const directSeen: DirectInput[] = [];
   const wd = (over: Partial<WorkerDeps> = {}): WorkerDeps => ({
     ...ad(null), workerToken: () => workerToken,
     readJob: async (id) => { const b = jobDocs.get(id); return b ? { value: JSON.parse(b.body) as Job, etag: b.etag } : null; },
@@ -531,6 +536,9 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
     uploadToken: async (pn, o) => { upTok.push({ pathname: pn, ...o }); return `ct-${upTok.length}`; },
     roomExists: async (r) => rooms.has(r) || r === ROOM,
     reviewExists: async (ref) => reviews.has(ref),
+    direct: async (x) => { claudeCalls++; directSeen.push(x); return { raw: claudeAnswer, usage: { model: 'claude-opus-5-5', served_by: 'claude-opus-5-5', fallback: false, stop_reason: claudeAnswer === null ? 'refusal' : 'end_turn', input_tokens: 30000, output_tokens: 6000, usd_est: 0.24 } }; },
+    readDirection: async (id) => directions.get(id) ?? null,
+    writeDirection: async (rec) => { if (directions.has(rec.jobId)) return 'conflict'; directions.set(rec.jobId, JSON.parse(JSON.stringify(rec))); return 'ok'; },
     ...over,
   });
   const wk = (body: Record<string, unknown>, auth: string | null = `Bearer ${WTOK}`, d = wd()) => workerPOST(new Request(W + 'worker', {
@@ -558,6 +566,40 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   // status -> shelf steps, forward only
   const st1 = await wj({ action: 'status', jobId: J1, leaseId: L1, step: 'casting' });
   check(st1.status === 200 && st1.j.shelf === 'casting' && (await erinP(EP[0])).steps.map((s) => s.state).join() === 'done,done,current,todo,todo', 'status casting: shelf Received -> Reading -> [Casting]');
+
+  // direct: the ONE Claude call, server side (the key never leaves Vercel), validated, stored once per job
+  const BODY = 'INT. KITCHEN - NIGHT\nANN: Pass me the kneydlekh, please.\n' + 'BO: The pot is still warm on the stove. '.repeat(10);
+  const ROLES = [{ id: 'ann', name: 'ANN', lines: 2 }, { id: 'bo', name: 'BO', lines: 1 }];
+  claudeAnswer = {
+    genre: 'drama', setting: 'A kitchen.', summary: 'Two people and a pot.', narrator_prompt: 'A calm narrator who sounds like a famous anchor, studio quality, no music.',
+    roles: [{ id: 'ann', label: 'Warm alto', note: 'The cook.', voice_prompt: 'A low voice of a woman in her fifties, warm and dry, studio quality, no music.' },
+      { id: 'bo', label: 'x', note: 'y', voice_prompt: 'Sounds like Denzel Washington, studio quality, no music.' }],
+    pronounce: [{ word: 'kneydlekh', say: 'KNAYD-lekh' }, { word: 'notinthescript', say: 'NOT-in' }],
+    cover: { heart: 'h', palette: 'p', avoid: 'a', concepts: [{ id: 'A', name: 'The Pot', why: 'w', plate_prompt: 'A dented pot steaming on an old stove at night, calm dark space above.', title_position: 'top', title_font: 'Comic Sans.ttf', title_color: [250, 240, 220, 999], wash: [1, 2] }] },
+  };
+  const dBad = await wj({ action: 'direct', jobId: J1, leaseId: L1, body: 'short', roles: ROLES, kind: 'screenplay', title: 'The Bag' });
+  check(dBad.status === 400 && claudeCalls === 0, 'direct: a malformed request is refused before any Claude call');
+  check((await wj({ action: 'direct', jobId: J1, leaseId: 'x'.repeat(24), body: BODY, roles: ROLES, kind: 'screenplay', title: 'The Bag' })).status === 409 && claudeCalls === 0, 'direct: a stale lease is refused before any Claude call');
+  const d1 = await wj({ action: 'direct', jobId: J1, leaseId: L1, body: BODY, roles: ROLES, kind: 'screenplay', title: 'The Bag' });
+  const dir = d1.j.direction;
+  check(d1.status === 200 && d1.j.already === false && claudeCalls === 1 && directSeen[0].body === BODY, 'direct: one Claude call with the posted body');
+  check(dir.roles.find((r: any) => r.id === 'ann').voice_prompt.startsWith('A low voice of a woman') && dir.roles.find((r: any) => r.id === 'bo').voice_prompt === DEFAULT_VOICE && dir.narrator.prompt === DEFAULT_NARRATOR,
+    'direct: designed voices kept; a real-person voice ("sounds like", a famous anchor) is replaced by the default');
+  check(JSON.stringify(dir.pronounce) === JSON.stringify({ kneydlekh: 'KNAYD-lekh' }), 'direct: a respelling whose word is not in the script is dropped');
+  const lt = dir.cover.concepts[0].lettering;
+  check(lt.sub === 'A SCREENPLAY' && lt.title_font.file === 'DMSerifDisplay-Regular.ttf' && JSON.stringify(lt.title_color) === '[250,240,220,255]' && JSON.stringify(lt.wash) === '[10,12,20,190]' && dir.cover.concepts[0].plate_prompt.endsWith('No text, no letters.'),
+    'direct: cover sub line set in code (no writer name), fonts from the list, colours clamped, plates say no text');
+  check(d1.j.usage.input_tokens === 30000 && d1.j.usage.usd_est === 0.24 && jobOf(J1).direct?.usd_est === 0.24 && jobOf(J1).direct?.output_tokens === 6000, 'direct: tokens and cost in the response and on the job record');
+  check(!JSON.stringify(jobOf(J1)).includes('kneydlekh') && !JSON.stringify(directions.get(J1)).includes('pot is still warm'), 'direct: no script text on the job record or in the stored direction');
+  const d2 = await wj({ action: 'direct', jobId: J1, leaseId: L1, body: BODY, roles: ROLES, kind: 'screenplay', title: 'The Bag' });
+  check(d2.status === 200 && d2.j.already === true && claudeCalls === 1 && JSON.stringify(d2.j.direction) === JSON.stringify(dir), 'direct: idempotent per job (a repeat returns the stored direction, no second Claude call)');
+  const dFail = await wk({ action: 'direct', jobId: J1, leaseId: L1, body: BODY, roles: ROLES, kind: 'screenplay', title: 'x' }, `Bearer ${WTOK}`, wd({ readDirection: async () => null, direct: async () => { throw new Error('overloaded'); } }));
+  check(dFail.status === 503, 'direct: an API failure is a retryable 503 (nothing stored)');
+  const vRef = validateDirection(null as unknown as object, { body: BODY, roles: ROLES, kind: 'stage play', title: '' });
+  check(vRef.roles.every((r) => r.voice_prompt === DEFAULT_VOICE) && vRef.checks.length === 2 && vRef.cover.concepts.length === 0, 'validateDirection: a refused call still yields designed default voices, flagged');
+  check(typeof parseDirectInput({ body: BODY, roles: [{ id: '../x', name: 'A' }], kind: 'screenplay' }) === 'string' && typeof parseDirectInput({ body: BODY, roles: ROLES, kind: 'novel' }) === 'string', 'parseDirectInput: bad role ids and kinds refused');
+  check(!bannedVoice('A low voice of a woman in her fifties') && bannedVoice('the voice of Oprah') && bannedVoice('a la Denzel') && bannedVoice('an impression of a star'), 'bannedVoice: plain descriptions pass, real-person phrasing is refused');
+  check(JSON.stringify(directSchema(['ann'])).includes('"additionalProperties":false') && !JSON.stringify(directSchema(['ann'])).includes('patternProperties'), 'directSchema: strict objects only (structured-output safe)');
   check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'casting' })).status === 200 && (await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'reading' })).status === 200 && (await erinP(EP[0])).status === 'casting', 'status: repeat is a no-op; an earlier step never regresses the shelf');
   check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'room_ready' })).status === 400 && (await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'received' })).status === 400, 'status: Room ready / Received cannot be set by the worker');
   check(WORKER_STEPS.every((s) => (STEP_IDS as readonly string[]).includes(s)) && JOB_STATUSES.every((s) => typeof JOB_LABEL[s] === 'string' && JOB_LABEL[s].length > 0), 'status strings: every worker step is a stepsFor step; every job status has a shelf label');

@@ -9,12 +9,18 @@
 //                                                            writers/rooms/<the job's roomId>/
 //   {action:'room-ready', jobId, leaseId, roomId, verdict, reviewRef}   link the room to the project, NOT released
 //   {action:'fail', jobId, leaseId, reason}                  record the failure; the card reads "Held for a closer look"
+//   {action:'direct', jobId, leaseId, body, roles, kind, title}   the ONE Claude call (the key stays on Vercel): the pod
+//                                                            sends the sanitized script body; the server returns
+//                                                            validated direction JSON + usage. Stored per job, so a
+//                                                            repeat never calls Claude again. Script text is never
+//                                                            logged or stored.
 // Every write is a read-modify-write with ETag ifMatch (mutateDoc), every call is idempotent by jobId + leaseId, and a
 // stale lease (a pod whose job was reclaimed) gets 409 so it can never overwrite the new attempt.
 // No server-only imports: scripts/test-writers.mts runs the real rules on synthetic data.
 import { JOB_ID, STEP_IDS, randomId, reviewerAuthorized, stepsFor, type Account, type Job, type JobEvent, type StepId } from './writers-accounts.ts';
 import { mutate, mutateDoc, readJsonBody, type AccountDeps, type Stored } from './writers-account-handlers.ts';
 import { ROOM_ID } from './writers-core.ts';
+import { DIRECT_MODEL, parseDirectInput, validateDirection, type DirectInput, type DirectUsage, type StoredDirection } from './writers-direction.ts';
 
 export type UploadTokenOpts = { contentType: string; maximumSizeInBytes: number; validUntil: number };
 export type WorkerDeps = AccountDeps & {
@@ -29,6 +35,12 @@ export type WorkerDeps = AccountDeps & {
   signGet: (pathname: string, validUntil: number) => Promise<string>;
   /** a client upload token for exactly this pathname (overwrite allowed: a rerun replaces its own room) */
   uploadToken: (pathname: string, o: UploadTokenOpts) => Promise<string>;
+  /** the Claude call (server-side key). raw = parsed structured output, or null when the whole fallback chain declined */
+  direct: (x: DirectInput) => Promise<{ raw: unknown | null; usage: DirectUsage }>;
+  /** the stored direction for a job (writers/queue/<jobId>.direction.json), or null */
+  readDirection: (jobId: string) => Promise<StoredDirection | null>;
+  /** create-only write; 'conflict' if one is already stored */
+  writeDirection: (rec: StoredDirection) => Promise<'ok' | 'conflict'>;
 };
 
 const H = { 'cache-control': 'private, no-store' };
@@ -132,7 +144,7 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
   const token = d.workerToken();
   if (!token) return ERR(503, 'worker endpoint is not configured');
   if (!reviewerAuthorized(req.headers.get('authorization'), token)) return ERR(401, 'not authorized');
-  const r = await readJsonBody(req, 256 * 1024);
+  const r = await readJsonBody(req, 2 * 1024 * 1024);      // 'direct' carries the script body (~100-150 KB)
   if (!r.ok) return r.res;
   const b = r.body;
   const nowMs = (d.now ?? Date.now)();
@@ -259,6 +271,41 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     // uploading is table-read work: keep the lease alive while a long upload runs
     await onLease((j) => ({ ...j, lease: { ...j.lease!, until: new Date(Math.max(Date.parse(j.lease!.until), nowMs + leaseMs)).toISOString() } }));
     return J({ roomId, expiresAt: new Date(until).toISOString(), tokens: out });
+  }
+
+  if (b.action === 'direct') {
+    // idempotent per job: a stored direction is returned as-is (a pod retry or resume never pays twice)
+    const have = await d.readDirection(jobId);
+    if (have) return J({ ok: true, already: true, direction: have.direction, usage: have.usage });
+    const x = parseDirectInput(b);
+    if (typeof x === 'string') return ERR(400, x);
+    const clock = d.now ?? Date.now;
+    const t0 = clock();
+    let out: { raw: unknown | null; usage: DirectUsage };
+    try {
+      out = await d.direct(x);
+    } catch (e) {
+      // API detail only (never script text); kept short anyway
+      const msg = e instanceof Error ? e.message : String(e);
+      return ERR(503, `director unavailable: ${msg.slice(0, 80)}`);
+    }
+    const usage: DirectUsage = { ...out.usage, refused: out.raw === null, seconds: Math.round((clock() - t0) / 100) / 10 };
+    const direction = validateDirection(out.raw ?? {}, x);
+    const at = new Date(clock()).toISOString();
+    const rec: StoredDirection = { schema: 'writers.direction_record/1', jobId, at, direction, usage };
+    if ((await d.writeDirection(rec)) === 'conflict') {
+      const again = await d.readDirection(jobId);          // a concurrent call stored first: return that one
+      if (again) return J({ ok: true, already: true, direction: again.direction, usage: again.usage });
+    }
+    // tokens and cost on the job record (counts only); the lease is renewed: the call can take minutes
+    const done = clock();
+    await onLease((j) => ({
+      ...j, direct: { at, model: usage.served_by ?? DIRECT_MODEL, input_tokens: usage.input_tokens, output_tokens: usage.output_tokens,
+        usd_est: usage.usd_est, fallback: usage.fallback, refused: !!usage.refused },
+      lease: { ...j.lease!, until: new Date(Math.max(Date.parse(j.lease!.until), done + leaseMs)).toISOString() },
+      updatedAt: at, history: event(j, done, 'direct', `${usage.input_tokens} in / ${usage.output_tokens} out, $${usage.usd_est}`),
+    }));
+    return J({ ok: true, already: false, direction, usage });
   }
 
   if (b.action === 'room-ready') {
