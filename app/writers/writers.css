@@ -95,6 +95,21 @@
 .wr-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;min-height:24px}
 .wr-now b{font:800 18px/1.2 var(--display)}
 .wr-chapters{display:flex;flex-direction:column;gap:14px}
+.wr-scn-bar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.wr-scn-toggle{display:inline-flex;align-items:center;gap:8px;background:transparent;border:0;color:var(--wr-cream);font:600 15px/1 var(--body);padding:10px 4px;cursor:pointer;min-height:44px}
+.wr-scn-toggle .chev{display:inline-block;width:14px;color:var(--wr-orange-hi)}
+.wr-scn-toggle:focus-visible{outline:2px solid var(--wr-orange);outline-offset:2px;border-radius:8px}
+.wr-scn-step{display:flex;gap:6px}
+.wr-scn-step .wr-btn{min-width:44px;min-height:44px;font-size:18px}
+.wr-scn-cur{margin:0;padding:10px 14px;border-radius:12px;background:#111318;border:1px solid var(--wr-edge);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wr-scn-panel{display:flex;flex-direction:column;gap:10px;min-height:0}
+.wr-scn-tools{display:flex;flex-direction:column;gap:8px}
+.wr-scn-find{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--wr-edge-2);background:#0d0f13;color:var(--wr-cream);font:inherit}
+.wr-scn-find:focus-visible{outline:2px solid var(--wr-orange);outline-offset:1px}
+.wr-scn-acts{display:flex;flex-wrap:wrap;gap:6px}
+.wr-scn-acts button{min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--wr-edge-2);background:transparent;color:#c9ccd3;font:500 13px var(--body);cursor:pointer}
+.wr-scn-acts button[aria-pressed="true"]{background:var(--wr-warm);border-color:var(--wr-orange);color:var(--wr-cream)}
+.wr-scn-list{max-height:clamp(260px,46vh,520px);overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:14px;padding-right:4px;scrollbar-color:#3a3f4a transparent;position:relative}
 .wr-chapters h3{margin:0;font:500 12px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:#8f949e}
 .wr-chapters ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .wr-chap{width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;padding:12px 14px;border-radius:12px;border:1px solid transparent;background:#111318;color:var(--wr-cream);font:inherit;cursor:pointer}

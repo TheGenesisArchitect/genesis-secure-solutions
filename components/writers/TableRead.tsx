@@ -9,6 +9,7 @@ import { clock, mediaUrl, minutes, numberWord } from './shared';
 import { ReadAlong } from './ReadAlong';
 
 type Scene = RoomManifest['scenes'][number];
+type Group = { act: number; scenes: Scene[] };
 
 export function TableRead({ m }: { m: RoomManifest }) {
   const audio = useRef<HTMLAudioElement>(null);
@@ -119,37 +120,14 @@ export function TableRead({ m }: { m: RoomManifest }) {
 
         {scriptPath ? <ReadAlong audio={audio} roomId={m.roomId} path={scriptPath} scenes={m.scenes} /> : null}
 
-        <div className="wr-chapters">
-          {byAct.map((g) => (
-            <div key={g.act} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {g.act ? <h3>Act {numberWord(g.act)}</h3> : null}
-              <ol>
-                {g.scenes.map((s) => {
-                  const on = s.n === current;
-                  return (
-                    <li key={s.n}>
-                      <button
-                        type="button"
-                        className="wr-chap"
-                        aria-current={on ? 'true' : undefined}
-                        disabled={!playable(s)}
-                        onClick={() => go(s)}
-                        aria-label={`Play scene ${s.n}: ${s.title}, starts at ${clock(s.start_s)}`}
-                      >
-                        <span className="n">
-                          {on && playing ? <span className="eq" aria-hidden="true"><i /><i /><i /></span> : null}
-                          Sc {s.n}
-                        </span>
-                        <span className="t">{s.title}</span>
-                        <span className="time">{clock(s.start_s)} · {clock(Math.max(0, s.end_s - s.start_s))}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ol>
-            </div>
-          ))}
-        </div>
+        <SceneNav
+          roomId={m.roomId}
+          groups={byAct}
+          current={current}
+          playing={playing}
+          playable={playable}
+          onGo={go}
+        />
       </div>
     </section>
   );
@@ -174,5 +152,110 @@ export function FoleyFeature({ m }: { m: RoomManifest }) {
         );
       })}
     </>
+  );
+}
+
+/** Scenes navigator (operator 2026-12-13, Bag Lady has 142 scenes): collapsible so the room stays a clean workspace and
+ *  everything below the script is a short scroll away. Collapsed it shows the scene playing with previous/next; open it
+ *  adds a filter (number or title), act chips and a list that scrolls inside its own box, following the scene playing.
+ *  The open/closed choice is remembered per room. Long scripts start collapsed; short ones start open. */
+function SceneNav({ roomId, groups, current, playing, playable, onGo }: {
+  roomId: string; groups: Group[]; current: number | null; playing: boolean; playable: (s: Scene) => boolean; onGo: (s: Scene) => void;
+}) {
+  const all = useMemo(() => groups.flatMap((g) => g.scenes), [groups]);
+  const key = `wr-scenes-open:${roomId}`;
+  const [open, setOpen] = useState(all.length <= 12);
+  const [q, setQ] = useState('');
+  const [act, setAct] = useState<number | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try { const v = localStorage.getItem(key); if (v === '1' || v === '0') setOpen(v === '1'); } catch { /* private mode */ }
+  }, [key]);
+  const toggle = () => setOpen((o) => { try { localStorage.setItem(key, o ? '0' : '1'); } catch { /* ignore */ } return !o; });
+
+  // keep the scene playing in view INSIDE the list box (never scrolls the page)
+  useEffect(() => {
+    if (!open || current == null) return;
+    const b = box.current, el = b?.querySelector<HTMLElement>(`[data-n="${current}"]`);
+    if (!b || !el) return;
+    const top = el.offsetTop, bottom = top + el.offsetHeight;   // the list box is the offsetParent
+    if (top < b.scrollTop || bottom > b.scrollTop + b.clientHeight) b.scrollTo({ top: Math.max(0, top - b.clientHeight / 3) });
+  }, [open, current]);
+
+  const idx = current == null ? -1 : all.findIndex((s) => s.n === current);
+  const step = (d: number) => {
+    for (let k = (idx < 0 ? (d > 0 ? -1 : all.length) : idx) + d; k >= 0 && k < all.length; k += d) {
+      if (playable(all[k])) { onGo(all[k]); return; }
+    }
+  };
+  const cur = idx >= 0 ? all[idx] : null;
+  const needle = q.trim().toLowerCase();
+  const shown = groups
+    .filter((g) => act == null || g.act === act)
+    .map((g) => ({ ...g, scenes: g.scenes.filter((s) => !needle || String(s.n) === needle.replace(/^sc\s*/, '') || s.title.toLowerCase().includes(needle)) }))
+    .filter((g) => g.scenes.length);
+  const count = shown.reduce((n, g) => n + g.scenes.length, 0);
+
+  return (
+    <div className={`wr-chapters${open ? ' open' : ''}`}>
+      <div className="wr-scn-bar">
+        <button type="button" className="wr-scn-toggle" aria-expanded={open} aria-controls={`wr-scn-${roomId}`} onClick={toggle}>
+          <span className="chev" aria-hidden="true">{open ? '\u25BE' : '\u25B8'}</span>
+          Scenes <span className="wr-muted mono">{all.length}</span>
+        </button>
+        <div className="wr-scn-step">
+          <button type="button" className="wr-btn ghost small" onClick={() => step(-1)} disabled={idx <= 0} aria-label="Previous scene">&#8249;</button>
+          <button type="button" className="wr-btn ghost small" onClick={() => step(1)} disabled={idx >= all.length - 1} aria-label="Next scene">&#8250;</button>
+        </div>
+      </div>
+      {!open && cur ? (
+        <p className="wr-scn-cur"><span className="mono wr-muted">Sc {cur.n}</span> {cur.title}</p>
+      ) : null}
+      {open ? (
+        <div id={`wr-scn-${roomId}`} className="wr-scn-panel">
+          {all.length > 12 ? (
+            <div className="wr-scn-tools">
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a scene (number or place)"
+                aria-label="Find a scene" className="wr-scn-find" />
+              {groups.length > 1 ? (
+                <div className="wr-scn-acts" role="group" aria-label="Filter by act">
+                  <button type="button" aria-pressed={act == null} onClick={() => setAct(null)}>All</button>
+                  {groups.map((g) => (
+                    <button key={g.act} type="button" aria-pressed={act === g.act} onClick={() => setAct(act === g.act ? null : g.act)}>Act {g.act}</button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="wr-scn-list" ref={box}>
+            {count === 0 ? <p className="wr-soft" style={{ margin: '8px 4px' }}>No scene matches &ldquo;{q}&rdquo;.</p> : null}
+            {shown.map((g) => (
+              <div key={g.act} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {g.act ? <h3>Act {numberWord(g.act)}</h3> : null}
+                <ol>
+                  {g.scenes.map((s) => {
+                    const on = s.n === current;
+                    return (
+                      <li key={s.n} data-n={s.n}>
+                        <button type="button" className="wr-chap" aria-current={on ? 'true' : undefined} disabled={!playable(s)}
+                          onClick={() => onGo(s)} aria-label={`Play scene ${s.n}: ${s.title}, starts at ${clock(s.start_s)}`}>
+                          <span className="n">
+                            {on && playing ? <span className="eq" aria-hidden="true"><i /><i /><i /></span> : null}
+                            Sc {s.n}
+                          </span>
+                          <span className="t">{s.title}</span>
+                          <span className="time">{clock(s.start_s)} · {clock(Math.max(0, s.end_s - s.start_s))}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
