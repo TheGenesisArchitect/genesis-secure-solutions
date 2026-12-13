@@ -36,7 +36,7 @@
 import { createHash } from 'node:crypto';
 import { JOB_ID, STEP_IDS, randomId, reviewerAuthorized, stepsFor, type Account, type Job, type JobEvent, type StepId } from './writers-accounts.ts';
 import { mutate, mutateDoc, readJsonBody, type AccountDeps, type Stored } from './writers-account-handlers.ts';
-import { ROOM_ID } from './writers-core.ts';
+import { ROOM_ID, SOURCE_TYPES } from './writers-core.ts';
 import { NEXT_DOC, LIVE_DOC, cleanSummary, liveMedia, nextRevisionVersion, parseManifestText, reviewDoc, revisionsOf, stageRevision, validVersion, type JobRevision } from './writers-revisions.ts';
 import { DIRECT_MODEL, parseDirectInput, validateDirection, type DirectInput, type DirectUsage, type StoredDirection } from './writers-direction.ts';
 
@@ -106,6 +106,14 @@ const LEASE_ID = /^[a-z0-9]{24}$/;
 export const WORKER_STEPS: readonly StepId[] = ['reading', 'casting', 'table_read'];
 /** the object types a room may hold */
 export const ROOM_TYPES = new Set(['audio/mp4', 'audio/mpeg', 'image/jpeg', 'image/png', 'image/webp', 'application/json']);
+/** media types plus, under media/[<version>/]source/ only, the writer's original script (exactly as submitted) */
+export function roomTypeOk(path: string, ct: string): boolean {
+  if (/^media\/(?:v\d{1,3}\.\d{1,3}\/)?source\//.test(path)) {
+    const ext = (path.match(/\.[A-Za-z0-9]+$/)?.[0] ?? '').toLowerCase();
+    return SOURCE_TYPES[ext] === ct;
+  }
+  return ROOM_TYPES.has(ct) && (path.startsWith('media/') || ct === 'application/json');
+}
 /** a room object path relative to writers/rooms/<roomId>/: the manifest, the reviewer's REVIEW.json, or media/<path> */
 export function roomObjectPath(p: unknown): string | null {
   if (typeof p !== 'string' || p.length > 200) return null;
@@ -382,7 +390,7 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       if (seen.has(path)) return ERR(400, `duplicate path: ${path}`);
       seen.add(path);
       const ct = typeof o.contentType === 'string' ? o.contentType : '';
-      if (!ROOM_TYPES.has(ct) || (!path.startsWith('media/') && ct !== 'application/json')) return ERR(400, `type not allowed for ${path}`);
+      if (!roomTypeOk(path, ct)) return ERR(400, `type not allowed for ${path}`);
       const bytes = typeof o.bytes === 'number' && Number.isInteger(o.bytes) ? o.bytes : -1;
       if (bytes <= 0 || bytes > UPLOAD_MAX_BYTES) return ERR(400, `bytes out of range for ${path}`);
       const pathname = `writers/rooms/${roomId}/${path}`;

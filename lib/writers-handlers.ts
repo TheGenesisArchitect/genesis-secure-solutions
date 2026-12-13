@@ -1,7 +1,7 @@
 // Writer's Room (pilot) request handlers for /api/writers/{media,state,upload,inbox}, with their I/O injected so the
 // plain-Node tests (scripts/test-writers.mts) exercise the real auth, allowlist, Range, validation and receipt paths on
 // synthetic data. The route files only wire lib/writers-deps.ts. No server-only imports here.
-import { WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, inboxReceiptKey, inboxSourceKey, listedPaths, mediaKey, ROOM_ID, type RoomManifest } from './writers-core.ts';
+import { WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, attachmentHeader, inboxReceiptKey, inboxSourceKey, listedPaths, mediaKey, roomSource, ROOM_ID, type RoomManifest } from './writers-core.ts';
 import type { Viewer } from './session.ts';
 
 type BlobRes = { statusCode: number; stream: ReadableStream<Uint8Array> | null; headers: Headers } | null;
@@ -12,6 +12,8 @@ export type Deps = {
   manifest: (roomId: string) => Promise<RoomManifest | null>;
   /** living rooms: the staged revision (manifest.next.json), consulted for STAFF media requests only */
   stagedManifest?: (roomId: string) => Promise<RoomManifest | null>;
+  /** files (the original script): may this viewer download them? Absent = anyone who may open the room. */
+  canDownload?: (v: Viewer, roomId: string) => Promise<boolean>;
   blob: (key: string, range: string | null) => Promise<BlobRes>;
   readState: <T>(roomId: string, key: string) => Promise<T | null>;
   writeState: (roomId: string, key: string, value: unknown) => Promise<void>;
@@ -223,6 +225,26 @@ export async function mediaGET(req: Request, d: Deps): Promise<Response> {
   const headers = new Headers({ 'content-type': r.type, 'cache-control': 'private, no-store', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' });
   for (const h of ['content-length', 'content-range']) { const x = res.headers.get(h); if (x) headers.set(h, x); }
   return new Response(res.stream, { status: partial ? 206 : 200, headers });
+}
+
+/** GET /api/writers/source?r=<roomId>: the writer's original script, exactly as submitted, as a download with its
+ *  original filename. Same door as the room (signed in, allowed into the room; else 404); never public, never cached. */
+export async function sourceGET(req: Request, d: Deps): Promise<Response> {
+  const v = await d.viewer();
+  if (!v) return ERR(401, 'sign in first');
+  const roomId = new URL(req.url).searchParams.get('r') ?? '';
+  if (!ROOM_ID.test(roomId) || !(await d.canOpen(v, roomId))) return ERR(404, 'not found');
+  if (d.canDownload && !(await d.canDownload(v, roomId))) return ERR(403, 'downloads are off for this room');
+  const m = await d.manifest(roomId);
+  const s = m ? roomSource(m) : null;
+  if (!s) return ERR(404, 'not found');
+  const res = await d.blob(s.key, null).catch(() => null);
+  if (!res || res.statusCode !== 200 || !res.stream) return ERR(404, 'not found');
+  const headers = new Headers({ 'content-type': s.type, 'content-disposition': attachmentHeader(s.name), 'cache-control': 'private, no-store',
+    'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' });
+  const len = res.headers.get('content-length');
+  if (len) headers.set('content-length', len);
+  return new Response(res.stream, { status: 200, headers });
 }
 
 async function loadState(roomId: string, d: Deps): Promise<RoomState> {

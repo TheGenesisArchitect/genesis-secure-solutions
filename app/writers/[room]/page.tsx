@@ -5,6 +5,8 @@ import { requireViewer } from '@/lib/session';
 import { canOpen, loadManifest } from '@/lib/writers';
 import { loadBibleView, loadWriterState } from '@/components/writers/data';
 import { Bible } from '@/components/writers/Bible';
+import { Files } from '@/components/writers/Files';
+import { roomSource } from '@/lib/writers-core';
 import { WritersHeader } from '@/components/writers/WritersHeader';
 import { RoomStateProvider, OneSoundAtATime } from '@/components/writers/RoomState';
 import { HeroCover, CoverChoice } from '@/components/writers/Covers';
@@ -32,6 +34,7 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
   if (!m) notFound();
   const bible = await loadBibleView(m);
   const version = roomVersionLabel(m);
+  const src = roomSource(m);
   const staff = !!v.staff;
   // With a read-along the table read gets the full width (player + script side by side); otherwise it keeps its column.
   const readAlong = Boolean(m.read.full && m.read.script?.path);
@@ -83,6 +86,7 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               {readAlong ? null : <TableRead m={m} />}
               <FoleyFeature m={m} />
               <Cast m={m} />
+              <Files m={m} source={src ? { name: src.name, bytes: src.bytes } : null} hasBible={Boolean(bible?.bible)} />
               <Bible m={m} initial={bible} />
               <PressBoard m={m} staff={staff} />
               <ScriptHealth m={m} />

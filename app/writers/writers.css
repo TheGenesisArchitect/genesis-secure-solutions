@@ -435,3 +435,8 @@
 .wr-welcome-card p{margin:2px 0 0;font-size:14.5px;color:#e9d9c8}
 .wr-welcome-card .acts{display:flex;flex-wrap:wrap;gap:8px}
 .wr-continue{align-self:flex-start}
+.wr-files-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.wr-files-list li{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:12px 0;border-top:1px solid rgba(255,255,255,.07)}
+.wr-files-list li:first-child{border-top:0}
+.wr-files-what{display:flex;flex-direction:column;gap:3px;min-width:0}
+.wr-files-what .wr-muted{font-size:13.5px;overflow-wrap:anywhere}

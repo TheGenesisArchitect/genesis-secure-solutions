@@ -35,7 +35,36 @@ export type RoomManifest = {
   copilot: { id: string; title: string; body: string; action?: string }[];
   /** living rooms (optional): set on a revision of a released room; the room shows a one-time "Updated" note */
   revision?: { version: string; summary: string; at: string };
+  /** the writer's original script, byte for byte as submitted (optional; older rooms have none). `name` is the
+   *  original filename, used only for the download. Served by /api/writers/source, never by the media route. */
+  source?: SourceRef;
 };
+
+export type SourceRef = MediaRef & { name: string };
+/** the original-script types a room may hold (PDF today; FDX, Fountain and Word once the reader takes them) */
+export const SOURCE_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf', '.fdx': 'application/xml', '.fountain': 'text/plain',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const SOURCE_PATH = /^(?:v\d{1,3}\.\d{1,3}\/)?source\/[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
+
+/** The room's original script, if the manifest lists a well-formed one (else null: the room says it will appear). */
+export function roomSource(m: RoomManifest): { key: string; type: string; name: string; bytes: number | null } | null {
+  const s = m.source;
+  if (!s || typeof s.path !== 'string' || !SOURCE_PATH.test(s.path) || s.path.includes('..')) return null;
+  const ext = (s.path.match(/\.[A-Za-z0-9]+$/)?.[0] ?? '').toLowerCase();
+  const type = SOURCE_TYPES[ext];
+  if (!type) return null;
+  const name = typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 200) : `script${ext}`;
+  return { key: mediaKey(m.roomId, s.path), type, name, bytes: typeof s.bytes === 'number' ? s.bytes : null };
+}
+
+/** Content-Disposition for a download keeping the original filename (ASCII fallback + RFC 5987 UTF-8). */
+export function attachmentHeader(name: string): string {
+  const clean = name.replace(/[\r\n"/\\]+/g, ' ').replace(/[\x00-\x1f\x7f]/g, '').replace(/\s+/g, ' ').trim() || 'script';
+  const ascii = clean.replace(/[^\x20-\x7e]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
+}
 
 export type AccessDoc = { schema: 'writers.access/1'; rooms: { roomId: string; emails: string[] }[] };
 

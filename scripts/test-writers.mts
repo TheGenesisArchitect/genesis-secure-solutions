@@ -2,10 +2,10 @@
 // CSRF (Origin + JSON), the upload invite gate, byte-level type checks, SHA-256 and the receipt (ET time, no email out),
 // and the staff inbox. Synthetic room and viewers; no server, no network, no Blob.
 //   node scripts/test-writers.mts
-import { listedPaths, emailInAccess, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, type RoomManifest, type AccessDoc } from '../lib/writers-core.ts';
+import { listedPaths, emailInAccess, roomSource, attachmentHeader, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, type RoomManifest, type AccessDoc } from '../lib/writers-core.ts';
 import {
   resolveMediaPath, validateAction, applyAction, formatET, makeUploadId, checkScript, sha256Hex, buildReceipt, publicReceipt, sameOrigin, cleanRange,
-  mediaGET, stateGET, statePOST, uploadPOST, inboxGET, UPLOAD_ID, appendNote, readNotes, NOTES_CAP, NOTES_FULL, NOTE_MAX_CHARS, type Deps, type Receipt, type RoomState, type Note,
+  mediaGET, sourceGET, stateGET, statePOST, uploadPOST, inboxGET, UPLOAD_ID, appendNote, readNotes, NOTES_CAP, NOTES_FULL, NOTE_MAX_CHARS, type Deps, type Receipt, type RoomState, type Note,
 } from '../lib/writers-handlers.ts';
 import type { Viewer } from '../lib/session.ts';
 import {
@@ -24,7 +24,7 @@ import { roomFacts } from '../components/writers/shared.ts';
 import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeThrottle, EVENT_MAX_BYTES } from '../lib/writers-events-core.ts';
 import { safeNext } from '../lib/safe-next.ts';
 import { bumpVersion, cmpVersion, manifestVariant, nextRevisionVersion, revisionsOf, rollbackTarget, roomVersionLabel, type Revisions } from '../lib/writers-revisions.ts';
-import { revisionObjectPath } from '../lib/writers-worker.ts';
+import { revisionObjectPath, roomTypeOk } from '../lib/writers-worker.ts';
 import {
   bibleCtx, sceneBlocks, measureCast, measuredLine, quoteIn, normQuote, validateBible, identityTerm, isSlop, scrub, applyEdit, answerQuestion, mergeRebuild,
   readHead, claimBuild, effectiveBuild, nextLabel, appendVersion, validateBibleAction, rowsToScenes, seedFromProfiles, undoTarget,
@@ -189,6 +189,32 @@ await mediaGET(new Request(U('media', `r=${ROOM}&f=covers/cv1.png`), { headers: 
 check(lastRange === null, 'media: multi-range not forwarded');
 check((await mediaGET(new Request(U('media', `r=${ROOM}&f=read/full.m4a`)), deps(writer))).status === 404, 'media: listed but missing in Blob -> 404');
 
+
+// source: the writer's original script in "Your files" (operator 2026-12-13)
+{
+  const MS = { ...M, source: { path: 'source/My_Play_v3.pdf', type: 'application/pdf', bytes: 905795, sha256: 'ab', name: 'My Play "v3" ünïcode.pdf' } } as RoomManifest;
+  let srcKey = '';
+  const sdeps = (v: Viewer | null, over: Partial<Deps> = {}): Deps => ({ ...deps(v), manifest: async (r) => (r === ROOM ? MS : null),
+    blob: async (key) => { srcKey = key; return { statusCode: 200, stream: new Response('%PDF-1.7').body, headers: new Headers({ 'content-length': '8', 'x-blob-url': 'https://secret.private.blob.vercel-storage.com/s' }) }; }, ...over });
+  const S = (q = `r=${ROOM}`) => new Request(U('source', q));
+  check((await sourceGET(S(), sdeps(null))).status === 401, 'source: signed out -> 401');
+  check((await sourceGET(S(), sdeps(stranger))).status === 404 && srcKey === '', 'source: not allowed into the room -> 404, nothing read');
+  check((await sourceGET(S('r=BAD'), sdeps(staff))).status === 404, 'source: bad room id -> 404');
+  const ok = await sourceGET(S(), sdeps(writer));
+  const cd = ok.headers.get('content-disposition') ?? '';
+  check(ok.status === 200 && ok.headers.get('content-type') === 'application/pdf' && ok.headers.get('cache-control') === 'private, no-store' && ok.headers.get('x-content-type-options') === 'nosniff'
+    && srcKey === `writers/rooms/${ROOM}/media/source/My_Play_v3.pdf` && ok.headers.get('x-blob-url') === null && (await ok.text()) === '%PDF-1.7', 'source: the writer downloads the exact file, private no-store, blob URL hidden');
+  check(cd.startsWith('attachment; filename="My Play v3 _n_code.pdf"') && cd.includes("filename*=UTF-8''My%20Play%20v3%20%C3%BCn%C3%AFcode.pdf"), 'source: attachment keeps the original filename (quotes scrubbed, UTF-8 form)');
+  check((await sourceGET(S(), sdeps(staff))).status === 200, 'source: staff may download');
+  check((await sourceGET(S(), sdeps(writer, { canDownload: async () => false }))).status === 403, 'source: downloads switched off -> 403');
+  check((await sourceGET(S(), deps(writer))).status === 404, 'source: a room with no original -> 404 (the room shows "will appear here")');
+  check((await mediaGET(new Request(U('media', `r=${ROOM}&f=source/My_Play_v3.pdf`)), sdeps(writer))).status === 404, 'source: never served inline by the media route');
+  check(roomSource({ ...MS, source: { ...MS.source!, path: 'source/../manifest.json' } }) === null && roomSource({ ...MS, source: { ...MS.source!, path: 'source/x.exe' } }) === null
+    && roomSource({ ...MS, source: { ...MS.source!, path: 'v0.3/source/x.fdx' } })?.type === 'application/xml', 'source: only source/<safe name> of a script type (revision prefix ok)');
+  check(attachmentHeader('a\r\nb\\c/d.pdf') === `attachment; filename="a b c d.pdf"; filename*=UTF-8''a%20b%20c%20d.pdf`, 'source: header injection and path characters scrubbed from the filename');
+  check(roomTypeOk('media/source/x.pdf', 'application/pdf') && roomTypeOk('media/v0.3/source/x.fdx', 'application/xml') && !roomTypeOk('media/source/x.pdf', 'text/html')
+    && !roomTypeOk('media/read/x.pdf', 'application/pdf') && roomTypeOk('media/read/full.m4a', 'audio/mp4') && !roomTypeOk('manifest.json', 'application/pdf'), 'worker uploads: script types only under media/[version/]source/');
+}
 // state
 const post = (v: Viewer | null, body: unknown, h: Record<string, string> = {}) => statePOST(new Request(U('state', ''), {
   method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json', ...h }, body: typeof body === 'string' ? body : JSON.stringify(body),

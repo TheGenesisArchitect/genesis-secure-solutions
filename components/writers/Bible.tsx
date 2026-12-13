@@ -351,6 +351,14 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
     window.print();
     setTimeout(() => document.body.classList.remove('wr-printing-bible'), 500);
   }
+  // "Your files" asks for the printable bible from elsewhere in the room
+  const printRef = useRef(print);
+  printRef.current = print;
+  useEffect(() => {
+    const on = () => printRef.current();
+    window.addEventListener('wr:print-bible', on);
+    return () => window.removeEventListener('wr:print-bible', on);
+  }, []);
   async function copy() {
     if (!v?.bible) return;
     try { await navigator.clipboard.writeText(asText(v, m)); setCopied(true); setTimeout(() => setCopied(false), 2500); }
