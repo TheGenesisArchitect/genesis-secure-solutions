@@ -13,8 +13,8 @@ const BARS = Array.from({ length: 56 }, (_, k) => {
 
 export function HeroPoster() {
   return (
-    <div className="wl-poster" role="img" aria-label="Poster: a script page whose line of dialogue lifts off the page and becomes a voice">
-      <div className="wl-poster-page" aria-hidden="true">
+    <div className="wrl-poster" role="img" aria-label="Poster: a script page whose line of dialogue lifts off the page and becomes a voice">
+      <div className="wrl-poster-page" aria-hidden="true">
         <p className="slug">INT. FRONT HALL &ndash; NIGHT</p>
         <p className="act">Rain on the glass. The door opens. Neither of them moves.</p>
         <p className="cue">HER</p>
@@ -23,20 +23,20 @@ export function HeroPoster() {
         <p className="act dim">He doesn&rsquo;t answer. He doesn&rsquo;t have to.</p>
         <p className="act dim short">&nbsp;</p>
       </div>
-      <svg className="wl-poster-wave" viewBox="0 0 560 120" preserveAspectRatio="none" aria-hidden="true">
+      <svg className="wrl-poster-wave" viewBox="0 0 560 120" preserveAspectRatio="none" aria-hidden="true">
         <defs>
-          <linearGradient id="wl-wave" x1="0" x2="1" y1="0" y2="0">
+          <linearGradient id="wrl-wave" x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" stopColor="#ffcf6b" stopOpacity=".15" />
             <stop offset=".45" stopColor="#ff8a3d" />
             <stop offset="1" stopColor="#e8590c" stopOpacity=".25" />
           </linearGradient>
         </defs>
         {BARS.map((h, k) => (
-          <rect key={k} x={k * 10 + 2} y={60 - h * 56} width="5" height={h * 112} rx="2.5" fill="url(#wl-wave)" />
+          <rect key={k} x={k * 10 + 2} y={60 - h * 56} width="5" height={h * 112} rx="2.5" fill="url(#wrl-wave)" />
         ))}
       </svg>
-      <img className="wl-poster-egg" src="/brand/genovus/genovus-egg.svg" alt="" aria-hidden="true" width="78" height="100" decoding="async" fetchPriority="low" />
-      <span className="wl-poster-tag" aria-hidden="true">TABLE READ · TAKE 1</span>
+      <img className="wrl-poster-egg" src="/brand/genovus/genovus-egg.svg" alt="" aria-hidden="true" width="78" height="100" decoding="async" fetchPriority="low" />
+      <span className="wrl-poster-tag" aria-hidden="true">TABLE READ · TAKE 1</span>
     </div>
   );
 }

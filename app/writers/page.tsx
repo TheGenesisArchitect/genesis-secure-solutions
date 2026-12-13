@@ -23,7 +23,7 @@ import './writers.css';
 import './landing.css';
 
 export const metadata = {
-  title: "Writer's Room · Genovus",
+  title: "Writer's Room",
   description: 'Turn your screenplay into an expressive table read. Cast your characters. Direct their performances. Hear your story take shape.',
   // Public indexing is the operator's decision; until then, noindex like every writer surface.
   robots: { index: false, follow: false },

@@ -25,31 +25,31 @@ export function FilmDialog({ film }: { film: FilmMedia }) {
 
   return (
     <>
-      <button ref={btn} type="button" className="wl-btn ghost" onClick={show} aria-haspopup="dialog">
+      <button ref={btn} type="button" className="wrl-btn ghost" onClick={show} aria-haspopup="dialog">
         <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7-4.5z" fill="currentColor" /></svg>
         Watch the Film · 60s
       </button>
-      <dialog ref={ref} className="wl-dialog" aria-labelledby="wl-film-h" onClose={() => { setOpen(false); vid.current?.pause(); btn.current?.focus(); }}
+      <dialog ref={ref} className="wrl-dialog" aria-labelledby="wrl-film-h" onClose={() => { setOpen(false); vid.current?.pause(); btn.current?.focus(); }}
         onClick={(e) => { if (e.target === ref.current) close(); }}>
-        <div className="wl-dialog-in">
-          <div className="wl-dialog-head">
-            <h2 id="wl-film-h">The Writer&rsquo;s Room · the film</h2>
-            <button type="button" className="wl-btn ghost small" onClick={close} autoFocus>Close<span className="sr-only"> the film</span></button>
+        <div className="wrl-dialog-in">
+          <div className="wrl-dialog-head">
+            <h2 id="wrl-film-h">The Writer&rsquo;s Room · the film</h2>
+            <button type="button" className="wrl-btn ghost small" onClick={close} autoFocus>Close<span className="sr-only"> the film</span></button>
           </div>
           {film ? (
             <>
-              <video ref={vid} className="wl-film" controls playsInline preload="none" src={open ? film.src : undefined}>
+              <video ref={vid} className="wrl-film" controls playsInline preload="none" src={open ? film.src : undefined}>
                 {film.captions ? <track kind="captions" src={film.captions} srcLang="en" label="English" default /> : null}
               </video>
-              <p className="wl-small">
+              <p className="wrl-small">
                 {film.transcript ? <a href={film.transcript}>Read the transcript</a> : 'Transcript coming with the film.'}
               </p>
             </>
           ) : (
-            <div className="wl-soon" role="status">
-              <p className="wl-eyebrow">Film coming soon</p>
+            <div className="wrl-soon" role="status">
+              <p className="wrl-eyebrow">Film coming soon</p>
               <p>Our 60-second film is in production. Until it premieres, hear the idea for yourself: the same line, performed three ways, is just below.</p>
-              <p className="wl-small">When it arrives it will have captions and a full transcript.</p>
+              <p className="wrl-small">When it arrives it will have captions and a full transcript.</p>
             </div>
           )}
         </div>

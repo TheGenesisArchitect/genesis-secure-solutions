@@ -25,5 +25,5 @@ export function HeroLoop({ src }: { src: string | null }) {
     v.current.play().then(() => setShown(true)).catch(() => setOn(false));
   }, [on]);
   if (!src || !on) return null;
-  return <video ref={v} className={`wl-loop${shown ? ' shown' : ''}`} src={src} muted loop playsInline preload="metadata" aria-hidden="true" tabIndex={-1} onError={() => setOn(false)} />;
+  return <video ref={v} className={`wrl-loop${shown ? ' shown' : ''}`} src={src} muted loop playsInline preload="metadata" aria-hidden="true" tabIndex={-1} onError={() => setOn(false)} />;
 }

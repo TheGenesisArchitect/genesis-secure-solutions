@@ -40,24 +40,24 @@ export function ContextAudition({ takes }: { takes: Record<AuditionContext, stri
 
   const anyReady = CARDS.some((c) => !!takes[c.name]);
   return (
-    <div className="wl-aud">
-      <ul className="wl-aud-cards" role="list">
+    <div className="wrl-aud">
+      <ul className="wrl-aud-cards" role="list">
         {CARDS.map((c) => {
           const ready = !!takes[c.name], on = playing === c.name;
           return (
             <li key={c.name}>
-              <button type="button" className={`wl-take${on ? ' on' : ''}${ready ? '' : ' pending'}`} onClick={() => pick(c.name)} aria-pressed={on}
+              <button type="button" className={`wrl-take${on ? ' on' : ''}${ready ? '' : ' pending'}`} onClick={() => pick(c.name)} aria-pressed={on}
                 aria-label={`${c.name}: ${c.context} ${ready ? (on ? 'Pause this take' : 'Play this take') : 'Performance recording, not playable yet'}`}>
-                <span className="wl-take-top">
-                  <span className="wl-take-name">{c.name}</span>
-                  <span className="wl-take-play" aria-hidden="true">
+                <span className="wrl-take-top">
+                  <span className="wrl-take-name">{c.name}</span>
+                  <span className="wrl-take-play" aria-hidden="true">
                     {on ? <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z" fill="currentColor" /></svg>
                       : <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 1.5v9l7-4.5z" fill="currentColor" /></svg>}
                   </span>
                 </span>
-                <span className="wl-take-ctx">{c.context}</span>
-                <span className="wl-take-line" aria-hidden="true">&ldquo;{LINE}&rdquo;</span>
-                <span className="wl-take-state" aria-hidden="true">{ready ? (on ? 'Now playing' : 'Tap to hear') : 'Performance recording'}</span>
+                <span className="wrl-take-ctx">{c.context}</span>
+                <span className="wrl-take-line" aria-hidden="true">&ldquo;{LINE}&rdquo;</span>
+                <span className="wrl-take-state" aria-hidden="true">{ready ? (on ? 'Now playing' : 'Tap to hear') : 'Performance recording'}</span>
               </button>
             </li>
           );
@@ -65,7 +65,7 @@ export function ContextAudition({ takes }: { takes: Record<AuditionContext, stri
       </ul>
       <audio ref={audio} preload="none" onEnded={() => { setPlaying(null); setNote(''); }} onPause={() => setPlaying(null)} />
       <p className="sr-only" role="status" aria-live="polite">{note}</p>
-      {!anyReady ? <p className="wl-small wl-aud-state">Performances recording. The three takes will play here once they&rsquo;re recorded.</p> : null}
+      {!anyReady ? <p className="wrl-small wrl-aud-state">Performances recording. The three takes will play here once they&rsquo;re recorded.</p> : null}
     </div>
   );
 }

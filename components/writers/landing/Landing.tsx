@@ -91,104 +91,104 @@ const PLANS = [
 function JoinCard() {
   if (!supabaseConfigured()) {
     return (
-      <div className="wl-join">
-        <Link href="/writers/join" className="wl-btn primary big" data-cta="access">Enter the Writers Room</Link>
+      <div className="wrl-join">
+        <Link href="/writers/join" className="wrl-btn primary big" data-cta="access">Enter the Writers Room</Link>
       </div>
     );
   }
   return (
-    <form action={writerSignUp} className="wl-join" data-cta="access">
-      <label htmlFor="wl-email">Your email</label>
-      <input id="wl-email" className="wl-input" type="email" name="email" autoComplete="email" required maxLength={200} placeholder="you@example.com" />
-      <button className="wl-btn primary big" type="submit">Enter the Writers Room</button>
-      <p className="wl-small">No password. We email you a code and a button; either one opens your room. New or returning, it&rsquo;s the same step.</p>
+    <form action={writerSignUp} className="wrl-join" data-cta="access">
+      <label htmlFor="wrl-email">Your email</label>
+      <input id="wrl-email" className="wrl-input" type="email" name="email" autoComplete="email" required maxLength={200} placeholder="you@example.com" />
+      <button className="wrl-btn primary big" type="submit">Enter the Writers Room</button>
+      <p className="wrl-small">No password. We email you a code and a button; either one opens your room. New or returning, it&rsquo;s the same step.</p>
     </form>
   );
 }
 
 export function WritersLanding({ media, preview }: { media: LandingMedia; preview: boolean }) {
   return (
-    <div className="wl">
-      <a href="#main" className="wl-skip">Skip to content</a>
+    <div className="wrl">
+      <a href="#main" className="wrl-skip">Skip to content</a>
       <LandingBeacon preview={preview} />
-      <header className="wl-top">
-        <Link href="/writers" className="wl-brand" aria-label="Genovus Writer's Room">
+      <header className="wrl-top">
+        <Link href="/writers" className="wrl-brand" aria-label="Genovus Writer's Room">
           <Wordmark size={24} />
           <small>Writer&rsquo;s Room</small>
         </Link>
         <nav aria-label="Writer's Room">
-          {preview ? <span className="wl-preview">Staff preview</span> : null}
-          <Link href="/writers/join" className="wl-btn ghost small" data-cta="nav">Sign in</Link>
+          {preview ? <span className="wrl-preview">Staff preview</span> : null}
+          <Link href="/writers/join" className="wrl-btn ghost small" data-cta="nav">Sign in</Link>
         </nav>
       </header>
 
       <main id="main">
-        <section className="wl-hero" aria-labelledby="wl-hero-h">
-          <div className="wl-hero-copy">
-            <p className="wl-eyebrow">The next era of storytelling</p>
-            <h1 id="wl-hero-h">Don&rsquo;t just write your story. <em>Experience it.</em></h1>
-            <p className="wl-lede">Turn your screenplay into an expressive table read. Cast your characters. Direct their performances. Hear your story take shape.</p>
-            <div className="wl-ctas">
-              <a href="#access" className="wl-btn primary big" data-cta="hero">Enter the Writers Room</a>
+        <section className="wrl-hero" aria-labelledby="wrl-hero-h">
+          <div className="wrl-hero-copy">
+            <p className="wrl-eyebrow">The next era of storytelling</p>
+            <h1 id="wrl-hero-h">Don&rsquo;t just write your story. <em>Experience it.</em></h1>
+            <p className="wrl-lede">Turn your screenplay into an expressive table read. Cast your characters. Direct their performances. Hear your story take shape.</p>
+            <div className="wrl-ctas">
+              <a href="#access" className="wrl-btn primary big" data-cta="hero">Enter the Writers Room</a>
               <FilmDialog film={media.film} />
             </div>
           </div>
-          <div className="wl-hero-art">
+          <div className="wrl-hero-art">
             <HeroPoster />
             <HeroLoop src={media.heroLoop} />
           </div>
         </section>
 
-        <section className="wl-sec wl-audition" aria-labelledby="wl-aud-h">
-          <p className="wl-eyebrow">The signature moment</p>
-          <h2 id="wl-aud-h">Same words. Same voice.<br />Three different stories.</h2>
-          <p className="wl-line" aria-hidden="true">&ldquo;I knew you&rsquo;d come back.&rdquo;</p>
+        <section className="wrl-sec wrl-audition" aria-labelledby="wrl-aud-h">
+          <p className="wrl-eyebrow">The signature moment</p>
+          <h2 id="wrl-aud-h">Same words. Same voice.<br />Three different stories.</h2>
+          <p className="wrl-line" aria-hidden="true">&ldquo;I knew you&rsquo;d come back.&rdquo;</p>
           <p className="sr-only">One line, &ldquo;I knew you&rsquo;d come back,&rdquo; performed in three contexts.</p>
           <ContextAudition takes={media.takes} />
-          <p className="wl-honest">These are directed performances: our team directed each take from the context on its card. Story-aware direction by Narrative Intelligence is still in testing, and isn&rsquo;t what you&rsquo;re hearing here.</p>
+          <p className="wrl-honest">These are directed performances: our team directed each take from the context on its card. Story-aware direction by Narrative Intelligence is still in testing, and isn&rsquo;t what you&rsquo;re hearing here.</p>
         </section>
 
-        <section className="wl-sec" aria-labelledby="wl-journey-h">
-          <p className="wl-eyebrow">Your script, start to premiere</p>
-          <h2 id="wl-journey-h">Write. Cast. Direct. Listen. Refine.</h2>
-          <ol className="wl-journey" role="list">
+        <section className="wrl-sec" aria-labelledby="wrl-journey-h">
+          <p className="wrl-eyebrow">Your script, start to premiere</p>
+          <h2 id="wrl-journey-h">Write. Cast. Direct. Listen. Refine.</h2>
+          <ol className="wrl-journey" role="list">
             {JOURNEY.map((s, k) => (
-              <li key={s.name} className="wl-stepcard">
-                <div className="wl-art" aria-hidden="true">{s.art}</div>
-                <div className="wl-stepbody">
-                  <span className="wl-num">{String(k + 1).padStart(2, '0')}</span>
+              <li key={s.name} className="wrl-stepcard">
+                <div className="wrl-art" aria-hidden="true">{s.art}</div>
+                <div className="wrl-stepbody">
+                  <span className="wrl-num">{String(k + 1).padStart(2, '0')}</span>
                   <h3>{s.name}</h3>
-                  <p><span className="wl-tag today">Today</span> {s.today}</p>
-                  {s.coming ? <p className="wl-coming"><span className="wl-tag soon">Coming</span> {s.coming}</p> : null}
+                  <p><span className="wrl-tag is-today">Today</span> {s.today}</p>
+                  {s.coming ? <p className="wrl-coming"><span className="wrl-tag is-soon">Coming</span> {s.coming}</p> : null}
                 </div>
               </li>
             ))}
           </ol>
         </section>
 
-        <section className="wl-sec wl-trust" aria-labelledby="wl-trust-h">
-          <div className="wl-trust-head">
-            <p className="wl-eyebrow">What you get</p>
-            <h2 id="wl-trust-h">Your story stays yours.</h2>
+        <section className="wrl-sec wrl-trust" aria-labelledby="wrl-trust-h">
+          <div className="wrl-trust-head">
+            <p className="wrl-eyebrow">What you get</p>
+            <h2 id="wrl-trust-h">Your story stays yours.</h2>
           </div>
-          <ul className="wl-promises" role="list">
+          <ul className="wrl-promises" role="list">
             {PROMISES.map((p) => <li key={p.t}><b>{p.t}</b><span>{p.d}</span></li>)}
           </ul>
-          <ul className="wl-plans" role="list" aria-label="Plans">
+          <ul className="wrl-plans" role="list" aria-label="Plans">
             {PLANS.map((p) => <li key={p.name}><b>{p.name}</b><span>{p.d}</span></li>)}
           </ul>
-          <p className="wl-small">Every writer starts on Tier 1. Move up from your shelf whenever you need more room.</p>
+          <p className="wrl-small">Every writer starts on Tier 1. Move up from your shelf whenever you need more room.</p>
         </section>
 
-        <section className="wl-sec wl-access" id="access" aria-labelledby="wl-access-h" tabIndex={-1}>
-          <h2 id="wl-access-h">Your story is waiting to be heard.</h2>
+        <section className="wrl-sec wrl-access" id="access" aria-labelledby="wrl-access-h" tabIndex={-1}>
+          <h2 id="wrl-access-h">Your story is waiting to be heard.</h2>
           <JoinCard />
         </section>
 
-        <p className="wl-close"><Wordmark size={40} /> <span>Just Knows.</span></p>
+        <p className="wrl-close"><Wordmark size={40} /> <span>Just Knows.</span></p>
       </main>
 
-      <footer className="wl-foot">
+      <footer className="wrl-foot">
         <span>© Genesis Secure Solutions LLC</span>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
