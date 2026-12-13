@@ -60,11 +60,14 @@ export function roomSource(m: RoomManifest): { key: string; type: string; name: 
 }
 
 /** Content-Disposition for a download keeping the original filename (ASCII fallback + RFC 5987 UTF-8). */
-export function attachmentHeader(name: string): string {
+export function attachmentHeader(name: string, disposition: 'attachment' | 'inline' = 'attachment'): string {
   const clean = name.replace(/[\r\n"/\\]+/g, ' ').replace(/[\x00-\x1f\x7f]/g, '').replace(/\s+/g, ' ').trim() || 'script';
   const ascii = clean.replace(/[^\x20-\x7e]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
+  return `${disposition}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(clean)}`;
 }
+
+/** Types a browser can show in a page (read here / open in a new window); anything else is download-only. */
+export const VIEWABLE_SOURCE = (type: string) => /^(application\/pdf|text\/plain)\b/i.test(type);
 
 export type AccessDoc = { schema: 'writers.access/1'; rooms: { roomId: string; emails: string[] }[] };
 

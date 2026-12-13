@@ -1,7 +1,7 @@
 // Writer's Room (pilot) request handlers for /api/writers/{media,state,upload,inbox}, with their I/O injected so the
 // plain-Node tests (scripts/test-writers.mts) exercise the real auth, allowlist, Range, validation and receipt paths on
 // synthetic data. The route files only wire lib/writers-deps.ts. No server-only imports here.
-import { WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, attachmentHeader, inboxReceiptKey, inboxSourceKey, listedPaths, mediaKey, roomSource, ROOM_ID, type RoomManifest } from './writers-core.ts';
+import { WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, attachmentHeader, VIEWABLE_SOURCE, inboxReceiptKey, inboxSourceKey, listedPaths, mediaKey, roomSource, ROOM_ID, type RoomManifest } from './writers-core.ts';
 import type { Viewer } from './session.ts';
 import { displayName, labelState } from './writers-share.ts';
 
@@ -246,7 +246,8 @@ export async function sourceGET(req: Request, d: Deps): Promise<Response> {
   if (!s) return ERR(404, 'not found');
   const res = await d.blob(s.key, null).catch(() => null);
   if (!res || res.statusCode !== 200 || !res.stream) return ERR(404, 'not found');
-  const headers = new Headers({ 'content-type': s.type, 'content-disposition': attachmentHeader(s.name), 'cache-control': 'private, no-store',
+  const view = new URL(req.url).searchParams.get('view') === '1' && VIEWABLE_SOURCE(s.type);   // read in the page / a new window
+  const headers = new Headers({ 'content-type': s.type, 'content-disposition': attachmentHeader(s.name, view ? 'inline' : 'attachment'), 'cache-control': 'private, no-store',
     'x-content-type-options': 'nosniff', 'x-robots-tag': 'noindex' });
   const len = res.headers.get('content-length');
   if (len) headers.set('content-length', len);

@@ -31,7 +31,7 @@ import { readShares, isReviewer, roleRule, canEditRole, canDownloadRule, roomSha
 import {
   bibleCtx, sceneBlocks, measureCast, measuredLine, quoteIn, normQuote, validateBible, identityTerm, isSlop, scrub, applyEdit, answerQuestion, mergeRebuild,
   readHead, claimBuild, effectiveBuild, nextLabel, appendVersion, validateBibleAction, rowsToScenes, seedFromProfiles, undoTarget,
-  BIBLE_STALE_MS, BIBLE_CAP_MSG, BIBLE_VERSIONS_CAP, BIBLE_HEAD_KEY, BIBLE_USAGE_KEY, type Bible, type BibleCharacter, type BibleHead,
+  characterSchema, BIBLE_STALE_MS, BIBLE_CAP_MSG, BIBLE_VERSIONS_CAP, BIBLE_HEAD_KEY, BIBLE_USAGE_KEY, type Bible, type BibleCharacter, type BibleHead,
 } from '../lib/writers-bible.ts';
 import { bibleGET, biblePOST, runBibleBuild, type BibleCall, type BibleDeps } from '../lib/writers-bible-handlers.ts';
 
@@ -209,6 +209,11 @@ check((await mediaGET(new Request(U('media', `r=${ROOM}&f=read/full.m4a`)), deps
     && srcKey === `writers/rooms/${ROOM}/media/source/My_Play_v3.pdf` && ok.headers.get('x-blob-url') === null && (await ok.text()) === '%PDF-1.7', 'source: the writer downloads the exact file, private no-store, blob URL hidden');
   check(cd.startsWith('attachment; filename="My Play v3 _n_code.pdf"') && cd.includes("filename*=UTF-8''My%20Play%20v3%20%C3%BCn%C3%AFcode.pdf"), 'source: attachment keeps the original filename (quotes scrubbed, UTF-8 form)');
   check((await sourceGET(S(), sdeps(staff))).status === 200, 'source: staff may download');
+  const inl = await sourceGET(S(`r=${ROOM}&view=1`), sdeps(writer));
+  check(inl.status === 200 && (inl.headers.get('content-disposition') ?? '').startsWith('inline; filename=') && inl.headers.get('cache-control') === 'private, no-store', 'source: view=1 reads a PDF inline (in the drawer / a new window), still private no-store');
+  check((await sourceGET(S(`r=${ROOM}&view=1`), sdeps(writer, { canDownload: async () => false }))).status === 403, 'source: view=1 obeys downloads-off too');
+  const MF = { ...MS, source: { ...MS.source!, path: 'source/My_Play.fdx', name: 'My Play.fdx' } } as RoomManifest;
+  check(((await sourceGET(S(`r=${ROOM}&view=1`), sdeps(writer, { manifest: async () => MF }))).headers.get('content-disposition') ?? '').startsWith('attachment;'), 'source: view=1 on a type a browser cannot show stays a download');
   check((await sourceGET(S(), sdeps(writer, { canDownload: async () => false }))).status === 403, 'source: downloads switched off -> 403');
   check((await sourceGET(S(), deps(writer))).status === 404, 'source: a room with no original -> 404 (the room shows "will appear here")');
   check((await mediaGET(new Request(U('media', `r=${ROOM}&f=source/My_Play_v3.pdf`)), sdeps(writer))).status === 404, 'source: never served inline by the media route');
@@ -1062,12 +1067,17 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const jobs: (() => Promise<void>)[] = [];
   const calls: string[] = [];
   let failPages = false;
+  {
+    const cs = characterSchema(['a'], ['a', 'b']) as Record<string, unknown>;
+    const js = JSON.stringify(cs);
+    check(!!cs.$defs && js.length < 4000 && !js.includes('"enum":["a"'), `bible: the character-pass schema stays compact ($defs, no id enums; ${js.length} chars) so the structured-output grammar accepts it`);
+  }
   const fakeCall: BibleCall = async (x) => {
     calls.push(x.pass);
     const usage = { pass: x.pass, model: 'm', served_by: 'm', input_tokens: 1000, output_tokens: 500, usd_est: 0.014, seconds: 1 };
     if (x.pass === 'spine') return { raw: { story: raw.story, characters: [{ id: 'ava', role: 'main', turning_points: [{ scene: 3, want: 'To save the shop', obstacle: 'The debt', choice: 'Rips the invitation', consequence: 'She lets the old wedding go', quote: 'rips the wedding invitation' }] }, { id: 'jo_b', role: 'supporting', turning_points: [] }], open_questions: raw.open_questions }, usage };
     if (failPages) throw new Error('boom');
-    const ids = (((x.schema as any).properties.characters.items.properties.id.enum) as string[]);
+    const ids = [...x.user.split('Write one entry for each of these characters only')[1].split('The scenes they are in')[0].matchAll(/^- ([a-z0-9_]+): /gm)].map((m) => m[1]);
     return { raw: { characters: raw.characters.filter((c) => ids.includes(c.id)) }, usage };
   };
   const bdeps = (v: Viewer | null): BibleDeps => ({

@@ -861,19 +861,28 @@ export function spineSchema(ids: string[]) {
   };
 }
 
-export function characterSchema(batchIds: string[], allIds: string[]) {
+export function characterSchema(_batchIds: string[], _allIds: string[]) {
+  // Kept deliberately small: the structured-output grammar has a size limit, so shared shapes live in $defs and ids are
+  // plain strings (the validator drops any id that is not in this batch / this cast).
+  const ref = (n: string) => ({ $ref: `#/$defs/${n}` });
+  const arr = (n: string) => ({ type: 'array', items: ref(n) });
   return {
+    $defs: {
+      cite: { type: 'object', additionalProperties: false, required: ['scene', 'quote'], properties: { scene: I, quote: S } },
+      claim: { type: 'object', additionalProperties: false, required: ['text', 'kind', 'ev'], properties: { text: S, kind: { type: 'string', enum: ['on_page', 'our_reading'] }, ev: arr('cite') } },
+      claimD: { type: 'object', additionalProperties: false, required: ['text', 'kind', 'ev', 'distinct'], properties: { text: S, kind: { type: 'string', enum: ['on_page', 'our_reading'] }, ev: arr('cite'), distinct: S } },
+    },
     type: 'object', additionalProperties: false, required: ['characters'],
     properties: { characters: { type: 'array', items: { type: 'object', additionalProperties: false,
       required: ['id', 'summary', 'speech', 'arc', 'relationships', 'knows_hides', 'palette', 'questions', 'suggestions'],
       properties: {
-        id: { type: 'string', enum: batchIds },
-        summary: claimDS,
-        speech: { type: 'object', additionalProperties: false, required: ['register', 'rhythm', 'tells'], properties: { register: claimDS, rhythm: claimDS, tells: claimDS } },
-        arc: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['from', 'to', 'state'], properties: { from: I, to: I, state: claimS } } },
-        relationships: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['with', 'text', 'turns_at'], properties: { with: { type: 'string', enum: allIds }, text: claimS, turns_at: I } } },
+        id: S,
+        summary: arr('claimD'),
+        speech: { type: 'object', additionalProperties: false, required: ['register', 'rhythm', 'tells'], properties: { register: arr('claimD'), rhythm: arr('claimD'), tells: arr('claimD') } },
+        arc: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['from', 'to', 'state'], properties: { from: I, to: I, state: arr('claim') } } },
+        relationships: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['with', 'text', 'turns_at'], properties: { with: S, text: arr('claim'), turns_at: I } } },
         knows_hides: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kind', 'text', 'from_scene', 'revealed_scene', 'ev'],
-          properties: { kind: { type: 'string', enum: ['hides', 'knows', 'false_belief'] }, text: S, from_scene: I, revealed_scene: I, ev: citeS } } },
+          properties: { kind: { type: 'string', enum: ['hides', 'knows', 'false_belief'] }, text: S, from_scene: I, revealed_scene: I, ev: arr('cite') } } },
         palette: { type: 'array', items: S },
         questions: { type: 'array', items: S },
         suggestions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['scene', 'text'], properties: { scene: I, text: S } } },
@@ -934,7 +943,7 @@ export function characterPrompt(ctx: BibleCtx, ids: string[], spine: SpineOut | 
   }).join('\n');
   return `PASS 2 of 2: character pages.\nKind: ${kind}\n\nThe whole cast (id: display name), for relationships:\n${cast}\n\n` +
     (spine ? `The story spine from pass 1: ${JSON.stringify(spine.story).slice(0, 4000)}\n\n` : '') +
-    `Write one entry for each of these characters only:\n${mine}\n\n` +
+    `Write one entry for each of these characters only, with "id" exactly as listed; in relationships, "with" is an id from the cast list:\n${mine}\n\n` +
     `For each: summary (2-4 evidenced sentences, each naming a concrete person, place or event), speech register/rhythm/tells (grounded in the measured numbers and their own words), ` +
     `arc phases built from the turning points (scene ranges, no future knowledge inside a phase), directed relationships toward the people who matter to them, knows_hides, ` +
     `a delivery palette of 5-10 single words, up to 4 questions only the writer can answer, and up to 3 suggestions (where the script could deepen them, each with a scene).\n\n` +

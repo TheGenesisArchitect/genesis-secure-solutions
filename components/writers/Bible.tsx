@@ -147,16 +147,22 @@ function CharacterCard({ c, title, onSave, onAnswer }: {
   const words = measuredLine(c.speech.measured);
   const rels = Object.entries(c.relationships);
   const open = c.questions.filter((q) => !q.answer).length;
+  const first = top[0]?.text ?? '';
+  const teaser = first.length > 150 ? `${first.slice(0, 147).replace(/\s+\S*$/, '')}…` : first;
   const F = (label: string, field: string, text: string, node: ReactNode, hint?: string) => (
     <Field label={label} field={field} charId={c.id} text={text} edited={!!ed[field]} onSave={onSave} hint={hint}>{node}</Field>
   );
   return (
-    <article className="wr-bib-card" aria-labelledby={`wr-bib-${c.id}`}>
-      <header>
-        <h3 id={`wr-bib-${c.id}`}>{c.name}</h3>
-        {c.role ? <span className="wr-tag">{c.role === 'main' ? 'Lead' : c.role === 'supporting' ? 'Supporting' : 'Featured'}</span> : null}
-        {open ? <span className="wr-bib-badge">{open} {open === 1 ? 'question' : 'questions'} for you</span> : null}
-      </header>
+    <details className="wr-bib-card" id={`wr-bib-card-${c.id}`}>
+      <summary className="wr-bib-sum">
+        <span className="wr-bib-sumrow">
+          <h3 id={`wr-bib-${c.id}`}>{c.name}</h3>
+          {c.role ? <span className="wr-tag">{c.role === 'main' ? 'Lead' : c.role === 'supporting' ? 'Supporting' : 'Featured'}</span> : null}
+          {open ? <span className="wr-bib-badge">{open} {open === 1 ? 'question' : 'questions'} for you</span> : null}
+          <span className="wr-bib-chev" aria-hidden="true" />
+        </span>
+        {teaser ? <span className="wr-bib-teaser">{teaser}</span> : null}
+      </summary>
       <dl className="wr-bib-dl">
         {F('Who they are', 'summary', prose(c.summary), top.length ? <p><Claims list={top} title={title} /></p> : <p className="wr-muted">Not written yet.</p>)}
       </dl>
@@ -237,7 +243,7 @@ function CharacterCard({ c, title, onSave, onAnswer }: {
           </button>
         ))}</p>
       ) : null}
-    </article>
+    </details>
   );
 }
 
@@ -287,13 +293,56 @@ function asText(v: BibleView, m: RoomManifest): string {
   return out.join('\n');
 }
 
-export function Bible({ m, initial, readOnly = false }: { m: RoomManifest; initial: BibleView | null; readOnly?: boolean }) {
+export type ScriptFile = { name: string; bytes: number | null; viewable: boolean; canDownload: boolean } | null;
+
+const fileSize = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b} bytes`);
+
+/** The original script inside the drawer: read it right here, open it in its own window, or download it. */
+function ScriptReader({ roomId, f }: { roomId: string; f: NonNullable<ScriptFile> }) {
+  const [reading, setReading] = useState(false);
+  const base = `/api/writers/source?r=${encodeURIComponent(roomId)}`;
+  return (
+    <div className="wr-bib-script">
+      <div className="wr-bib-script-row">
+        <div className="wr-files-what">
+          <span className="wr-eyebrow">Your script</span>
+          <b>{f.name}</b>
+          <span className="wr-muted">{f.bytes ? `${fileSize(f.bytes)} · ` : ''}exactly as you sent it</span>
+        </div>
+        {f.canDownload ? (
+          <div className="wr-bib-row">
+            {f.viewable ? <button type="button" className="wr-btn primary small" aria-expanded={reading} aria-controls="wr-bib-script-view" onClick={() => setReading(!reading)}>{reading ? 'Close the script' : 'Read here'}</button> : null}
+            {f.viewable ? <a className="wr-btn ghost small" href={`${base}&view=1`} target="_blank" rel="noopener">Open in a new window</a> : null}
+            <a className="wr-btn ghost small" href={base} download>Download</a>
+          </div>
+        ) : <p className="wr-muted" style={{ margin: 0 }}>The writer has turned downloads off for this room.</p>}
+      </div>
+      {reading && f.canDownload && f.viewable ? (
+        <iframe id="wr-bib-script-view" className="wr-bib-script-view" src={`${base}&view=1`} title={`${f.name}, the original script`} />
+      ) : null}
+    </div>
+  );
+}
+
+export function Bible({ m, initial, readOnly = false, script = null }: { m: RoomManifest; initial: BibleView | null; readOnly?: boolean; script?: ScriptFile }) {
   const [v, setV] = useState<BibleView | null>(initial);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [drawer, setDrawer] = useState(false);
   const live = useRef(true);
+  const drawerKey = `wr-bible-open:${m.roomId}`;
+  useEffect(() => {
+    try { if (localStorage.getItem(drawerKey) === '1') setDrawer(true); } catch { /* private mode */ }
+    const fromLink = () => { if (location.hash === '#wr-bible') setDrawer(true); };
+    fromLink();
+    window.addEventListener('hashchange', fromLink);
+    const openIt = () => setDrawer(true);
+    window.addEventListener('wr:open-bible', openIt);
+    return () => { window.removeEventListener('hashchange', fromLink); window.removeEventListener('wr:open-bible', openIt); };
+  }, [drawerKey]);
+  const toggle = (next: boolean) => { setDrawer(next); try { localStorage.setItem(drawerKey, next ? '1' : '0'); } catch { /* ignore */ } };
   const titles = useMemo(() => new Map(m.scenes.map((s) => [s.n, s.title])), [m.scenes]);
   const title = useCallback((n: number) => titles.get(n), [titles]);
 
@@ -306,6 +355,7 @@ export function Bible({ m, initial, readOnly = false }: { m: RoomManifest; initi
 
   useEffect(() => { live.current = true; refresh(); return () => { live.current = false; }; }, [refresh]);
   const building = v?.build?.state === 'building';
+  useEffect(() => { if (building) setDrawer(true); }, [building]);
   useEffect(() => {
     if (!building) return;
     const t = setInterval(refresh, 3000);
@@ -349,6 +399,10 @@ export function Bible({ m, initial, readOnly = false }: { m: RoomManifest; initi
     if (r.ok) setChanged(true); else setErr(r.error);
   }
   function print() {
+    setDrawer(true);
+    setTimeout(printNow, 50);
+  }
+  function printNow() {
     const root = document.getElementById('wr-bible');
     root?.querySelectorAll('details').forEach((d) => { d.open = true; });
     document.body.classList.add('wr-printing-bible');
@@ -375,17 +429,24 @@ export function Bible({ m, initial, readOnly = false }: { m: RoomManifest; initi
   const failed = build_?.state === 'failed';
   const last = v?.versions[v.versions.length - 1];
   const chars = b ? m.characters.map((c) => b.characters[c.id]).filter((c): c is BibleCharacter => !!c) : [];
+  const qOpen = b ? chars.reduce((a, c) => a + c.questions.filter((q) => !q.answer).length, 0) + b.open_questions.filter((q) => !q.answer).length : 0;
 
   return (
     <ReadOnly.Provider value={readOnly}>
     <section className="wr-card wr-bible" aria-labelledby="wr-bible-h" id="wr-bible">
-      <div className="wr-head">
-        <div>
-          <p className="wr-eyebrow">Your asset</p>
-          <h2 id="wr-bible-h">Character Bible</h2>
-        </div>
-        {b ? <span className="mono wr-muted">Version {b.version}{last ? ` · ${last.kind === 'build' ? 'built' : last.kind === 'seed' ? 'prepared by the studio' : last.kind === 'restore' ? 'restored' : 'your change'}` : ''}</span> : null}
-      </div>
+      <button type="button" className="wr-bib-drawer" aria-expanded={drawer} aria-controls="wr-bible-body" onClick={() => toggle(!drawer)}>
+        <span className="wr-bib-drawer-t">
+          <span className="wr-eyebrow">{script ? 'Your script and its people' : 'Your asset'}</span>
+          <h2 id="wr-bible-h">{script ? 'Script & Character Bible' : 'Character Bible'}</h2>
+          <span className="wr-bib-drawer-sub">{b
+            ? `${chars.length} ${chars.length === 1 ? 'character' : 'characters'}${qOpen ? ` · ${qOpen} ${qOpen === 1 ? 'question' : 'questions'} for you` : ''} · Version ${b.version}${last ? ` · ${last.kind === 'build' ? 'built from your pages' : last.kind === 'seed' ? 'prepared by the studio' : last.kind === 'restore' ? 'restored' : 'with your changes'}` : ''}`
+            : building ? 'Building now…' : 'Not built yet'}</span>
+        </span>
+        <span className="wr-bib-drawer-cta">{drawer ? 'Close' : b ? 'Open' : 'Start'}<span className="wr-bib-chev" aria-hidden="true" /></span>
+      </button>
+      <div id="wr-bible-body" className="wr-bib-body" hidden={!drawer}>
+      {script ? <ScriptReader roomId={m.roomId} f={script} /> : null}
+      {script ? <h3 className="wr-bib-subhead">Character Bible</h3> : null}
 
       {!b && !building ? (
         <div className="wr-bib-empty">
@@ -426,6 +487,7 @@ export function Bible({ m, initial, readOnly = false }: { m: RoomManifest; initi
           <p className="wr-muted" style={{ margin: 0, fontSize: 13 }}>Suggestions only: nothing here changes your script. Each line cites the scenes it comes from; tap a scene to hear it.</p>
         </>
       ) : null}
+      </div>
     </section>
     </ReadOnly.Provider>
   );
