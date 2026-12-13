@@ -23,11 +23,10 @@ export function previewParam(v: string | string[] | undefined): boolean {
   return (Array.isArray(v) ? v[0] : v) === '1';
 }
 
-/** Where /writers/enter sends someone who just signed in through /writers/join: anyone with another home (staff,
- *  agencies, networks, Client Workspace members) goes through /go to their normal home; a writer with no other home
- *  lands on their shelf. `home` is homeFor(viewer). */
-export function afterJoin(home: string): '/writers' | '/go' {
-  return home.startsWith('/signin') ? '/writers' : '/go';
+/** Where /writers/enter sends someone who just signed in through /writers/join: staff go through /go to their normal
+ *  home (the console); everyone else, writers included, lands on the Writer's Room shelf, as before. */
+export function afterJoin(staff: boolean): '/writers' | '/go' {
+  return staff ? '/go' : '/writers';
 }
 
 /** The emailed button and the code step both hand off here (inside /writers, so safeNext accepts it). */

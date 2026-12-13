@@ -635,12 +635,12 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(E(true, true, false, false) === 'shelf' && E(true, true, true, false) === 'shelf', 'landing: staff without ?preview=1 -> the shelf');
   check(landingFlagOn('on') && landingFlagOn(' ON ') && !landingFlagOn('1') && !landingFlagOn('true') && !landingFlagOn('') && !landingFlagOn(undefined) && !landingFlagOn('off'), 'landing flag: only "on" turns it on (instant rollback = unset / off)');
   check(previewParam('1') && previewParam(['1', '0']) && !previewParam('true') && !previewParam(undefined) && !previewParam(['0', '1']), 'preview param: exactly ?preview=1');
-  // sign-in hand-off: staff and other homes -> /go; writers with no other home -> /writers
+  // sign-in hand-off: staff -> /go; everyone else -> /writers
   const staffV = { userId: 's', email: 'staff@example.test', staff: { role: 'admin', name: 'S' }, memberships: [], networks: [] } as unknown as Viewer;
   const agencyV = { userId: 'a', email: 'agent@example.test', staff: null, memberships: [{ slug: 'acme' }], networks: [] } as unknown as Viewer;
   const writerV = { userId: 'w', email: 'writer@example.test', staff: null, memberships: [], networks: [] } as unknown as Viewer;
-  check(afterJoin(homeFor(staffV)) === '/go' && afterJoin(homeFor(agencyV)) === '/go', 'join hand-off: staff / agency signing in via /writers/join -> /go (their normal home), not the shelf');
-  check(afterJoin(homeFor(writerV)) === '/writers', 'join hand-off: a writer with no other home -> /writers');
+  check(afterJoin(!!staffV.staff) === '/go', 'join hand-off: staff signing in via /writers/join -> /go (their normal home), not the shelf');
+  check(afterJoin(!!writerV.staff) === '/writers' && afterJoin(!!agencyV.staff) === '/writers', 'join hand-off: writers (and anyone else who is not staff) -> /writers, as before');
   check(safeNext(JOIN_LANDING) === '/writers/enter' && safeNext(encodeURIComponent(JOIN_LANDING)) === '/writers/enter', 'join hand-off: /writers/enter passes safeNext (emailed button + code step)');
   const nc = readFileSync(new URL('../next.config.ts', import.meta.url), 'utf8');
   check(/source: '\/writers-room', destination: '\/writers', permanent: true/.test(nc) && /source: '\/writers-room\/:path\*', destination: '\/writers', permanent: true/.test(nc), 'redirect: /writers-room (and below) -> /writers, permanent (308)');
