@@ -323,3 +323,5 @@
 .wr-join-row .btn[disabled]{opacity:.55;cursor:not-allowed}
 .wr-join-points{margin:4px 0 0;padding:14px 0 0 18px;border-top:1px solid var(--wr-edge);display:flex;flex-direction:column;gap:4px;color:#a3a8b3;font-size:13.5px}
 @media (max-width:640px){.wr-shelf-actions{width:100%}.wr-shelf-actions .wr-btn{flex:1}.wr-projects{grid-template-columns:1fr}}
+.wr-top-actions{display:flex;align-items:center;gap:10px}
+.wr-top-actions form{margin:0}

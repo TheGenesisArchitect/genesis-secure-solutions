@@ -14,7 +14,13 @@ export function WritersHeader({ current, label, staff }: { current: 'dashboard' 
         <Link href="/writers/upload" aria-current={current === 'upload' ? 'page' : undefined}>Submit a script</Link>
         {staff ? <Link href="/console/writers">Production (team)</Link> : null}
       </nav>
-      {current !== 'upload' ? <Link href="/writers/upload" className="wr-btn primary small">+ Submit a script</Link> : null}
+      <div className="wr-top-actions">
+        {current !== 'upload' ? <Link href="/writers/upload" className="wr-btn primary small">+ Submit a script</Link> : null}
+        <form action="/auth/signout" method="post">
+          <input type="hidden" name="to" value="/writers/join" />
+          <button type="submit" className="wr-btn ghost small">Sign out</button>
+        </form>
+      </div>
     </header>
   );
 }
