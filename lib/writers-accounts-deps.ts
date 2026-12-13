@@ -13,7 +13,7 @@ import { recordServerEvent } from '@/lib/writers-events';
 import { directionKey, type StoredDirection } from '@/lib/writers-direction';
 import { directClaude } from '@/lib/writers-direct-claude';
 
-async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
+export async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
   try {
     const r = await get(key, { access: 'private', useCache: false });
     if (!r || r.statusCode !== 200 || !r.stream) return null;
@@ -26,7 +26,7 @@ async function readJson(key: string): Promise<{ json: unknown; etag: string } | 
 
 /** create-only (etag null) or conditional overwrite (ifMatch). Any refusal is reported as 'conflict' after a re-read
  *  confirms the blob exists / changed; other failures throw. */
-async function writeJson(key: string, value: unknown, etag: string | null): Promise<'ok' | 'conflict'> {
+export async function writeJson(key: string, value: unknown, etag: string | null): Promise<'ok' | 'conflict'> {
   try {
     await put(key, JSON.stringify(value, null, 2), {
       access: 'private', contentType: 'application/json', addRandomSuffix: false,

@@ -6,7 +6,11 @@ import {
   DIRECT_MAX_TOKENS, DIRECT_MODEL, DIRECT_SYSTEM, directSchema, directUserPrompt, usdEst, type DirectInput, type DirectUsage,
 } from '@/lib/writers-direction';
 
-export async function directClaude(x: DirectInput): Promise<{ raw: unknown | null; usage: DirectUsage }> {
+/** `opts` exists for the staff-only bench (lib/writers-bench.ts): the SAME call with the production prompt plus a frozen test
+ *  addendum and the production schema plus test-only fields. Production callers pass nothing and get exactly the old call. */
+export type DirectOpts = { system?: string; schema?: Record<string, unknown> };
+
+export async function directClaude(x: DirectInput, opts: DirectOpts = {}): Promise<{ raw: unknown | null; usage: DirectUsage }> {
   const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim();
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not set');
   // maxRetries 2 + a 12 min timeout keep a slow call inside the route's 800 s budget
@@ -14,10 +18,10 @@ export async function directClaude(x: DirectInput): Promise<{ raw: unknown | nul
   const stream = client.beta.messages.stream({
     model: DIRECT_MODEL,
     max_tokens: DIRECT_MAX_TOKENS,
-    system: DIRECT_SYSTEM,
+    system: opts.system ?? DIRECT_SYSTEM,
     messages: [{ role: 'user', content: directUserPrompt(x) }],
     thinking: { type: 'adaptive' },
-    output_config: { effort: 'high', format: { type: 'json_schema', schema: directSchema(x.roles.map((r) => r.id)) } },
+    output_config: { effort: 'high', format: { type: 'json_schema', schema: opts.schema ?? directSchema(x.roles.map((r) => r.id)) } },
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
   });
