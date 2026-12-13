@@ -2,12 +2,13 @@
 // Account documents are written with ETag ifMatch; email pointers and jobs are create-only (allowOverwrite: false).
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { del, get, list, put, BlobPreconditionFailedError } from '@vercel/blob';
-import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { del, get, issueSignedToken, list, presignUrl, put, BlobPreconditionFailedError } from '@vercel/blob';
+import { generateClientTokenFromReadWriteToken, handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { getViewer } from '@/lib/session';
 import { manifestKey } from '@/lib/writers-core';
-import { accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account } from '@/lib/writers-accounts';
+import { JOB_ID, accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account, type Job } from '@/lib/writers-accounts';
 import { accountForEmail, type AccountDeps, type Stored } from '@/lib/writers-account-handlers';
+import type { WorkerDeps } from '@/lib/writers-worker';
 
 async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
   try {
@@ -107,3 +108,34 @@ export async function jobStatus(jobId: string): Promise<string | null> {
   const s = r && r.json && typeof r.json === 'object' ? (r.json as { status?: unknown }).status : null;
   return typeof s === 'string' ? s : null;
 }
+
+/** The cloud worker endpoint's I/O: job docs with ETag ifMatch (same readJson weak-ETag strip), a signed GET for the
+ *  source and one client upload token per room object. The pod never sees BLOB_READ_WRITE_TOKEN. */
+export const workerDeps: WorkerDeps = {
+  ...accountDeps,
+  // WRITERS_WORKER_TOKEN: the cloud worker's shared secret (>= 24 chars). Unset by default = every call refused.
+  workerToken: () => process.env.WRITERS_WORKER_TOKEN || undefined,
+  readJob: async (jobId) => {
+    const r = await readJson(jobKey(jobId));
+    const j = r?.json as Job | undefined;
+    return r && j && j.schema === 'writers.job/1' && j.jobId === jobId ? { value: j, etag: r.etag } : null;
+  },
+  writeJob: (job, etag) => writeJson(jobKey(job.jobId), job, etag),
+  listJobIds: async () => {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await list({ prefix: 'writers/queue/', cursor, limit: 1000 });
+      for (const b of page.blobs) { const id = b.pathname.slice('writers/queue/'.length, -'.json'.length); if (b.pathname.endsWith('.json') && JOB_ID.test(id)) ids.push(id); }
+      cursor = page.hasMore ? page.cursor : undefined;
+    } while (cursor);
+    return ids;
+  },
+  signGet: async (pathname, validUntil) => {
+    const st = await issueSignedToken({ pathname, operations: ['get'], validUntil });
+    return (await presignUrl(st, { operation: 'get', pathname, access: 'private', useCache: false })).presignedUrl;
+  },
+  uploadToken: (pathname, o) => generateClientTokenFromReadWriteToken({
+    pathname, allowedContentTypes: [o.contentType], maximumSizeInBytes: o.maximumSizeInBytes, validUntil: o.validUntil, addRandomSuffix: false, allowOverwrite: true,
+  }),
+};

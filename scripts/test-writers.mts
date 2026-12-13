@@ -14,6 +14,8 @@ import {
 } from '../lib/writers-accounts.ts';
 import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, reviewPOST, ensureAccount, accountForEmail, type AccountDeps, type TokenOptions } from '../lib/writers-account-handlers.ts';
 import { signUpCore, verifyCore, type SignupDeps } from '../lib/writers-signup-core.ts';
+import { workerPOST, roomObjectPath, advanceProject, claimJob, WORKER_STEPS, MAX_ATTEMPTS, type WorkerDeps } from '../lib/writers-worker.ts';
+import { JOB_LABEL, JOB_STATUSES, STEP_IDS } from '../lib/writers-accounts.ts';
 import { homeFor } from '../lib/home.ts';
 import { readFileSync } from 'node:fs';
 
@@ -504,6 +506,118 @@ const multi = new TextEncoder().encode('INT. CAFÉ – DAY ' + 'é'.repeat(3000)
 check(checkSourceHead('fountain', multi.subarray(0, 4096), multi.byteLength).ok, 'checkSourceHead: a UTF-8 character cut at the 4 KB sample edge is not a false refusal');
 check(parseUploadPath(pathFor(aid, PIDS[0]), aid)?.projectId === PIDS[0] && parseUploadPath(pathFor(aid, PIDS[0]), bid) === null && PROJECT_ID.test(PIDS[0]), 'parseUploadPath: own account only');
 check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo,todo', 'stepsFor: Received -> Reading -> [Casting] -> Table read -> Room ready');
+
+
+// ================================================================ cloud worker endpoint (/api/writers/worker)
+{
+  const erin = viewer('erin.writer@example.test');
+  const eid = (await ensureAccount(erin.email, ad(erin)))!.value.accountId;
+  const EP = ['eeeeeeeeeeeeeee1', 'eeeeeeeeeeeeeee2'];
+  await submit(erin, eid, EP[0], 'pdf', enc('%PDF-1.7 Bag'), 'The Bag');
+  await submit(erin, eid, EP[1], 'pdf', enc('%PDF-1.7 Lee'), 'Lee');
+  const jobDocs = new Map<string, { body: string; etag: string }>();
+  for (const j of jobs) jobDocs.set(j.jobId, { body: JSON.stringify(j), etag: `j${++etagN}` });
+  const erinJobs = jobs.filter((j) => j.accountId === eid);
+  const WTOK = 'test-worker-token-0123456789abcdefghij';
+  let workerToken: string | undefined;
+  const signed: string[] = [], upTok: { pathname: string; contentType: string; maximumSizeInBytes: number }[] = [];
+  const rooms = new Set<string>(), reviews = new Set<string>();
+  const wd = (over: Partial<WorkerDeps> = {}): WorkerDeps => ({
+    ...ad(null), workerToken: () => workerToken,
+    readJob: async (id) => { const b = jobDocs.get(id); return b ? { value: JSON.parse(b.body) as Job, etag: b.etag } : null; },
+    writeJob: async (j, etag) => { const cur = jobDocs.get(j.jobId); if (!cur || cur.etag !== etag) return 'conflict'; jobDocs.set(j.jobId, { body: JSON.stringify(j), etag: `j${++etagN}` }); return 'ok'; },
+    listJobIds: async () => [...jobDocs.keys()],
+    signGet: async (pn, until) => { signed.push(pn); return `https://signed.example/${pn}?until=${until}`; },
+    uploadToken: async (pn, o) => { upTok.push({ pathname: pn, ...o }); return `ct-${upTok.length}`; },
+    roomExists: async (r) => rooms.has(r) || r === ROOM,
+    reviewExists: async (ref) => reviews.has(ref),
+    ...over,
+  });
+  const wk = (body: Record<string, unknown>, auth: string | null = `Bearer ${WTOK}`, d = wd()) => workerPOST(new Request(W + 'worker', {
+    method: 'POST', headers: { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}) }, body: JSON.stringify(body),
+  }), d);
+  const wj = async (body: Record<string, unknown>) => { const r = await wk(body); return { status: r.status, j: await r.json() as Record<string, any> }; };
+  const jobOf = (id: string) => JSON.parse(jobDocs.get(id)!.body) as Job;
+  const erinP = async (pid: string) => (await ad(erin).readAccount(eid))!.value.projects.find((p) => p.projectId === pid)!;
+  const shelfJob = (id: string) => JOB_LABEL[jobOf(id).status];
+
+  check((await wk({ action: 'claim', worker: 'pod:a1' })).status === 503, 'WORKER: no WRITERS_WORKER_TOKEN -> every call refused (503)');
+  workerToken = WTOK;
+  check((await wk({ action: 'claim', worker: 'pod:a1' }, null)).status === 401 && (await wk({ action: 'claim', worker: 'pod:a1' }, 'Bearer nope-nope-nope-nope-nope-nope')).status === 401 && (await wk({ action: 'claim', worker: 'pod:a1' }, `Bearer ${TOKEN}`)).status === 401, 'WORKER: missing / wrong / reviewer token -> 401');
+  check((await wk({ action: 'claim', worker: 'x' })).status === 400 && (await wk({ action: 'claim', worker: 'pod:a1', jobId: '../x' })).status === 400, 'WORKER: bad worker id / job id -> 400');
+
+  const J1 = erinJobs[0].jobId, J2 = erinJobs[1].jobId;
+  const c1 = await wj({ action: 'claim', worker: 'pod:a1', jobId: J1 });
+  const L1 = c1.j.claimed?.leaseId as string;
+  check(c1.status === 200 && c1.j.claimed.attempt === 1 && /^[a-z0-9]{20}$/.test(c1.j.claimed.roomId) && /^[a-z0-9]{24}$/.test(L1) && c1.j.claimed.title === 'The Bag' && !JSON.stringify(c1.j).includes('writers/uploads') && !JSON.stringify(c1.j).includes(eid), 'claim: lease + attempt 1 + server-minted roomId; no account id or storage path to the pod');
+  check(jobOf(J1).status === 'running' && shelfJob(J1) === 'Being read now' && (await erinP(EP[0])).status === 'reading' && stepsFor('reading').map((s) => s.state).join() === (await erinP(EP[0])).steps.map((s) => s.state).join(), "claim: job 'running' (card: Being read now), shelf at Reading the script");
+  const c1b = await wj({ action: 'claim', worker: 'pod:a1', jobId: J1 });
+  check(c1b.status === 200 && c1b.j.claimed.leaseId === L1 && c1b.j.claimed.attempt === 1, 'claim: idempotent (same worker, live lease -> same lease, no new attempt)');
+  check((await wk({ action: 'claim', worker: 'pod:b2', jobId: J1 })).status === 409, 'claim: another worker while the lease is live -> 409');
+
+  // status -> shelf steps, forward only
+  const st1 = await wj({ action: 'status', jobId: J1, leaseId: L1, step: 'casting' });
+  check(st1.status === 200 && st1.j.shelf === 'casting' && (await erinP(EP[0])).steps.map((s) => s.state).join() === 'done,done,current,todo,todo', 'status casting: shelf Received -> Reading -> [Casting]');
+  check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'casting' })).status === 200 && (await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'reading' })).status === 200 && (await erinP(EP[0])).status === 'casting', 'status: repeat is a no-op; an earlier step never regresses the shelf');
+  check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'room_ready' })).status === 400 && (await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'received' })).status === 400, 'status: Room ready / Received cannot be set by the worker');
+  check(WORKER_STEPS.every((s) => (STEP_IDS as readonly string[]).includes(s)) && JOB_STATUSES.every((s) => typeof JOB_LABEL[s] === 'string' && JOB_LABEL[s].length > 0), 'status strings: every worker step is a stepsFor step; every job status has a shelf label');
+
+  // source-url
+  const su = await wj({ action: 'source-url', jobId: J1, leaseId: L1 });
+  check(su.status === 200 && signed.join() === erinJobs[0].source.pathname && su.j.sha256 === erinJobs[0].source.sha256 && Date.parse(su.j.expiresAt) - clock === 10 * 60 * 1000, 'source-url: signed GET of exactly the job source, 10 min, with its sha256');
+
+  // uploads: confined to writers/rooms/<the job room>/
+  const R1 = c1.j.claimed.roomId as string;
+  const ut = await wj({ action: 'upload-tokens', jobId: J1, leaseId: L1, files: [{ path: 'media/read/full.m4a', bytes: 140e6, contentType: 'audio/mp4' }, { path: 'manifest.json', bytes: 9000, contentType: 'application/json' }, { path: 'REVIEW.json', bytes: 900, contentType: 'application/json' }] });
+  check(ut.status === 200 && ut.j.tokens.length === 3 && upTok.every((t) => t.pathname.startsWith(`writers/rooms/${R1}/`)) && upTok[0].maximumSizeInBytes === 140e6, 'upload-tokens: one token per object, all under writers/rooms/<job roomId>/');
+  const badPaths = ['../access.json', 'media/../../x.m4a', '/media/a.m4a', 'media/a.m4a', 'state/cover.json', 'media/read/.hidden', `writers/rooms/${ROOM}/manifest.json`, 'media\\a\\b.m4a'];
+  const refused = await Promise.all(badPaths.map((p) => wk({ action: 'upload-tokens', jobId: J1, leaseId: L1, files: [{ path: p, bytes: 10, contentType: 'audio/mp4' }] }).then((r) => r.status)));
+  check(refused.every((s) => s === 400) && badPaths.every((p) => roomObjectPath(p) === null), 'upload-tokens: traversal, absolute, state/, other rooms and bare files refused');
+  check((await wk({ action: 'upload-tokens', jobId: J1, leaseId: L1, files: [{ path: 'media/x/a.exe', bytes: 10, contentType: 'application/x-msdownload' }] })).status === 400 && (await wk({ action: 'upload-tokens', jobId: J1, leaseId: L1, files: [{ path: 'manifest.json', bytes: 10, contentType: 'audio/mp4' }] })).status === 400, 'upload-tokens: only room media types; manifest must be JSON');
+
+  // room-ready: links, never releases
+  check((await wk({ action: 'room-ready', jobId: J1, leaseId: L1, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` })).status === 409, 'room-ready: refused until the manifest is uploaded');
+  rooms.add(R1); reviews.add(`writers/rooms/${R1}/REVIEW.json`);
+  check((await wk({ action: 'room-ready', jobId: J1, leaseId: L1, roomId: ROOM, verdict: 'release' })).status === 400, "room-ready: another room's id (room 001) -> 400");
+  const rr = await wj({ action: 'room-ready', jobId: J1, leaseId: L1, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` });
+  const rp = await erinP(EP[0]);
+  check(rr.status === 200 && rr.j.released === false && rp.roomId === R1 && rp.releasedAt === null && !rp.release && rp.status === 'table_read' && jobOf(J1).status === 'review' && jobOf(J1).verdict === 'release' && shelfJob(J1) === 'Final listen by our team', 'ROOM-READY: project linked to the room, NOT released (no releasedAt, no release record), shelf at Table read, job review');
+  check(!writerView((await ad(erin).readAccount(eid))!.value, clock).projects.find((p) => p.projectId === EP[0])!.released && writerView((await ad(erin).readAccount(eid))!.value, clock).projects.find((p) => p.projectId === EP[0])!.roomId === null && roomOpenRule({ staff: false, roomId: R1, accessGrant: false, account: (await ad(erin).readAccount(eid))!.value }) === false, 'ROOM-READY: the writer still cannot see or open the room');
+  const rr2 = await wj({ action: 'room-ready', jobId: J1, leaseId: L1, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` });
+  check(rr2.status === 200 && rr2.j.already === true, 'room-ready: idempotent repeat');
+  check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'table_read' })).status === 409 && (await wk({ action: 'claim', worker: 'pod:a1', jobId: J1 })).status === 409 && jobOf(J1).attempt === 1, 'a finished (review) job: no more status calls, never re-claimed, no new attempt');
+  const staffRel = await accountsPOST(jpost('accounts', { action: 'release', accountId: eid, projectId: EP[0], roomId: R1 }, staff), ad(staff, { roomExists: async (r) => rooms.has(r) }));
+  check(staffRel.status === 200 && !!(await erinP(EP[0])).releasedAt && (await erinP(EP[0])).status === 'room_ready', 'release stays with staff: their release of the linked room then opens it');
+
+  // expiry + reclaim + stale lease fencing
+  const c2 = await wj({ action: 'claim', worker: 'pod:a1' });
+  const L2 = c2.j.claimed?.leaseId as string, R2 = c2.j.claimed?.roomId as string;
+  check(c2.status === 200 && c2.j.claimed.jobId !== J1, 'claim (no jobId): takes the next queued job');
+  const J2c = c2.j.claimed.jobId as string;
+  await wk({ action: 'status', jobId: J2c, leaseId: L2, step: 'table_read' });
+  clock += 31 * 60 * 1000;
+  check((await wk({ action: 'status', jobId: J2c, leaseId: L2, step: 'table_read' })).status === 409, 'lease expired -> 409 (claim again)');
+  const c3 = await wj({ action: 'claim', worker: 'pod:b2', jobId: J2c });
+  const L3 = c3.j.claimed?.leaseId as string;
+  check(c3.status === 200 && c3.j.claimed.attempt === 2 && L3 !== L2 && c3.j.claimed.roomId === R2 && jobOf(J2c).history!.some((h) => h.event === 'reclaimed'), 'RECLAIM: an expired lease is reclaimed by a new pod (attempt 2, same roomId)');
+  const shelfBefore = (await ad(null).readAccount(jobOf(J2c).accountId))!.value.projects.find((p) => p.jobId === J2c)!.status;
+  check(shelfBefore === 'table_read', 'RECLAIM: the shelf does not regress to Reading on a reclaim');
+  check((await wk({ action: 'status', jobId: J2c, leaseId: L2, step: 'casting' })).status === 409 && (await wk({ action: 'fail', jobId: J2c, leaseId: L2, reason: 'zombie' })).status === 409 && (await wk({ action: 'upload-tokens', jobId: J2c, leaseId: L2, files: [{ path: 'manifest.json', bytes: 9, contentType: 'application/json' }] })).status === 409 && jobOf(J2c).status === 'running', 'STALE LEASE: the old pod can no longer write anything (409)');
+  const f1 = await wj({ action: 'fail', jobId: J2c, leaseId: L3, reason: 'hosted voice refused 40 lines\nin a row' });
+  check(f1.status === 200 && jobOf(J2c).status === 'failed' && jobOf(J2c).error === 'hosted voice refused 40 lines in a row' && shelfJob(J2c) === 'Held for a closer look by our team', "fail: job 'failed' with the reason (card: Held for a closer look)");
+  check(((await wj({ action: 'fail', jobId: J2c, leaseId: L3, reason: 'again' })).j.already === true) && (await wk({ action: 'claim', worker: 'pod:c3', jobId: J2c })).status === 409, 'fail: idempotent; a failed job is only re-claimed with retry:true');
+  const c4 = await wj({ action: 'claim', worker: 'pod:c3', jobId: J2c, retry: true });
+  check(c4.status === 200 && c4.j.claimed.attempt === 3 && jobOf(J2c).status === 'running' && jobOf(J2c).error === null, 'retry: a failed job runs again on attempt 3');
+  // attempts cap on unattended reclaims
+  const capped = claimJob({ ...jobOf(J2c), attempt: MAX_ATTEMPTS, lease: { id: 'x'.repeat(24), by: 'p', until: new Date(0).toISOString() } }, { worker: 'pod:z', nowMs: clock, leaseMs: 1, leaseId: 'y'.repeat(24), roomId: 'r'.repeat(20), retry: false });
+  check(!capped.ok && capped.status === 409, `claim: an expired job past ${MAX_ATTEMPTS} attempts is not reclaimed automatically`);
+  // ETag conflict on the job doc is retried, not lost
+  let conflictOnce = true;
+  const flaky = wd({ writeJob: async (j, e) => { if (conflictOnce) { conflictOnce = false; const cur = jobDocs.get(j.jobId)!; jobDocs.set(j.jobId, { ...cur, etag: `j${++etagN}` }); return 'conflict'; } return wd().writeJob(j, e); } });
+  const L4 = c4.j.claimed.leaseId as string;
+  check((await wk({ action: 'status', jobId: J2c, leaseId: L4, step: 'table_read' }, `Bearer ${WTOK}`, flaky)).status === 200 && !conflictOnce, 'job writes: an ETag conflict is re-read and retried (mutateDoc)');
+  check(typeof advanceProject((await ad(erin).readAccount(eid))!.value, 'nopenopenopenope', 'casting', clock) === 'string', 'advanceProject: unknown project refused');
+}
 
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

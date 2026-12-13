@@ -76,16 +76,41 @@ export type Account = {
   upgradeRequestedAt?: string | null;
 };
 
+/** Job status (writers/queue/<jobId>.json). 'queued' at finalize; the cloud worker (/api/writers/worker) moves it to
+ *  'running' (claimed under a lease), then 'review' (room built and linked, waiting for the team's release) or 'failed'. */
+export type JobStatus = 'queued' | 'running' | 'review' | 'failed';
+export const JOB_STATUSES: readonly JobStatus[] = ['queued', 'running', 'review', 'failed'];
+/** What the writer's card says for each job status (ProjectShelf). Every JobStatus has a label. */
+export const JOB_LABEL: Record<JobStatus, string> = {
+  queued: 'In the reading queue', running: 'Being read now', review: 'Final listen by our team', failed: 'Held for a closer look by our team',
+};
+export type JobEvent = { at: string; event: string; attempt: number; detail?: string };
+
 export type Job = {
   schema: 'writers.job/1';
   jobId: string;
   accountId: string;
   projectId: string;
-  status: 'queued';
+  status: JobStatus;
   title: string;
   format: ProjectFormat;
   source: { pathname: string; name: string; bytes: number; sha256: string; contentType: string };
   createdAt: string;
+  // ---- set by the cloud worker endpoint (absent on a freshly queued job)
+  /** claims so far (a reclaim after an expired lease adds one) */
+  attempt?: number;
+  /** the live claim: a pod holds it until `until`; every worker call must carry its id */
+  lease?: { id: string; by: string; until: string } | null;
+  /** minted by the server at the first claim and kept across attempts: uploads are confined to writers/rooms/<roomId>/ */
+  roomId?: string | null;
+  /** last shelf step the worker reported */
+  step?: StepId | null;
+  /** reviewer verdict and REVIEW.json path recorded at room-ready (the room is NOT released) */
+  verdict?: string | null;
+  reviewRef?: string | null;
+  error?: string | null;
+  updatedAt?: string;
+  history?: JobEvent[];
 };
 
 export const accountKey = (accountId: string) => `writers/accounts/${accountId}.json`;

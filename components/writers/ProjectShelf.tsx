@@ -2,10 +2,9 @@
 // status with its five steps (Received -> Reading the script -> Casting -> Table read -> Room ready), version and
 // last update. A card opens its room only after the team releases it; before that it reads "In production".
 import Link from 'next/link';
-import { FORMAT_LABEL, type WriterProjectView } from '@/lib/writers-accounts';
+import { FORMAT_LABEL, JOB_LABEL, type WriterProjectView } from '@/lib/writers-accounts';
 import { formatET } from '@/lib/writers-handlers';
 
-const JOB_LABEL: Record<string, string> = { queued: 'In the reading queue', running: 'Being read now', failed: 'Held for a closer look by our team' };
 
 export function StepTrack({ steps, id }: { steps: WriterProjectView['steps']; id: string }) {
   const cur = steps.find((s) => s.state === 'current');
@@ -39,7 +38,7 @@ export function ProjectCard({ p, job }: { p: WriterProjectView; job: string | nu
       <dl className="wr-proj-meta">
         <div><dt>Version</dt><dd>v{p.version}</dd></div>
         <div><dt>Last update</dt><dd>{updated}</dd></div>
-        {!p.released && job ? <div className="wide"><dt>Status</dt><dd>{JOB_LABEL[job] ?? 'In production'}</dd></div> : null}
+        {!p.released && job ? <div className="wide"><dt>Status</dt><dd>{(JOB_LABEL as Record<string, string>)[job] ?? 'In production'}</dd></div> : null}
       </dl>
       {p.released ? <span className="wr-proj-cta">Open the room <span aria-hidden="true">→</span></span> : null}
     </>

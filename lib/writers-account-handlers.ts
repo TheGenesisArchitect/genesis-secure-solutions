@@ -51,7 +51,7 @@ const J = (body: unknown, status = 200) => Response.json(body, { status, headers
 const ERR = (status: number, error: string, extra: Record<string, unknown> = {}) => J({ error, ...extra }, status);
 export const QUOTA_MESSAGE = 'You’ve used all 3 submissions on Tier 1. Upgrade your plan to submit another script.';
 
-async function readJsonBody(req: Request, max = 8 * 1024): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; res: Response }> {
+export async function readJsonBody(req: Request, max = 8 * 1024): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; res: Response }> {
   if (!/^application\/json\b/i.test(req.headers.get('content-type') ?? '')) return { ok: false, res: ERR(415, 'send JSON') };
   if (Number(req.headers.get('content-length') || 0) > max) return { ok: false, res: ERR(413, 'too large') };
   const text = await req.text().catch(() => '');
@@ -97,18 +97,26 @@ export async function ensureAccount(email: string, d: AccountDeps): Promise<Stor
   return null;
 }
 
-/** Read-modify-write with ETag ifMatch; retries on a concurrent write. `fn` returning a string aborts with that reason. */
-async function mutate(accountId: string, d: AccountDeps, fn: (a: Account) => Account | string): Promise<{ ok: true; account: Account } | { ok: false; reason: string }> {
+/** Read-modify-write of any ETag-guarded JSON document (ifMatch); retries on a concurrent write. `fn` returning a
+ *  string aborts with that reason. The reads go through readJson, which strips the weak-ETag prefix. */
+export async function mutateDoc<T>(read: () => Promise<Stored<T> | null>, write: (v: T, etag: string) => Promise<'ok' | 'conflict'>,
+  fn: (v: T) => T | string): Promise<{ ok: true; value: T } | { ok: false; reason: string }> {
   for (let i = 0; i < 6; i++) {
     // Back off a little between tries: a read right after a write can briefly return the previous copy.
     if (i) await new Promise((r) => setTimeout(r, 150 * i));
-    const cur = await d.readAccount(accountId);
+    const cur = await read();
     if (!cur) return { ok: false, reason: 'missing' };
     const next = fn(cur.value);
     if (typeof next === 'string') return { ok: false, reason: next };
-    if ((await d.writeAccount(next, cur.etag)) === 'ok') return { ok: true, account: next };
+    if ((await write(next, cur.etag)) === 'ok') return { ok: true, value: next };
   }
   return { ok: false, reason: 'busy' };
+}
+
+/** The account flavour of mutateDoc. */
+export async function mutate(accountId: string, d: AccountDeps, fn: (a: Account) => Account | string): Promise<{ ok: true; account: Account } | { ok: false; reason: string }> {
+  const r = await mutateDoc(() => d.readAccount(accountId), (a, etag) => d.writeAccount(a, etag), fn);
+  return r.ok ? { ok: true, account: r.value } : r;
 }
 
 // ---------------------------------------------------------------- writer: upload token
