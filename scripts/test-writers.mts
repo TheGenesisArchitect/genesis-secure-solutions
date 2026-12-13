@@ -14,7 +14,7 @@ import {
 } from '../lib/writers-accounts.ts';
 import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, reviewPOST, ensureAccount, accountForEmail, type AccountDeps, type TokenOptions } from '../lib/writers-account-handlers.ts';
 import { signUpCore, verifyCore, type SignupDeps } from '../lib/writers-signup-core.ts';
-import { workerPOST, roomObjectPath, advanceProject, claimJob, WORKER_STEPS, MAX_ATTEMPTS, type WorkerDeps } from '../lib/writers-worker.ts';
+import { workerPOST, roomObjectPath, advanceProject, claimJob, retainParts, WORKER_STEPS, MAX_ATTEMPTS, type WorkerDeps } from '../lib/writers-worker.ts';
 import { JOB_LABEL, JOB_STATUSES, STEP_IDS } from '../lib/writers-accounts.ts';
 import { validateDirection, parseDirectInput, directSchema, bannedVoice, DEFAULT_VOICE, DEFAULT_NARRATOR, type StoredDirection, type DirectInput } from '../lib/writers-direction.ts';
 import { homeFor } from '../lib/home.ts';
@@ -524,6 +524,7 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const signed: string[] = [], upTok: { pathname: string; contentType: string; maximumSizeInBytes: number }[] = [];
   const rooms = new Set<string>(), reviews = new Set<string>();
   const directions = new Map<string, StoredDirection>();
+  const retainedStore = new Map<string, number>();
   let claudeCalls = 0;
   let claudeAnswer: unknown | null = null;
   const directSeen: DirectInput[] = [];
@@ -537,6 +538,8 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
     roomExists: async (r) => rooms.has(r) || r === ROOM,
     reviewExists: async (ref) => reviews.has(ref),
     direct: async (x) => { claudeCalls++; directSeen.push(x); return { raw: claudeAnswer, usage: { model: 'claude-opus-5-5', served_by: 'claude-opus-5-5', fallback: false, stop_reason: claudeAnswer === null ? 'refusal' : 'end_turn', input_tokens: 30000, output_tokens: 6000, usd_est: 0.24 } }; },
+    listRetained: async (id) => [...retainedStore].filter(([k]) => k.startsWith(`writers/retained/${id}/`)).map(([pathname, bytes]) => ({ pathname, bytes })),
+    deleteRetained: async (pns) => { for (const k of pns) retainedStore.delete(k); },
     readDirection: async (id) => directions.get(id) ?? null,
     writeDirection: async (rec) => { if (directions.has(rec.jobId)) return 'conflict'; directions.set(rec.jobId, JSON.parse(JSON.stringify(rec))); return 'ok'; },
     ...over,
@@ -604,7 +607,7 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   // retention: the pod keeps the work until the room is released, then records the deletion on the job
   const rt1 = await wj({ action: 'retention', jobId: J1 });
   check(rt1.status === 200 && rt1.j.known === true && rt1.j.released === false, 'retention: an unreleased room -> keep the work');
-  check((await wj({ action: 'purged', jobId: J1, files: 10, bytes: 100 })).status === 409 && !jobOf(J1).purge, 'purged: refused while the room is not released (nothing recorded)');
+  check((await wj({ action: 'purged', jobId: J1 })).status === 409 && !jobOf(J1).purge, 'purged: refused while the room is not released (nothing recorded)');
   check((await wj({ action: 'retention', jobId: 'zzzzzzzzzzzzzzzz' })).j.released === false && (await wj({ action: 'retention', jobId: '../x' })).status === 400, 'retention: unknown job -> never purge; bad id -> 400');
   check((await wk({ action: 'retention', jobId: J1 }, null)).status === 401, 'retention: bearer required');
   check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'casting' })).status === 200 && (await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'reading' })).status === 200 && (await erinP(EP[0])).status === 'casting', 'status: repeat is a no-op; an earlier step never regresses the shelf');
@@ -624,6 +627,24 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(refused.every((s) => s === 400) && badPaths.every((p) => roomObjectPath(p) === null), 'upload-tokens: traversal, absolute, state/, other rooms and bare files refused');
   check((await wk({ action: 'upload-tokens', jobId: J1, leaseId: L1, files: [{ path: 'media/x/a.exe', bytes: 10, contentType: 'application/x-msdownload' }] })).status === 400 && (await wk({ action: 'upload-tokens', jobId: J1, leaseId: L1, files: [{ path: 'manifest.json', bytes: 10, contentType: 'audio/mp4' }] })).status === 400, 'upload-tokens: only room media types; manifest must be JSON');
 
+  // retained work (region-portable jobs): the pod's working files go to private Blob, confined to the job, until release
+  const upBefore = upTok.length;
+  const rtk = await wj({ action: 'retain-tokens', jobId: J1, leaseId: L1, files: [{ name: 'work.tar.gz.000', bytes: 500e6 }, { name: 'work.tar.gz.001', bytes: 120e6 }] });
+  check(rtk.status === 200 && rtk.j.tokens.length === 2 && upTok.slice(upBefore).every((t) => t.pathname.startsWith(`writers/retained/${J1}/`) && t.contentType === 'application/gzip'), 'retain-tokens: one token per part, confined to writers/retained/<jobId>/, gzip only');
+  const badParts = [[{ name: '../x', bytes: 1 }], [{ name: 'work.tar.gz/../../a', bytes: 1 }], [{ name: 'manifest.json', bytes: 1 }], [{ name: 'work.tar.gz', bytes: 0 }], [{ name: 'work.tar.gz', bytes: 9e9 }], [{ name: 'work.tar.gz', bytes: 5 }, { name: 'work.tar.gz', bytes: 5 }], []];
+  check((await Promise.all(badParts.map((f) => wk({ action: 'retain-tokens', jobId: J1, leaseId: L1, files: f }).then((r) => r.status)))).every((x) => x === 400) && badParts.every((f) => typeof retainParts(f) === 'string'), 'retain-tokens: traversal, other names, empty, oversize and duplicate parts refused');
+  check((await wk({ action: 'retain-tokens', jobId: J1, leaseId: 'x'.repeat(24), files: [{ name: 'work.tar.gz', bytes: 5 }] })).status === 409, 'retain-tokens: a stale lease is refused');
+  check((await wj({ action: 'retained', jobId: J1, leaseId: L1, files: [{ name: 'work.tar.gz.000', bytes: 500e6 }] })).status === 409 && !jobOf(J1).retained, 'retained: refused until the part is actually in storage');
+  retainedStore.set(`writers/retained/${J1}/work.tar.gz.000`, 500e6); retainedStore.set(`writers/retained/${J1}/work.tar.gz.001`, 120e6);
+  check((await wj({ action: 'retained', jobId: J1, leaseId: L1, files: [{ name: 'work.tar.gz.000', bytes: 499e6 }] })).status === 409, 'retained: a size mismatch is refused');
+  const rtd = await wj({ action: 'retained', jobId: J1, leaseId: L1, files: [{ name: 'work.tar.gz.000', bytes: 500e6 }, { name: 'work.tar.gz.001', bytes: 120e6 }] });
+  check(rtd.status === 200 && jobOf(J1).retained?.bytes === 620e6 && jobOf(J1).retained?.parts.length === 2 && jobOf(J1).history!.some((h) => h.event === 'retained'), 'retained: parts + bytes recorded on the job (names and sizes only)');
+  const signedBefore = signed.length;
+  const rtu = await wj({ action: 'retained-url', jobId: J1, leaseId: L1 });
+  check(rtu.status === 200 && rtu.j.parts.length === 2 && signed.slice(signedBefore).every((pn) => pn.startsWith(`writers/retained/${J1}/`)) && Date.parse(rtu.j.expiresAt) - clock === 10 * 60 * 1000, 'retained-url: signed GETs of exactly the job parts, 10 min (a resume / re-render)');
+  const reclaimView = await wj({ action: 'claim', worker: 'pod:a1', jobId: J1 });
+  check(reclaimView.j.claimed.retained?.bytes === 620e6 && !JSON.stringify(reclaimView.j.claimed.retained).includes('writers/'), 'claim view: tells the pod retained work exists (sizes only, no storage paths)');
+
   // room-ready: links, never releases
   check((await wk({ action: 'room-ready', jobId: J1, leaseId: L1, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` })).status === 409, 'room-ready: refused until the manifest is uploaded');
   rooms.add(R1); reviews.add(`writers/rooms/${R1}/REVIEW.json`);
@@ -638,11 +659,16 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const staffRel = await accountsPOST(jpost('accounts', { action: 'release', accountId: eid, projectId: EP[0], roomId: R1 }, staff), ad(staff, { roomExists: async (r) => rooms.has(r) }));
   check(staffRel.status === 200 && !!(await erinP(EP[0])).releasedAt && (await erinP(EP[0])).status === 'room_ready', 'release stays with staff: their release of the linked room then opens it');
   const rt2 = await wj({ action: 'retention', jobId: J1 });
-  check(rt2.j.released === true && rt2.j.roomId === R1 && rt2.j.purged === null, 'retention: once released, the pod may delete the work');
-  const pg = await wj({ action: 'purged', jobId: J1, files: 1834, bytes: 412_000_000 });
-  check(pg.status === 200 && jobOf(J1).purge?.files === 1834 && jobOf(J1).purge?.bytes === 412_000_000 && jobOf(J1).history!.some((h) => h.event === 'purged'), 'purged: the deletion is recorded on the job record (counts only)');
-  const pg2 = await wj({ action: 'purged', jobId: J1, files: 1, bytes: 1 });
-  check(pg2.j.already === true && jobOf(J1).purge?.files === 1834, 'purged: idempotent (the first record stands)');
+  check(rt2.j.released === true && rt2.j.roomId === R1 && rt2.j.purged === null && rt2.j.retained?.bytes === 620e6, 'retention: once released, the retained work is due for deletion');
+  const due = await wj({ action: 'retention' });
+  check(due.status === 200 && JSON.stringify(due.j.due) === JSON.stringify([J1]), 'retention (no jobId): lists exactly the released jobs still holding work');
+  retainedStore.set(`writers/retained/${J2}/work.tar.gz`, 7);
+  const pg = await wj({ action: 'purged', jobId: J1 });
+  check(pg.status === 200 && jobOf(J1).purge?.files === 2 && jobOf(J1).purge?.bytes === 620e6 && jobOf(J1).purge?.where.includes(`writers/retained/${J1}/`) && jobOf(J1).history!.some((h) => h.event === 'purged'), 'purged: the server deletes the retained parts and records it on the job (counts only)');
+  check(![...retainedStore.keys()].some((k) => k.includes(J1)) && retainedStore.has(`writers/retained/${J2}/work.tar.gz`), "purged: only this job's parts are deleted");
+  const pg2 = await wj({ action: 'purged', jobId: J1 });
+  check(pg2.j.already === true && jobOf(J1).purge?.files === 2 && JSON.stringify((await wj({ action: 'retention' })).j.due) === '[]', 'purged: idempotent (the first record stands); nothing left due');
+  check((await wj({ action: 'retained-url', jobId: J1, leaseId: L1 })).status !== 200, 'retained-url: nothing to fetch after the purge');
 
   // expiry + reclaim + stale lease fencing
   const c2 = await wj({ action: 'claim', worker: 'pod:a1' });

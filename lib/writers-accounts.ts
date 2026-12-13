@@ -109,9 +109,12 @@ export type Job = {
   verdict?: string | null;
   reviewRef?: string | null;
   error?: string | null;
-  /** the Director (LLM) call made by the worker endpoint: counts and cost only, never text */
-  /** the pod deleted this job's script + audio from the GPU volume after the room was released */
+  /** the job's working files (script + audio for targeted re-renders) held in private Blob under
+   *  writers/retained/<jobId>/ until release (operator 2026-12-13, region-portable jobs): names + sizes only */
+  retained?: { at: string; parts: { name: string; bytes: number }[]; bytes: number } | null;
+  /** the retained work was deleted after the room was released */
   purge?: { at: string; files: number; bytes: number; where: string } | null;
+  /** the Director (LLM) call made by the worker endpoint: counts and cost only, never text */
   direct?: { at: string; model: string; input_tokens: number; output_tokens: number; usd_est: number; fallback: boolean; refused: boolean } | null;
   updatedAt?: string;
   history?: JobEvent[];

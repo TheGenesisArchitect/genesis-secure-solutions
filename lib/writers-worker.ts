@@ -14,10 +14,16 @@
 //                                                            validated direction JSON + usage. Stored per job, so a
 //                                                            repeat never calls Claude again. Script text is never
 //                                                            logged or stored.
-//   {action:'retention', jobId}                              no lease: is this job's room released yet? (the pod keeps
-//                                                            the script + audio on the GPU volume until it is)
-//   {action:'purged', jobId, files, bytes}                   no lease: record that the pod deleted the job's work after
-//                                                            release (refused unless the room is released)
+//   {action:'retain-tokens', jobId, leaseId, files:[{name, bytes}]}   one upload token per part of the job's working-file
+//                                                            tarball, confined to writers/retained/<jobId>/ (region-
+//                                                            portable jobs, operator 2026-12-13: held until release)
+//   {action:'retained', jobId, leaseId, files:[{name, bytes}]}   record the uploaded parts on the job (checked against
+//                                                            what storage actually holds)
+//   {action:'retained-url', jobId, leaseId}                  signed GETs of the retained parts (a resume / re-render)
+//   {action:'retention', jobId?}                             no lease: is this job's room released yet? Without jobId:
+//                                                            the released jobs whose retained work is still held
+//   {action:'purged', jobId}                                 no lease: delete the job's retained work (refused unless
+//                                                            the room is released) and record the deletion on the job
 // Every write is a read-modify-write with ETag ifMatch (mutateDoc), every call is idempotent by jobId + leaseId, and a
 // stale lease (a pod whose job was reclaimed) gets 409 so it can never overwrite the new attempt.
 // No server-only imports: scripts/test-writers.mts runs the real rules on synthetic data.
@@ -41,6 +47,10 @@ export type WorkerDeps = AccountDeps & {
   uploadToken: (pathname: string, o: UploadTokenOpts) => Promise<string>;
   /** the Claude call (server-side key). raw = parsed structured output, or null when the whole fallback chain declined */
   direct: (x: DirectInput) => Promise<{ raw: unknown | null; usage: DirectUsage }>;
+  /** every object under writers/retained/<jobId>/ */
+  listRetained: (jobId: string) => Promise<{ pathname: string; bytes: number }[]>;
+  /** delete these pathnames (all under writers/retained/<jobId>/) */
+  deleteRetained: (pathnames: string[]) => Promise<void>;
   /** the stored direction for a job (writers/queue/<jobId>.direction.json), or null */
   readDirection: (jobId: string) => Promise<StoredDirection | null>;
   /** create-only write; 'conflict' if one is already stored */
@@ -58,6 +68,27 @@ export const SOURCE_URL_MS = 10 * 60 * 1000;
 export const UPLOAD_TOKEN_MS = 60 * 60 * 1000;
 export const UPLOAD_MAX_BYTES = 600 * 1024 * 1024;
 export const UPLOAD_MAX_FILES = 600;
+export const RETAIN_MAX_PARTS = 40;
+export const RETAIN_TYPE = 'application/gzip';
+/** a retained part name: work.tar.gz or work.tar.gz.000 .. .039 */
+export const RETAIN_NAME = /^work\.tar\.gz(\.\d{3})?$/;
+export const retainedPrefix = (jobId: string) => `writers/retained/${jobId}/`;
+/** validate a [{name, bytes}] list of retained parts; a string is the refusal */
+export function retainParts(files: unknown): { name: string; bytes: number }[] | string {
+  if (!Array.isArray(files) || !files.length || files.length > RETAIN_MAX_PARTS) return `files: 1-${RETAIN_MAX_PARTS} parts`;
+  const out: { name: string; bytes: number }[] = [], seen = new Set<string>();
+  for (const f of files as unknown[]) {
+    const o = (f ?? {}) as { name?: unknown; bytes?: unknown };
+    const name = typeof o.name === 'string' && RETAIN_NAME.test(o.name) ? o.name : null;
+    if (!name) return `bad part name: ${String(o.name).slice(0, 40)}`;
+    if (seen.has(name)) return `duplicate part: ${name}`;
+    seen.add(name);
+    const bytes = typeof o.bytes === 'number' && Number.isInteger(o.bytes) ? o.bytes : -1;
+    if (bytes <= 0 || bytes > UPLOAD_MAX_BYTES) return `bytes out of range for ${name}`;
+    out.push({ name, bytes });
+  }
+  return out;
+}
 export const WORKER_ID = /^[A-Za-z0-9:._-]{3,64}$/;
 const LEASE_ID = /^[a-z0-9]{24}$/;
 /** the shelf steps a worker may report (Received is set at finalize; Room ready only at release) */
@@ -142,6 +173,7 @@ const claimView = (j: Job) => ({
   jobId: j.jobId, leaseId: j.lease?.id ?? null, leaseUntil: j.lease?.until ?? null, attempt: j.attempt ?? 0, roomId: j.roomId ?? null,
   title: j.title, format: j.format, createdAt: j.createdAt, status: j.status,
   source: { name: j.source.name, bytes: j.source.bytes, sha256: j.source.sha256, contentType: j.source.contentType },
+  retained: j.retained && !j.purge ? { parts: j.retained.parts, bytes: j.retained.bytes } : null,
 });
 
 export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response> {
@@ -204,24 +236,36 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     return J({ claimed: null });
   }
 
-  // ---------------------------------------------------------------- retention (operator 2026-12-12: "keep them until release")
+  // ---------------------------------------------------------------- retention (operator: keep until release; 2026-12-13:
+  // the work is held in private Blob, not on a GPU volume, so the deletion is done here, server side)
   if (b.action === 'retention' || b.action === 'purged') {
+    const releasedOf = async (j: Job) => {
+      const acct = await d.readAccount(j.accountId);
+      const proj = acct?.value.projects.find((p) => p.projectId === j.projectId);
+      return !!proj && proj.jobId === j.jobId && !!proj.releasedAt && proj.roomId === j.roomId;
+    };
+    if (b.action === 'retention' && b.jobId === undefined) {
+      const all = (await d.listJobIds()).filter((id) => JOB_ID.test(id));
+      const docs = (await Promise.all(all.map((id) => d.readJob(id)))).filter((x): x is Stored<Job> => !!x).map((x) => x.value);
+      const due: string[] = [];
+      for (const j of docs) if (j.retained && !j.purge && (await releasedOf(j))) due.push(j.jobId);
+      return J({ due });
+    }
     const id = typeof b.jobId === 'string' ? b.jobId : '';
     if (!JOB_ID.test(id)) return ERR(400, 'bad job id');
     const cur0 = await d.readJob(id);
     if (!cur0) return J({ jobId: id, known: false, released: false });      // unknown job: never purge on our say-so
-    const acct = await d.readAccount(cur0.value.accountId);
-    const proj = acct?.value.projects.find((p) => p.projectId === cur0.value.projectId);
-    const released = !!proj && proj.jobId === id && !!proj.releasedAt && proj.roomId === cur0.value.roomId;
-    if (b.action === 'retention') return J({ jobId: id, known: true, released, roomId: cur0.value.roomId ?? null, purged: cur0.value.purge ?? null });
-    if (!released) return ERR(409, 'the room is not released: the work stays on the volume');
-    const files = typeof b.files === 'number' && Number.isInteger(b.files) && b.files >= 0 ? b.files : 0;
-    const bytes = typeof b.bytes === 'number' && Number.isInteger(b.bytes) && b.bytes >= 0 ? b.bytes : 0;
+    const released = await releasedOf(cur0.value);
+    if (b.action === 'retention') return J({ jobId: id, known: true, released, roomId: cur0.value.roomId ?? null, retained: cur0.value.retained ?? null, purged: cur0.value.purge ?? null });
+    if (!released) return ERR(409, 'the room is not released: the work is kept until it is');
     if (cur0.value.purge) return J({ ok: true, already: true, purge: cur0.value.purge });
+    const held = (await d.listRetained(id)).filter((o) => o.pathname.startsWith(retainedPrefix(id)));
+    if (held.length) await d.deleteRetained(held.map((o) => o.pathname));
+    const files = held.length, bytes = held.reduce((n, o) => n + o.bytes, 0);
     const at = new Date(nowMs).toISOString();
     const res = await jobMutate(d, id, (j) => (j.purge ? j : {
-      ...j, purge: { at, files, bytes, where: 'gpu volume /workspace/writers_jobs' }, updatedAt: at,
-      history: event(j, nowMs, 'purged', `work deleted from the GPU volume after release (${files} files, ${bytes} bytes)`),
+      ...j, purge: { at, files, bytes, where: `private blob ${retainedPrefix(id)}` }, updatedAt: at,
+      history: event(j, nowMs, 'purged', `retained work deleted after release (${files} files, ${bytes} bytes)`),
     }));
     if (!res.ok) return ERR(503, 'busy, try again');
     return J({ ok: true, already: false, purge: res.value.purge });
@@ -298,6 +342,43 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     // uploading is table-read work: keep the lease alive while a long upload runs
     await onLease((j) => ({ ...j, lease: { ...j.lease!, until: new Date(Math.max(Date.parse(j.lease!.until), nowMs + leaseMs)).toISOString() } }));
     return J({ roomId, expiresAt: new Date(until).toISOString(), tokens: out });
+  }
+
+  if (b.action === 'retain-tokens') {
+    const parts = retainParts(b.files);
+    if (typeof parts === 'string') return ERR(400, parts);
+    const until = nowMs + UPLOAD_TOKEN_MS;
+    const tokens: { name: string; pathname: string; clientToken: string }[] = [];
+    for (const f of parts) {
+      const pathname = retainedPrefix(jobId) + f.name;
+      tokens.push({ name: f.name, pathname, clientToken: await d.uploadToken(pathname, { contentType: RETAIN_TYPE, maximumSizeInBytes: f.bytes, validUntil: until }) });
+    }
+    await onLease((j) => ({ ...j, lease: { ...j.lease!, until: new Date(Math.max(Date.parse(j.lease!.until), nowMs + leaseMs)).toISOString() } }));
+    return J({ expiresAt: new Date(until).toISOString(), tokens });
+  }
+
+  if (b.action === 'retained') {
+    const parts = retainParts(b.files);
+    if (typeof parts === 'string') return ERR(400, parts);
+    const held = new Map((await d.listRetained(jobId)).map((o) => [o.pathname, o.bytes]));
+    const missing = parts.filter((f) => held.get(retainedPrefix(jobId) + f.name) !== f.bytes).map((f) => f.name);
+    if (missing.length) return ERR(409, `not in storage (or a different size): ${missing.slice(0, 5).join(', ')}`);
+    const at = new Date(nowMs).toISOString();
+    const bytes = parts.reduce((n, f) => n + f.bytes, 0);
+    const res = await onLease((j) => ({
+      ...j, retained: { at, parts, bytes }, updatedAt: at,
+      history: event(j, nowMs, 'retained', `${parts.length} part(s), ${bytes} bytes held until release`),
+    }));
+    if (!res.ok) return leaseFail(res.reason);
+    return J({ ok: true, retained: res.value.retained });
+  }
+
+  if (b.action === 'retained-url') {
+    const r0 = j0.retained;
+    if (!r0 || j0.purge) return ERR(404, 'no retained work for this job');
+    const until = nowMs + SOURCE_URL_MS;
+    const parts = await Promise.all(r0.parts.map(async (f) => ({ ...f, url: await d.signGet(retainedPrefix(jobId) + f.name, until) })));
+    return J({ expiresAt: new Date(until).toISOString(), parts });
   }
 
   if (b.action === 'direct') {
