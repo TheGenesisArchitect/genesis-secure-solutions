@@ -3,6 +3,7 @@
 // synthetic data. The route files only wire lib/writers-deps.ts. No server-only imports here.
 import { WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE, attachmentHeader, inboxReceiptKey, inboxSourceKey, listedPaths, mediaKey, roomSource, ROOM_ID, type RoomManifest } from './writers-core.ts';
 import type { Viewer } from './session.ts';
+import { displayName, labelState } from './writers-share.ts';
 
 type BlobRes = { statusCode: number; stream: ReadableStream<Uint8Array> | null; headers: Headers } | null;
 export type Deps = {
@@ -14,6 +15,11 @@ export type Deps = {
   stagedManifest?: (roomId: string) => Promise<RoomManifest | null>;
   /** files (the original script): may this viewer download them? Absent = anyone who may open the room. */
   canDownload?: (v: Viewer, roomId: string) => Promise<boolean>;
+  /** sharing: may this viewer change the room (covers, corrections, requests)? Absent = anyone who may open it.
+   *  Reviewers (a room shared with them) may only leave notes. */
+  canEdit?: (v: Viewer, roomId: string) => Promise<boolean>;
+  /** sharing: email -> first name for the room's people (notes show who said what; no email ever reaches a page) */
+  labels?: (roomId: string) => Promise<(email: string) => string>;
   blob: (key: string, range: string | null) => Promise<BlobRes>;
   readState: <T>(roomId: string, key: string) => Promise<T | null>;
   writeState: (roomId: string, key: string, value: unknown) => Promise<void>;
@@ -266,7 +272,13 @@ export async function stateGET(req: Request, d: Deps): Promise<Response> {
   if (!v) return ERR(401, 'sign in first');
   const roomId = new URL(req.url).searchParams.get('r') ?? '';
   if (!ROOM_ID.test(roomId) || !(await d.canOpen(v, roomId))) return ERR(404, 'not found');
-  return J(await loadState(roomId, d));
+  return J(await viewState(roomId, d));
+}
+
+async function viewState(roomId: string, d: Deps, s?: RoomState): Promise<RoomState> {
+  const st = s ?? (await loadState(roomId, d));
+  const label = d.labels ? await d.labels(roomId).catch(() => null) : null;
+  return labelState(st, label ?? ((e: string) => displayName(e)));
 }
 
 const STATE_MAX_BODY = 8 * 1024;
@@ -288,6 +300,7 @@ export async function statePOST(req: Request, d: Deps): Promise<Response> {
   if (!m) return ERR(404, 'not found');
   const chk = validateAction(body, m);
   if (!chk.ok) return ERR(400, chk.error);
+  if (chk.a.action !== 'note' && d.canEdit && !(await d.canEdit(v, roomId))) return ERR(403, 'Reviewers can listen, read along and leave notes; the writer makes the choices.');
   const at = new Date((d.now ?? Date.now)()).toISOString();
   if (chk.a.action === 'note') {
     const a = chk.a, id = makeUploadId(d.randomBytes);
@@ -301,14 +314,14 @@ export async function statePOST(req: Request, d: Deps): Promise<Response> {
       if (typeof next === 'string') return ERR(409, next);
       let res: 'ok' | 'conflict';
       try { res = await d.writeStateIf(roomId, 'notes', next, cur ? cur.etag : null); } catch { return ERR(502, 'could not save, try again'); }
-      if (res === 'ok') return J({ ...(await loadState(roomId, d)), notes: next });
+      if (res === 'ok') return J(await viewState(roomId, d, { ...(await loadState(roomId, d)), notes: next }));
     }
     return ERR(503, 'The room is busy, please save again.');
   }
   const cur = await loadState(roomId, d);
   const next = applyAction(cur, chk.a, v.email, at);
   try { await d.writeState(roomId, next.key, next.value); } catch { return ERR(502, 'could not save, try again'); }
-  return J(next.state);
+  return J(await viewState(roomId, d, next.state));
 }
 
 /** POST /api/writers/upload multipart {file, title, accept_terms=yes} -> receipt without email */

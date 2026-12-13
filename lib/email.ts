@@ -82,6 +82,16 @@ export function signInEmail(to: string, link: string, code: string, origin: stri
   };
 }
 
+/** A writer shared their room for review (lib/writers-share.ts shareInviteCopy: inviter first name, title, one
+ *  button; nothing internal). The button signs the reviewer in and lands them in the room; the code works anywhere. */
+export function writerShareEmail(to: string, copy: { subject: string; preheader: string; heading: string; body: string[]; button: string }, link: string, code: string, origin: string): Mail {
+  return {
+    to,
+    subject: copy.subject,
+    ...frame({ preheader: copy.preheader, heading: copy.heading, body: copy.body, button: { label: copy.button, url: link }, code }, origin),
+  };
+}
+
 export function inviteEmail(to: string, agency: string, inviter: string, link: string, code: string, origin: string): Mail {
   return {
     to,

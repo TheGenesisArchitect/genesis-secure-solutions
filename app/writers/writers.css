@@ -440,3 +440,20 @@
 .wr-files-list li:first-child{border-top:0}
 .wr-files-what{display:flex;flex-direction:column;gap:3px;min-width:0}
 .wr-files-what .wr-muted{font-size:13.5px;overflow-wrap:anywhere}
+.wr-share{display:flex;flex-direction:column;gap:12px}
+.wr-share-panel{display:flex;flex-direction:column;gap:18px;padding-top:6px;border-top:1px solid rgba(255,255,255,.07)}
+.wr-share-form{display:flex;flex-direction:column;gap:12px}
+.wr-share-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:10px}
+@media (max-width:620px){.wr-share-row{grid-template-columns:1fr}}
+.wr-share-form input{font-size:16px}
+.wr-share-role{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.45}
+.wr-role-chip{flex:none;display:inline-block;padding:3px 10px;border-radius:999px;border:1px solid rgba(232,89,12,.5);background:rgba(232,89,12,.1);color:#ffcf9e;font:600 12px var(--mono)}
+.wr-share-switch{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+.wr-share-switch input{width:20px;height:20px;accent-color:var(--wr-orange-hi)}
+.wr-share-h{margin:0 0 8px;font-size:15px}
+.wr-share-people{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.wr-share-people li{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid rgba(255,255,255,.07)}
+.wr-share-people .who{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}
+.wr-note-filter{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.wr-bib-chip.on{background:rgba(232,89,12,.35);color:#fff;border-color:var(--wr-orange-hi)}
+.wr-note-who{font-weight:600;color:#ffcf9e}

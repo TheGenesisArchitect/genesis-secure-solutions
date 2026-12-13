@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { ConsoleShell } from '@/components/ConsoleShell';
 import { Panel, Chip, Bar, Empty } from '@/components/ui';
 import { requireStaff } from '@/lib/session';
-import { roomsFor, loadManifest } from '@/lib/writers';
+import { roomsFor, loadManifest, loadShares } from '@/lib/writers';
 import { loadBibleStaff, loadInbox, loadWriterState } from '@/components/writers/data';
 import { effectiveBuild } from '@/lib/writers-bible';
 import { pressCount, TIER_LABEL, KIND_LABEL, shortSha } from '@/components/writers/shared';
@@ -76,6 +76,13 @@ export default async function WritersConsole() {
     const [b, m] = await Promise.all([loadBibleStaff(id), rooms.find((r) => r.id === id)?.m ?? loadManifest(id)]);
     return b && m && (b.head.versions.length || b.head.build) ? { id, m, ...b } : null;
   }))).filter((x): x is NonNullable<typeof x> => !!x);
+  // Room sharing: who each room is shared with, and every share / revoke / downloads change
+  const shares = await loadShares().catch(() => null);
+  const shareRooms = shares ? (await Promise.all(Object.entries(shares.rooms).filter(([, r]) => r.people.length || r.log.length).map(async ([id, r]) => {
+    const m = rooms.find((x) => x.id === id)?.m ?? (await loadManifest(id));
+    return { id, title: m?.title ?? id, r };
+  }))) : [];
+  const shareLog = shareRooms.flatMap(({ id, title, r }) => r.log.map((l) => ({ id, title, l }))).sort((a, b) => b.l.at.localeCompare(a.l.at)).slice(0, 200);
   const bibleEdits = bibles.flatMap(({ id, m, head }) => head.versions.filter((e) => e.kind === 'edit' || e.kind === 'answer' || e.kind === 'restore')
     .map((e) => ({ id, title: m.title, e, who: e.characterId ? m.characters.find((c) => c.id === e.characterId)?.name ?? e.characterId : null })))
     .sort((a, b) => b.e.at.localeCompare(a.e.at)).slice(0, 200);
@@ -235,6 +242,33 @@ export default async function WritersConsole() {
             ) : <Empty title="No bible edits yet" />}
           </Panel>
         </div>
+
+        <Panel title="Room sharing" sub="Writers share their room with their team for review. Reviewers listen, read along, see the cast and the Character Bible, and leave notes; they cannot edit, build, choose or share. Every share, removal and downloads change is listed, newest first.">
+          {shareRooms.length ? (
+            <div style={{ display: 'grid', gap: 14 }}>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+                {shareRooms.map(({ id, title, r }) => (
+                  <li key={id} className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <Link href={`/writers/${id}`}><b>{title}</b></Link>
+                    <Chip kind={r.people.length ? 'done' : 'new'}>{r.people.length} reviewer{r.people.length === 1 ? '' : 's'}</Chip>
+                    <span className="muted" style={{ fontSize: 12 }}>downloads {r.downloads ? 'on' : 'off'}</span>
+                    {r.people.length ? <span className="muted" style={{ ...MONO, fontSize: 11 }}>{r.people.map((p) => p.email).join(', ')}</span> : null}
+                  </li>
+                ))}
+              </ul>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 6, maxHeight: 360, overflowY: 'auto' }}>
+                {shareLog.map(({ id, title, l }, k) => (
+                  <li key={`${id}-${k}`} className="row" style={{ gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
+                    <Chip kind={l.action === 'share' ? 'done' : l.action === 'revoke' ? 'blocked' : 'pending'}>{l.action === 'share' ? 'Shared' : l.action === 'revoke' ? 'Removed' : l.action === 'downloads_on' ? 'Downloads on' : 'Downloads off'}</Chip>
+                    <b>{title}</b>
+                    {l.email ? <span style={{ ...MONO, fontSize: 12 }}>{l.email}</span> : null}
+                    <span className="muted" style={{ fontSize: 12 }}>by {l.by} · {et(l.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : <Empty title="No rooms shared yet">When a writer shares their room for review, it shows here.</Empty>}
+        </Panel>
 
         <Panel title="Writer accounts" sub={`Self-serve writers (Tier 1 = 3 submissions). A room stays hidden from the writer until it is released. Reviewer Agent calibration is ${calibrationOn(process.env.WRITERS_REVIEWER_CALIBRATION) ? 'ON: agent releases wait here for your Approve or Hold' : 'OFF: agent releases open rooms directly'}. Move re-points an account from a stand-in address to the writer's real email; every project is kept.`}>
           {accounts === null ? (

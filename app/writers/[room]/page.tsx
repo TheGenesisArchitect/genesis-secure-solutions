@@ -2,7 +2,9 @@
 // Only the writer(s) on the access list and staff may open it; anyone else gets a plain 404.
 import { notFound } from 'next/navigation';
 import { requireViewer } from '@/lib/session';
-import { canOpen, loadManifest } from '@/lib/writers';
+import { loadManifest, loadShares, roomRole } from '@/lib/writers';
+import { canDownloadRule, canEditRole, labelsFor, ownerShareView, roomShare } from '@/lib/writers-share';
+import { Share } from '@/components/writers/Share';
 import { loadBibleView, loadWriterState } from '@/components/writers/data';
 import { Bible } from '@/components/writers/Bible';
 import { Files } from '@/components/writers/Files';
@@ -27,10 +29,16 @@ export const dynamic = 'force-dynamic';
 export default async function WritersRoom({ params, searchParams }: { params: Promise<{ room: string }>; searchParams: Promise<{ [k: string]: string | string[] | undefined }> }) {
   const v = await requireViewer();
   const { room } = await params;
-  if (!(await canOpen(v, room))) notFound();
+  const role = await roomRole(v, room);
+  if (!role) notFound();
   // living rooms: ?rev=next opens the STAGED revision for staff only; a writer always gets the live room
   const variant = manifestVariant(!!v.staff, (await searchParams).rev);
-  const [m, state] = await Promise.all([loadManifest(room, variant), loadWriterState(room)]);
+  const [m, rawState, shares] = await Promise.all([loadManifest(room, variant), loadWriterState(room), loadShares()]);
+  const share = roomShare(shares, room);
+  const label = labelsFor(share);
+  // people are shown by first name (who said what), never by email
+  const state = rawState ? { ...rawState, notes: rawState.notes.map((n) => ({ ...n, by: n.by ? label(n.by) : undefined })) } : rawState;
+  const editor = canEditRole(role);
   if (!m) notFound();
   const bible = await loadBibleView(m);
   const version = roomVersionLabel(m);
@@ -86,20 +94,27 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               {readAlong ? null : <TableRead m={m} />}
               <FoleyFeature m={m} />
               <Cast m={m} />
-              <Files m={m} source={src ? { name: src.name, bytes: src.bytes } : null} hasBible={Boolean(bible?.bible)} />
-              <Bible m={m} initial={bible} />
-              <PressBoard m={m} staff={staff} />
-              <ScriptHealth m={m} />
-              <CoverChoice m={m} />
+              <Files m={m} source={src ? { name: src.name, bytes: src.bytes } : null} hasBible={Boolean(bible?.bible)} canDownload={canDownloadRule(role, share)} />
+              {editor ? <Share roomId={m.roomId} title={m.title} initial={ownerShareView(share)} defaultFrom={v.staff?.name ? v.staff.name.split(/\s+/)[0] : ''} /> : null}
+              <Bible m={m} initial={bible} readOnly={!editor} />
+              {editor ? <PressBoard m={m} staff={staff} /> : null}
+              {editor ? <ScriptHealth m={m} /> : null}
+              {editor ? <CoverChoice m={m} /> : null}
             </div>
             <aside className="side" aria-label="Copilot">
-              <Copilot m={m} />
+              <Copilot m={m} role={role} />
             </aside>
           </div>
 
-          <p className="wr-privacy">
-            <b>Private to you.</b> Never used to train a model. Delete any time: just ask us to delete it.
-          </p>
+          {editor ? (
+            <p className="wr-privacy">
+              <b>Private to you{share.people.length ? ' and the people you shared it with' : ''}.</b> Never used to train a model. Delete any time: just ask us to delete it.
+            </p>
+          ) : (
+            <p className="wr-privacy">
+              <b>Shared with you for review.</b> Please keep it within your team. Your notes go straight to the writer.
+            </p>
+          )}
         </main>
       </RoomStateProvider>
     </div>

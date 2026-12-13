@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getViewer } from '@/lib/session';
 import { homeFor } from '@/lib/home';
-import { roomsFor, loadManifest, type RoomManifest } from '@/lib/writers';
+import { roomsFor, loadManifest, sharedRoomsFor, type RoomManifest } from '@/lib/writers';
 import { writerView, type WriterView } from '@/lib/writers-accounts';
 import { ensureAccount } from '@/lib/writers-account-handlers';
 import { accountDeps, accountOf, jobStatus } from '@/lib/writers-accounts-deps';
@@ -68,7 +68,8 @@ export default async function WritersWorkspace({ searchParams }: { searchParams:
   const projects = view?.projects ?? [];
   const jobs = await Promise.all(projects.map((p) => (p.released ? null : (account?.projects.find((x) => x.projectId === p.projectId)?.jobId ?? null))).map((j) => (j ? jobStatus(j).catch(() => null) : null)));
 
-  const ids = await roomsFor(v);
+  // rooms given to them, then rooms shared with them for review (a room listed both ways shows once)
+  const ids = [...new Set([...(await roomsFor(v)), ...(await sharedRoomsFor(v.email).catch(() => [] as string[]))])];
   const rooms = (
     await Promise.all(ids.map(async (id) => {
       const [m, s] = await Promise.all([loadManifest(id), loadWriterState(id)]);

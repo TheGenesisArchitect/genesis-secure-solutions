@@ -2,7 +2,8 @@
 import 'server-only';
 import { get, list, put } from '@vercel/blob';
 import { getViewer } from '@/lib/session';
-import { canOpen, isWriter, loadManifest, readState, writeState } from '@/lib/writers';
+import { canDownload, canEdit, canOpen, isWriter, loadManifest, loadShares, readState, writeState } from '@/lib/writers';
+import { labelsFor, roomShare } from '@/lib/writers-share';
 import { STATE_KEY, stateKey } from '@/lib/writers-core';
 import { readJson, writeJson } from '@/lib/writers-accounts-deps';
 import type { Deps, Receipt } from '@/lib/writers-handlers';
@@ -19,7 +20,7 @@ async function readReceipt(pathname: string): Promise<Receipt | null> {
 
 export const realDeps: Deps = {
   viewer: () => getViewer().catch(() => null),
-  canOpen, isWriter, manifest: (roomId) => loadManifest(roomId), stagedManifest: (roomId) => loadManifest(roomId, 'next'), readState, writeState,
+  canOpen, canEdit, canDownload, labels: async (roomId) => labelsFor(roomShare(await loadShares(), roomId)), isWriter, manifest: (roomId) => loadManifest(roomId), stagedManifest: (roomId) => loadManifest(roomId, 'next'), readState, writeState,
   readStateTagged: async <T,>(roomId: string, key: string) => {
     if (!STATE_KEY.test(key)) return null;
     const r = await readJson(stateKey(roomId, key));

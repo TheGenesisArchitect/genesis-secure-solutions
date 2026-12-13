@@ -8,6 +8,7 @@ import type { RoomManifest } from '@/lib/writers';
 import { formatET } from '@/lib/writers-handlers';
 import { useRoom } from './RoomState';
 import { isRequestItem, type RequestItem } from './shared';
+import type { Role } from '@/lib/writers-share';
 
 const ASK: Record<RequestItem, string> = {
   request_bible: 'Request my Character Bible',
@@ -65,15 +66,20 @@ function Card({ c }: { c: RoomManifest['copilot'][number] }) {
 const NOTE_MAX = 1000;
 const when = (at: string) => { const t = Date.parse(at); return Number.isFinite(t) ? formatET(t) : null; };
 
-function Notes({ m }: { m: RoomManifest }) {
+function Notes({ m, role }: { m: RoomManifest; role: Role }) {
   const { state, send } = useRoom();
+  const reviewer = role === 'reviewer';
+  const [who, setWho] = useState('');
   const uid = useId();
   const [text, setText] = useState('');
   const [scene, setScene] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; msg: string } | null>(null);
   const titles = new Map(m.scenes.map((x) => [x.n, x.title]));
-  const notes = [...state.notes].reverse();
+  const people = [...new Set(state.notes.map((n) => n.by).filter((x): x is string => !!x))];
+  // the writer (and staff) can narrow the list to one person once more than one person has left notes
+  const filterable = !reviewer && people.length > 1;
+  const notes = [...state.notes].reverse().filter((n) => !filterable || !who || n.by === who);
   const empty = !text.trim();
 
   async function save(e: FormEvent) {
@@ -82,13 +88,13 @@ function Notes({ m }: { m: RoomManifest }) {
     setBusy(true); setStatus(null);
     const r = await send({ action: 'note', text, ...(scene ? { scene: Number(scene) } : {}) });
     setBusy(false);
-    if (r.ok) { setText(''); setScene(''); setStatus({ ok: true, msg: 'Saved. The studio will see your note.' }); }
+    if (r.ok) { setText(''); setScene(''); setStatus({ ok: true, msg: reviewer ? 'Saved. The writer will see your note.' : 'Saved. The studio will see your note.' }); }
     else setStatus({ ok: false, msg: r.error });
   }
 
   return (
     <div className="wr-notes">
-      <h3 id={`${uid}-h`}>Notes to the studio</h3>
+      <h3 id={`${uid}-h`}>{reviewer ? 'Notes to the writer' : 'Notes to the studio'}</h3>
       <form onSubmit={save} aria-labelledby={`${uid}-h`}>
         <label className="wr-note-label" htmlFor={`${uid}-t`}>Your note</label>
         <textarea
@@ -114,12 +120,19 @@ function Notes({ m }: { m: RoomManifest }) {
         <button type="submit" className="wr-btn primary" disabled={empty || busy} aria-busy={busy}>{busy ? 'Saving…' : 'Save note'}</button>
         <p className={status && !status.ok ? 'wr-err' : 'wr-done-note'} aria-live="polite" role="status">{status?.msg ?? ''}</p>
       </form>
+      {filterable ? (
+        <div className="wr-note-filter" role="group" aria-label="Show notes from">
+          <button type="button" className={`wr-bib-chip${who ? '' : ' on'}`} aria-pressed={!who} onClick={() => setWho('')}>Everyone</button>
+          {people.map((p) => <button key={p} type="button" className={`wr-bib-chip${who === p ? ' on' : ''}`} aria-pressed={who === p} onClick={() => setWho(p)}>{p}</button>)}
+        </div>
+      ) : null}
       {notes.length ? (
         <ol className="wr-note-list" aria-label="Saved notes, newest first">
           {notes.map((n) => (
             <li key={n.id}>
               <p>{n.text}</p>
               <span className="meta">
+                {n.by ? <b className="wr-note-who">{n.by} · </b> : null}
                 {n.scene !== undefined ? <>Scene {n.scene}{titles.get(n.scene) ? `: ${titles.get(n.scene)}` : ''} · </> : null}
                 {when(n.at) ?? ''}
               </span>
@@ -131,13 +144,13 @@ function Notes({ m }: { m: RoomManifest }) {
   );
 }
 
-export function Copilot({ m }: { m: RoomManifest }) {
+export function Copilot({ m, role = 'owner' }: { m: RoomManifest; role?: Role }) {
   return (
     <section className="wr-card warm wr-copilot" aria-labelledby="wr-copilot">
       <p className="wr-eyebrow">Copilot{m.copilot.length ? ' · gives first' : ''}</p>
       <h2 id="wr-copilot">{m.copilot.length ? 'From the Copilot' : 'Copilot'}</h2>
-      {m.copilot.map((c) => <Card key={c.id} c={c} />)}
-      <Notes m={m} />
+      {role === 'reviewer' ? null : m.copilot.map((c) => <Card key={c.id} c={c} />)}
+      <Notes m={m} role={role} />
     </section>
   );
 }

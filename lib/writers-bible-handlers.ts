@@ -21,7 +21,7 @@ export type BibleCallIn = { pass: 'spine' | 'characters'; system: string; user: 
 export type BibleCallUsage = { pass: string; model: string; served_by: string | null; input_tokens: number; output_tokens: number; usd_est: number; seconds: number; fallback?: boolean };
 export type BibleCall = (x: BibleCallIn) => Promise<{ raw: unknown | null; usage: BibleCallUsage }>;
 
-export type BibleDeps = Pick<Deps, 'viewer' | 'canOpen' | 'manifest' | 'readState' | 'readStateTagged' | 'writeStateIf' | 'now' | 'randomBytes'> & {
+export type BibleDeps = Pick<Deps, 'viewer' | 'canOpen' | 'canEdit' | 'manifest' | 'readState' | 'readStateTagged' | 'writeStateIf' | 'now' | 'randomBytes'> & {
   /** read/script.json of the room (writers.script/1), or null */
   script: (m: RoomManifest) => Promise<ReadScript | null>;
   /** run work after the response (real: next/server after(), inside the route's maxDuration) */
@@ -111,6 +111,7 @@ export async function biblePOST(req: Request, d: BibleDeps): Promise<Response> {
   const v = await d.viewer();
   if (!v) return ERR(401, 'sign in first');
   if (!(await d.canOpen(v, roomId))) return ERR(404, 'not found');
+  if (d.canEdit && !(await d.canEdit(v, roomId))) return ERR(403, 'The writer builds and edits the Character Bible; reviewers read it and leave notes.');
   const m = await d.manifest(roomId);
   if (!m) return ERR(404, 'not found');
   const chk = validateBibleAction(body);

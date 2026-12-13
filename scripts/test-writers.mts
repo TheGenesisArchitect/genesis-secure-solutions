@@ -25,6 +25,9 @@ import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeTh
 import { safeNext } from '../lib/safe-next.ts';
 import { bumpVersion, cmpVersion, manifestVariant, nextRevisionVersion, revisionsOf, rollbackTarget, roomVersionLabel, type Revisions } from '../lib/writers-revisions.ts';
 import { revisionObjectPath, roomTypeOk } from '../lib/writers-worker.ts';
+import { sharePOST, shareGET, type ShareDeps, type InviteMail } from '../lib/writers-share-handlers.ts';
+import { readShares, isReviewer, roleRule, canEditRole, canDownloadRule, roomShare, emptyShares, sharedRoomsOf, labelsFor, labelState, displayName,
+  INVITE_RATE_MSG, INVITE_CAP_MSG, INVITES_PER_DAY, SHARE_CAP, type Role } from '../lib/writers-share.ts';
 import {
   bibleCtx, sceneBlocks, measureCast, measuredLine, quoteIn, normQuote, validateBible, identityTerm, isSlop, scrub, applyEdit, answerQuestion, mergeRebuild,
   readHead, claimBuild, effectiveBuild, nextLabel, appendVersion, validateBibleAction, rowsToScenes, seedFromProfiles, undoTarget,
@@ -231,11 +234,11 @@ check((await post(writer, { roomId: ROOM, action: 'confirm_correction', line: 42
 check((await post(writer, { roomId: ROOM, action: 'choose_cover', coverId: 'x'.repeat(9000) })).status === 413, 'state POST: oversized body -> 413');
 const pc = await post(writer, { roomId: ROOM, action: 'choose_cover', coverId: 'cv2' });
 const pcj = await pc.json() as RoomState;
-check(pc.status === 200 && pcj.cover?.coverId === 'cv2' && pcj.cover.by === 'writer@example.com' && pcj.cover.at === '2026-12-12T15:04:00.000Z' && (store.cover as { coverId: string }).coverId === 'cv2', 'state POST: choose_cover stored {coverId, by, at}, returns full state');
+check(pc.status === 200 && pcj.cover?.coverId === 'cv2' && pcj.cover.by === 'Writer' && (store.cover as { by: string }).by === 'writer@example.com' && pcj.cover.at === '2026-12-12T15:04:00.000Z' && (store.cover as { coverId: string }).coverId === 'cv2', 'state POST: choose_cover stored {coverId, by, at}, returns full state');
 await post(writer, { roomId: ROOM, action: 'confirm_correction', line: 42, decision: 'change', note: 'Read it as "gonna"' });
 await post(staff, { roomId: ROOM, action: 'request', item: 'request_teaser' });
 const dup = await (await post(writer, { roomId: ROOM, action: 'request', item: 'request_teaser' })).json() as RoomState;
-check(dup.requests.length === 1 && dup.requests[0].by === 's@genovus.io', 'state POST: duplicate request ignored');
+check(dup.requests.length === 1 && dup.requests[0].by === 'S', 'state POST: duplicate request ignored (people shown by first name)');
 const g = await stateGET(new Request(U('state', `r=${ROOM}`)), deps(writer));
 const gj = await g.json() as RoomState;
 check(g.status === 200 && gj.cover?.coverId === 'cv2' && gj.corrections['42']?.note === 'Read it as "gonna"' && gj.requests[0].item === 'request_teaser', 'state GET: {cover, corrections, requests}');
@@ -272,11 +275,11 @@ check((await post(null, { roomId: ROOM, action: 'note', text: 'hi' })).status ==
 check((await post(writer, { roomId: ROOM, action: 'note', text: '   ' })).status === 400 && (await post(writer, { roomId: ROOM, action: 'note', text: 'y'.repeat(1001) })).status === 400 && (await post(writer, { roomId: ROOM, action: 'note', text: 'hi', scene: 1 })).status === 400 && store.notes === undefined, 'note POST: empty / too long / unknown scene -> 400, nothing stored');
 const n1 = await post(writer, { roomId: ROOM, action: 'note', text: 'First thought', id: 'forged', by: 'boss@x.com' });
 const n1j = await n1.json() as RoomState;
-check(n1.status === 200 && n1j.notes.length === 1 && n1j.notes[0].text === 'First thought' && n1j.notes[0].by === 'writer@example.com' && n1j.notes[0].at === '2026-12-12T15:04:00.000Z' && /^[a-z0-9]{16}$/.test(n1j.notes[0].id) && n1j.notes[0].id !== 'forged', 'note POST: saved {id, text, by, at}; server id/by, client values ignored');
+check(n1.status === 200 && n1j.notes.length === 1 && n1j.notes[0].text === 'First thought' && n1j.notes[0].by === 'Writer' && (store.notes as Note[])[0].by === 'writer@example.com' && n1j.notes[0].at === '2026-12-12T15:04:00.000Z' && /^[a-z0-9]{16}$/.test(n1j.notes[0].id) && n1j.notes[0].id !== 'forged', 'note POST: saved {id, text, by, at}; server id/by, client values ignored');
 check(Array.isArray(n1j.requests) && n1j.cover === null && (store.notes as Note[]).length === 1, 'note POST: returns full state, stored under notes');
 const firstNote = JSON.stringify((store.notes as Note[])[0]);
 const n2 = await (await post(staff, { roomId: ROOM, action: 'note', text: 'Staff reply' })).json() as RoomState;
-check(n2.notes.length === 2 && JSON.stringify(n2.notes[0]) === firstNote && n2.notes[1].by === 's@genovus.io' && n2.notes[0].id !== n2.notes[1].id, 'note POST: append-only (first note unchanged), staff may write too');
+check(n2.notes.length === 2 && JSON.stringify((store.notes as Note[])[0]) === firstNote && n2.notes[0].text === 'First thought' && n2.notes[1].by === 'S' && n2.notes[0].id !== n2.notes[1].id, 'note POST: append-only (first note unchanged), staff may write too');
 guardedWrites = 0;
 raceOnce = () => { store.notes = [...(store.notes as Note[]), { id: 'concurrent', text: 'Saved at the same moment', by: 'other@x.com', at: 't' }]; tags.notes = (tags.notes ?? 0) + 1; };
 const n3 = await (await post(writer, { roomId: ROOM, action: 'note', text: 'Racing note' })).json() as RoomState;
@@ -1086,6 +1089,13 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const bget = async (v: Viewer | null) => bibleGET(new Request(`${BU}?r=${BR}`), bdeps(v));
   check((await bpost(writer, { roomId: BR, action: 'build_bible' }, { origin: 'https://evil.example' })).status === 403 && (await bpost(null, { roomId: BR, action: 'build_bible' })).status === 401
     && (await bpost(stranger, { roomId: BR, action: 'build_bible' })).status === 404 && (await bget(stranger)).status === 404 && jobs.length === 0, 'bible: same gate as request (CSRF 403, signed out 401, not in room 404), nothing started');
+  {
+    const rv = viewer('rev@team.com');
+    const rd = { ...bdeps(rv), canOpen: async () => true, canEdit: async () => false };
+    const rp = (body: unknown) => biblePOST(new Request(BU, { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json' }, body: JSON.stringify(body) }), rd);
+    check((await rp({ roomId: BR, action: 'build_bible' })).status === 403 && (await rp({ roomId: BR, action: 'edit_bible', characterId: 'ava', field: 'summary', value: 'x' })).status === 403
+      && jobs.length === 0 && (await bibleGET(new Request(`${BU}?r=${BR}`), rd)).status === 200, 'share: a reviewer reads the Character Bible but cannot build or edit it (403, nothing started)');
+  }
   const b1 = await bpost(writer, { roomId: BR, action: 'build_bible' });
   const b1j = await b1.json();
   check(b1.status === 202 && b1j.build.state === 'building' && jobs.length === 1 && b1j.bible === null && b1j.buildsLeft === 2, 'build_bible: answers at once (202, building), the build runs after the response, no staff approval');
@@ -1172,13 +1182,105 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(writerRoomLanding(false, [A1]) === `/writers/${A1}` && writerRoomLanding(false, [A1, A1]) === `/writers/${A1}`, 'enter: a writer with exactly one room (grant or released, deduped) lands in it');
   check(writerRoomLanding(false, [A1, B1]) === null && writerRoomLanding(false, []) === null && writerRoomLanding(true, [A1]) === null && writerRoomLanding(false, ['BAD/../x']) === null, 'enter: several rooms or none -> shelf; staff routing unchanged; bad ids ignored');
   const enter = readFileSync(new URL('../app/writers/enter/route.ts', import.meta.url), 'utf8');
-  check(/writerRoomLanding\(false, \[\.\.\.granted, \.\.\.released\]\)/.test(enter) && /afterJoin\(!!v\.staff\)/.test(enter), 'enter: counts access.json grants + released account rooms; staff still go through afterJoin');
+  check(/writerRoomLanding\(false, \[\.\.\.granted, \.\.\.released, \.\.\.shared\]\)/.test(enter) && /afterJoin\(!!v\.staff\)/.test(enter), 'enter: counts access.json grants + released account rooms + rooms shared for review; staff still go through afterJoin');
   check(roomFacts({ kind: 'film', read: { duration_s: 8100 }, characters: Array.from({ length: 31 }, () => ({})) } as unknown as RoomManifest) === 'Feature film · 135 min · 31 voices'
     && roomFacts({ kind: 'stage play', read: { duration_s: 4940 }, characters: Array.from({ length: 6 }, () => ({})) } as unknown as RoomManifest) === 'Stage play · 82 min · 6 voices', 'room facts: plain words for writers ("Feature film · 135 min · 31 voices")');
   const room = readFileSync(new URL('../app/writers/[room]/page.tsx', import.meta.url), 'utf8');
   check(/staff && m\.receipt_sha256/.test(room) && /\{staff \? \(\s*<div className="wr-facts">[\s\S]*tier<\/span>/.test(room) && /roomFacts\(m\)/.test(room) && /PressBoard m=\{m\} staff=\{staff\}/.test(room), 'room: SHA-256 and tier only for staff; writers see the plain facts line');
   const shelfP = shelfChrome({ staff: false, ownProjects: 0, rooms: 1 }), self = shelfChrome({ staff: false, ownProjects: 1, rooms: 1 }), st = shelfChrome({ staff: true, ownProjects: 0, rooms: 2 });
   check(!shelfP.planMeter && !shelfP.shelfSubmit && self.planMeter && self.shelfSubmit && st.planMeter && shelfChrome({ staff: false, ownProjects: 0, rooms: 0 }).planMeter, 'shelf: invited/pilot writers (no self-submitted project) get no "0 of 3" meter and no duplicate Submit');
+}
+// ---------------------------------------------------------------- sharing (operator 2026-12-13): reviewers for the team
+{
+  const SR = 'shareroom0001';
+  const SM = { ...M, roomId: SR, title: 'Pass the Matzo' } as RoomManifest;
+  const owner = viewer('owner@example.com'), rev = viewer('rev@team.com'), rev2 = viewer('second@team.com');
+  let sdoc: unknown = null, stag = 0, raceShare = false;
+  const sent: InviteMail[] = [];
+  let failSend = false;
+  let tNow = Date.parse('2026-12-13T15:00:00Z');
+  // the role rule the room uses: staff > owner > reviewer (from the stored doc, re-read on every request)
+  const roleOf = async (v: Viewer, r: string): Promise<Role | null> => roleRule({ staff: !!v.staff, owner: r === SR && v.email === 'owner@example.com', reviewer: isReviewer(readShares(sdoc), r, v.email) });
+  const shd = (v: Viewer | null): ShareDeps => ({
+    viewer: async () => v, role: roleOf, manifest: async (r) => (r === SR ? SM : null),
+    readShares: async () => (sdoc ? { value: JSON.parse(JSON.stringify(sdoc)), etag: `s${stag}` } : null),
+    writeShares: async (val, etag) => {
+      if (raceShare) { raceShare = false; stag++; return 'conflict'; }
+      if ((sdoc ? `s${stag}` : null) !== etag) return 'conflict';
+      sdoc = JSON.parse(JSON.stringify(val)); stag++; return 'ok';
+    },
+    hasRoom: async (email) => email === 'owner@example.com',
+    sendInvite: async (m) => { if (failSend) return { ok: false, error: 'resend down' }; sent.push(m); return { ok: true }; },
+    now: () => tNow,
+  });
+  const SU = 'https://genovus.io/api/writers/share';
+  const sp = (v: Viewer | null, body: unknown, h: Record<string, string> = {}) => sharePOST(new Request(SU, { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json', ...h }, body: JSON.stringify(body) }), shd(v));
+  const sg = (v: Viewer | null) => shareGET(new Request(`${SU}?r=${SR}`), shd(v));
+
+  check((await sp(owner, { roomId: SR, action: 'invite', people: [{ email: 'rev@team.com' }] }, { origin: 'https://evil.example' })).status === 403
+    && (await sp(null, { roomId: SR, action: 'invite', people: [{ email: 'rev@team.com' }] })).status === 401
+    && (await sp(stranger, { roomId: SR, action: 'invite', people: [{ email: 'rev@team.com' }] })).status === 404 && sdoc === null && sent.length === 0, 'share: CSRF 403, signed out 401, not in the room 404; nothing stored or sent');
+  check((await sp(owner, { roomId: SR, action: 'invite', people: [{ email: 'not an email' }] })).status === 400 && (await sp(owner, { roomId: SR, action: 'invite', people: [] })).status === 400, 'share: bad or empty invite -> 400');
+
+  const i1 = await sp(owner, { roomId: SR, action: 'invite', from: 'Rashad', people: [{ email: ' Rev@Team.com ', name: 'Dana' }, { email: 'rev@team.com' }, { email: 'owner@example.com' }] });
+  const i1j = await i1.json();
+  const d1 = readShares(sdoc);
+  check(i1.status === 200 && i1j.added.length === 1 && i1j.added[0] === 'rev@team.com' && i1j.skipped.some((s: { why: string }) => s.why === 'has_room')
+    && d1.rooms[SR].people.length === 1 && d1.rooms[SR].people[0].name === 'Dana' && d1.rooms[SR].people[0].invitedBy === 'owner@example.com' && d1.rooms[SR].people[0].role === 'reviewer'
+    && d1.rooms[SR].log.length === 1 && d1.rooms[SR].log[0].action === 'share', 'share: the writer invites (lower-cased, de-duplicated, the owner skipped), stored as a reviewer and logged');
+  const mail = sent[0];
+  const allWords = mail ? [mail.copy.subject, mail.copy.preheader, mail.copy.heading, ...mail.copy.body, mail.copy.button].join(' ') : '';
+  check(sent.length === 1 && mail.to === 'rev@team.com' && mail.roomId === SR && mail.copy.subject === 'Rashad shared Pass the Matzo with you on Genovus' && mail.copy.button === 'Open the room'
+    && allWords.includes('Hi Dana') && !allWords.includes('@') && !allWords.includes(SR) && !/sha-?256|\btier\b|receipt|staff|genesisbanking/i.test(allWords), 'share: one branded invite per new reviewer: "<first name> shared <Title> with you on Genovus", one button, nothing internal');
+  check(i1j.people.length === 1 && i1j.people[0].name === 'Dana' && !('log' in i1j) && !('invites' in i1j), 'share: the panel answer lists people, not the log');
+
+  check((await roleOf(rev, SR)) === 'reviewer' && canEditRole('reviewer') === false && canEditRole('owner') && canEditRole('staff'), 'share: the invitee opens the room as a reviewer (no edit rights)');
+  check((await sp(rev, { roomId: SR, action: 'invite', people: [{ email: 'friend@team.com' }] })).status === 403 && (await sg(rev)).status === 403 && sent.length === 1, 'share: a reviewer cannot share further or see the list');
+  check((await sg(owner)).status === 200 && (await sg(staff)).status === 200, 'share: the writer and staff see "People with access"');
+  check((await roleOf(staff, SR)) === 'staff' && (await sp(staff, { roomId: SR, action: 'invite', people: [{ email: 'second@team.com' }] })).status === 200 && (await roleOf(rev2, SR)) === 'reviewer', 'share: staff unaffected (still staff) and may share too');
+
+  failSend = true;
+  const i2 = await (await sp(owner, { roomId: SR, action: 'invite', people: [{ email: 'third@team.com' }] })).json();
+  failSend = false;
+  check(i2.unsent?.[0] === 'third@team.com' && isReviewer(readShares(sdoc), SR, 'third@team.com'), 'share: an email that fails to send is reported (access is kept; they can sign in)');
+
+  raceShare = true;
+  const i3 = await sp(owner, { roomId: SR, action: 'downloads', on: false });
+  check(i3.status === 200 && readShares(sdoc).rooms[SR].downloads === false && (await i3.json()).downloads === false, 'share: downloads switch off (retries a concurrent write)');
+  check(!canDownloadRule('reviewer', readShares(sdoc).rooms[SR]) && canDownloadRule('owner', readShares(sdoc).rooms[SR]) && canDownloadRule('staff', readShares(sdoc).rooms[SR]) && canDownloadRule('reviewer', roomShare(emptyShares(), SR)), 'share: reviewers download only while the switch is on (default on); the writer and staff always');
+
+  const rv = await sp(owner, { roomId: SR, action: 'revoke', email: 'REV@team.com' });
+  check(rv.status === 200 && (await roleOf(rev, SR)) === null && !(await rv.json()).people.some((p: { email: string }) => p.email === 'rev@team.com')
+    && readShares(sdoc).rooms[SR].log.some((l) => l.action === 'revoke' && l.email === 'rev@team.com'), 'share: Remove revokes at once (the next request has no role) and is logged');
+  check((await sp(rev, { roomId: SR, action: 'revoke', email: 'second@team.com' })).status === 404, 'share: a removed reviewer is a stranger again');
+
+  // cap and rate limit
+  const many = (k: number, tag: string) => Array.from({ length: k }, (_, j) => ({ email: `${tag}${j}@team.com` }));
+  const before = sent.length;
+  const rate = await sp(owner, { roomId: SR, action: 'invite', people: many(18, 'r') });
+  check(rate.status === 409 && (await rate.json()).error === INVITE_RATE_MSG && sent.length === before, `share: ${INVITES_PER_DAY} invites per room per day (whole batch refused, nothing sent)`);
+  tNow += 25 * 3600_000;
+  check((await sp(owner, { roomId: SR, action: 'invite', people: many(18, 'r') })).status === 200 && sent.length === before + 18, 'share: the day rolls over and invites open again');
+  tNow += 25 * 3600_000;
+  const cap = await sp(owner, { roomId: SR, action: 'invite', people: many(6, 'c') });
+  check(cap.status === 409 && (await cap.json()).error === INVITE_CAP_MSG && readShares(sdoc).rooms[SR].people.length === 20, `share: at most ${SHARE_CAP} reviewers per room`);
+  check(sharedRoomsOf(readShares(sdoc), 'R3@team.com').join() === SR && sharedRoomsOf(readShares(sdoc), 'rev@team.com').length === 0, 'share: a reviewer\'s rooms (sign-in lands them in the room; revoked rooms drop out)');
+
+  // notes show who said what, by first name, never by email
+  const label = labelsFor(readShares(sdoc).rooms[SR]);
+  const ls = labelState({ cover: { coverId: 'cv1', by: 'owner@example.com', at: 'x' }, corrections: { 3: { decision: 'ok', by: 'second@team.com', at: 'x' } }, requests: [{ item: 'request_teaser', by: 'rashad.k2@x.com', at: 'x' }], notes: [{ id: 'a', text: 't', by: 'second@team.com', at: 'x' }] }, label);
+  check(ls.cover?.by === 'Owner' && ls.corrections[3].by === 'Second' && ls.requests[0].by === 'Rashad' && ls.notes[0].by === 'Second' && !JSON.stringify(ls).includes('@'), 'share: notes and choices show a first name, never an email');
+  check(displayName('x@y.com', 'Dana Lee') === 'Dana' && displayName('j.doe+tag@y.com') === 'J' && displayName('dana_lee@y.com') === 'Dana', 'share: first names from the given name, else the email local part');
+
+  // reviewers in the room: notes yes; covers, corrections, requests and the bible no
+  const rdeps = (v: Viewer): Deps => ({ ...deps(v), canOpen: async () => true, canEdit: async () => false });
+  const rpost = (body: unknown) => statePOST(new Request(U('state', ''), { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json' }, body: JSON.stringify(body) }), rdeps(rev));
+  const coverBefore = JSON.stringify(store.cover ?? null);
+  check((await rpost({ roomId: ROOM, action: 'choose_cover', coverId: 'cv1' })).status === 403 && (await rpost({ roomId: ROOM, action: 'request', item: 'request_teaser' })).status === 403
+    && JSON.stringify(store.cover ?? null) === coverBefore, 'share: a reviewer cannot pick the cover, confirm fixes or request work (403, nothing stored)');
+  const rn = await rpost({ roomId: ROOM, action: 'note', text: 'Love scene two' });
+  const rnj = await rn.json() as RoomState;
+  check(rn.status === 200 && rnj.notes.some((n) => n.text === 'Love scene two' && n.by === 'Rev') && (store.notes as Note[]).some((n) => n.by === 'rev@team.com'), 'share: a reviewer leaves notes, shown under their first name');
 }
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

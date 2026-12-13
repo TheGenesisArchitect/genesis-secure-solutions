@@ -12,6 +12,7 @@ import { emailConfigured, sendEmail, signInEmail } from './email';
 import { safeNext } from './safe-next';
 import { clientIp, throttleRecent, throttleRecord } from './auth-throttle';
 import { accountOf } from './writers-accounts-deps';
+import { sharedRoomsFor } from './writers';
 import { VERIFY_WINDOW_MS, verifyThrottle } from './writers-accounts';
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -55,8 +56,9 @@ export async function requestSignIn(f: FormData) {
   await admin.from('signin_requests').insert({ email_hash: emailHash, ip_hash: ipHash });
 
   let { data: userId } = await admin.rpc('signin_user_id', { p_email: email });
-  // Self-serve Writer's Room writers have no staff/membership/network row; their Blob account lets them sign in too.
-  if (!userId && (await accountOf(email).catch(() => null))) ({ data: userId } = await admin.rpc('user_id_by_email', { p_email: email }));
+  // Self-serve Writer's Room writers have no staff/membership/network row; their Blob account lets them sign in too, and
+  // so does a reviewer a room was shared with (lib/writers-share.ts; their sign-in lands them in the Writer's Room only).
+  if (!userId && ((await accountOf(email).catch(() => null)) || (await sharedRoomsFor(email).catch(() => [])).length)) ({ data: userId } = await admin.rpc('user_id_by_email', { p_email: email }));
   if (userId) {
     const { data } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
     const p = data?.properties;

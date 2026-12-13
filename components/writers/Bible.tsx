@@ -4,12 +4,14 @@
 // can become a note to the studio. Every sentence shows the scenes it stands on; a scene chip plays the table read
 // from that scene. Rebuilding keeps every field the writer edited and every answer they gave.
 // All text renders as text (never HTML). Live build steps poll every 3 s; the elapsed clock ticks each second.
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RoomManifest } from '@/lib/writers';
 import { BIBLE_CAP_MSG, BUILD_STEPS, measuredLine, undoTarget, type BibleCharacter, type BibleView, type Claim, type Question } from '@/lib/writers-bible';
 import { useRoom } from './RoomState';
 
 type Ok = { ok: true } | { ok: false; error: string };
+/** a reviewer (the room was shared with them) reads the bible; only the writer edits, answers and rebuilds */
+const ReadOnly = createContext(false);
 const prose = (list: Claim[] | undefined) => (list ?? []).map((c) => c.text).join(' ');
 const scenesOf = (list: Claim[] | undefined) => [...new Set((list ?? []).flatMap((c) => c.ev.map((e) => e.scene)))].sort((a, b) => a - b);
 
@@ -48,6 +50,7 @@ function Field({ label, field, charId, text, children, edited, onSave, hint }: {
   onSave: (characterId: string, field: string, value: string) => Promise<Ok>; hint?: string;
 }) {
   const uid = useId();
+  const ro = useContext(ReadOnly);
   const [open, setOpen] = useState(false);
   const [val, setVal] = useState(text);
   const [busy, setBusy] = useState(false);
@@ -62,7 +65,7 @@ function Field({ label, field, charId, text, children, edited, onSave, hint }: {
     <div className="wr-bib-field">
       <dt>
         <span>{label}{edited ? <span className="wr-bib-yours"> · your words</span> : null}</span>
-        {!open ? <button type="button" className="wr-bib-edit" onClick={() => { setVal(text); setOpen(true); }} aria-label={`Edit ${label}`}>Edit</button> : null}
+        {!open && !ro ? <button type="button" className="wr-bib-edit" onClick={() => { setVal(text); setOpen(true); }} aria-label={`Edit ${label}`}>Edit</button> : null}
       </dt>
       <dd>
         {open ? (
@@ -84,6 +87,7 @@ function Field({ label, field, charId, text, children, edited, onSave, hint }: {
 
 function Answer({ q, charId, onAnswer }: { q: Question; charId: string | null; onAnswer: (c: string | null, id: string, a: string) => Promise<Ok> }) {
   const uid = useId();
+  const ro = useContext(ReadOnly);
   const [val, setVal] = useState(q.answer ?? '');
   const [open, setOpen] = useState(!q.answer);
   const [busy, setBusy] = useState(false);
@@ -98,7 +102,7 @@ function Answer({ q, charId, onAnswer }: { q: Question; charId: string | null; o
   return (
     <li className="wr-bib-q">
       <p>{q.text}</p>
-      {open ? (
+      {ro ? (q.answer ? <p className="wr-bib-ans"><b>The writer's answer:</b> {q.answer}</p> : null) : open ? (
         <div className="wr-bib-editor">
           <label htmlFor={`${uid}-a`} className="sr-only">Your answer</label>
           <textarea id={`${uid}-a`} value={val} rows={2} maxLength={1000} placeholder="Your answer" onChange={(e) => setVal(e.target.value)} />
@@ -283,7 +287,7 @@ function asText(v: BibleView, m: RoomManifest): string {
   return out.join('\n');
 }
 
-export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | null }) {
+export function Bible({ m, initial, readOnly = false }: { m: RoomManifest; initial: BibleView | null; readOnly?: boolean }) {
   const [v, setV] = useState<BibleView | null>(initial);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -373,6 +377,7 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
   const chars = b ? m.characters.map((c) => b.characters[c.id]).filter((c): c is BibleCharacter => !!c) : [];
 
   return (
+    <ReadOnly.Provider value={readOnly}>
     <section className="wr-card wr-bible" aria-labelledby="wr-bible-h" id="wr-bible">
       <div className="wr-head">
         <div>
@@ -385,10 +390,10 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
       {!b && !building ? (
         <div className="wr-bib-empty">
           <p className="wr-soft">Who each character is, how they talk, what they want and hide, and where your script could go deeper, every line of it drawn from your own pages. Yours to edit. Your script is never changed.</p>
-          {available ? (
+          {readOnly ? <p className="wr-muted" style={{ margin: 0 }}>The writer has not built it yet.</p> : available ? (
             <button type="button" className="wr-btn primary" onClick={build} disabled={busy || v?.buildsLeft === 0} aria-busy={busy}>{busy ? 'Starting…' : 'Build my Character Bible'}</button>
           ) : <p className="wr-muted" style={{ margin: 0 }}>Available once your read-along script is ready in this room.</p>}
-          {available && v?.buildsLeft === 0 ? <p className="wr-muted" role="status" style={{ margin: 0 }}>{BIBLE_CAP_MSG}</p> : null}
+          {!readOnly && available && v?.buildsLeft === 0 ? <p className="wr-muted" role="status" style={{ margin: 0 }}>{BIBLE_CAP_MSG}</p> : null}
         </div>
       ) : null}
 
@@ -400,12 +405,12 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
       {b ? (
         <>
           <div className="wr-bib-tools">
-            {back !== null ? <button type="button" className="wr-btn ghost small" onClick={undo} disabled={busy || building}>Undo last change</button> : null}
-            <button type="button" className="wr-btn ghost small" onClick={build} disabled={busy || building || v?.buildsLeft === 0}
-              title="A fresh reading of your script. Everything you edited or answered is kept.">{building ? 'Rebuilding…' : 'Rebuild'}</button>
+            {readOnly ? null : back !== null ? <button type="button" className="wr-btn ghost small" onClick={undo} disabled={busy || building}>Undo last change</button> : null}
+            {readOnly ? null : <button type="button" className="wr-btn ghost small" onClick={build} disabled={busy || building || v?.buildsLeft === 0}
+              title="A fresh reading of your script. Everything you edited or answered is kept.">{building ? 'Rebuilding…' : 'Rebuild'}</button>}
             <button type="button" className="wr-btn ghost small" onClick={copy}>{copied ? '✓ Copied' : 'Copy as text'}</button>
             <button type="button" className="wr-btn ghost small" onClick={print}>Print or save as PDF</button>
-            {v?.buildsLeft === 0 ? <span className="wr-muted" style={{ fontSize: 13 }}>Rebuild opens again tomorrow.</span> : null}
+            {!readOnly && v?.buildsLeft === 0 ? <span className="wr-muted" style={{ fontSize: 13 }}>Rebuild opens again tomorrow.</span> : null}
           </div>
           {changed ? <p className="wr-bib-quiet" role="status">Your next performance version will follow these changes.</p> : null}
           {b.story.length ? <p className="wr-bib-story"><Claims list={b.story} title={title} /></p> : null}
@@ -422,5 +427,6 @@ export function Bible({ m, initial }: { m: RoomManifest; initial: BibleView | nu
         </>
       ) : null}
     </section>
+    </ReadOnly.Provider>
   );
 }

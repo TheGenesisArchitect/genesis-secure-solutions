@@ -16,6 +16,7 @@ import { landingRule, roomOpenRule } from './writers-accounts';
 import { accountOf } from './writers-accounts-deps';
 import { NEXT_DOC, roomDocKey } from './writers-revisions';
 import { ROOM_ID, STATE_KEY, manifestKey, stateKey, emailInAccess, type AccessDoc, type RoomManifest } from './writers-core';
+import { SHARES_KEY, canDownloadRule, canEditRole, isReviewer, readShares, roleRule, roomShare, sharedRoomsOf, type Role, type ShareDoc } from './writers-share';
 
 export { ROOM_ID, manifestKey, mediaKey, stateKey, inboxSourceKey, inboxReceiptKey, listedPaths, emailInAccess, parseScript, activeLineIndex, WRITER_UPLOAD_MAX_BYTES, WRITER_UPLOAD_TOO_LARGE } from './writers-core';
 export type { Tier, MediaRef, RoomManifest, AccessDoc, ReadScript, ScriptLine, ScriptCharacter } from './writers-core';
@@ -49,10 +50,22 @@ export async function isWriter(v: Viewer | null): Promise<boolean> {
   return emailInAccess(await loadAccess(), v.email);
 }
 
-/** A Writer's Room writer: an access.json invitee or someone with a self-serve account. */
+/** A Writer's Room writer: an access.json invitee, someone with a self-serve account, or a reviewer a room was shared
+ *  with (they land in the Writer's Room and nowhere else). */
 export async function isAnyWriter(v: Viewer): Promise<boolean> {
   if (await isWriter(v)) return true;
-  return !!(await accountOf(v.email));
+  if (await accountOf(v.email)) return true;
+  return sharedRoomsOf(await loadShares(), v.email).length > 0;
+}
+
+/** writers/shares.json (who each room is shared with); empty when missing or unreadable. */
+export async function loadShares(): Promise<ShareDoc> {
+  return readShares(await readJson<unknown>(SHARES_KEY));
+}
+
+/** Rooms shared with this address as a reviewer. */
+export async function sharedRoomsFor(email: string): Promise<string[]> {
+  return sharedRoomsOf(await loadShares(), email);
 }
 
 /** Where a signed-in person lands: their own surface, or ONLY /writers for a writer with no other home. */
@@ -61,13 +74,38 @@ export async function landingFor(v: Viewer): Promise<string> {
   return h.startsWith('/signin') ? landingRule(h, await isAnyWriter(v)) : h;
 }
 
-/** Staff: any room. Writers: an access.json grant (unchanged), or a released project in their own account. */
-export async function canOpen(v: Viewer, roomId: string): Promise<boolean> {
+/** The room's writer: staff, an access.json grant (unchanged), or a released project in their own account. */
+export async function ownsRoom(v: Viewer, roomId: string): Promise<boolean> {
   if (!ROOM_ID.test(roomId)) return false;
   if (v.staff) return true;
   const accessGrant = (await roomsFor(v)).includes(roomId);
   if (accessGrant) return true;
   return roomOpenRule({ staff: false, roomId, accessGrant, account: await accountOf(v.email) });
+}
+
+/** staff > owner (the writer / producer) > reviewer (shared with them) > null. Read fresh on every request, so a
+ *  revoked share stops working on the next one. */
+export async function roomRole(v: Viewer, roomId: string): Promise<Role | null> {
+  if (!ROOM_ID.test(roomId)) return null;
+  if (v.staff) return 'staff';
+  if (await ownsRoom(v, roomId)) return 'owner';
+  return roleRule({ staff: false, owner: false, reviewer: isReviewer(await loadShares(), roomId, v.email) });
+}
+
+/** Anyone with a role may open the room. */
+export async function canOpen(v: Viewer, roomId: string): Promise<boolean> {
+  return (await roomRole(v, roomId)) !== null;
+}
+
+/** Only the writer and staff change the room (bible, covers, corrections, requests, sharing); reviewers leave notes. */
+export async function canEdit(v: Viewer, roomId: string): Promise<boolean> {
+  return canEditRole(await roomRole(v, roomId));
+}
+
+/** "Your files" downloads: the writer and staff always; reviewers while the room's switch is on (default on). */
+export async function canDownload(v: Viewer, roomId: string): Promise<boolean> {
+  const role = await roomRole(v, roomId);
+  return role === 'reviewer' ? canDownloadRule(role, roomShare(await loadShares(), roomId)) : role !== null;
 }
 
 /** The live manifest (what the writer hears), or with 'next' the staged revision (living rooms: staff preview only;

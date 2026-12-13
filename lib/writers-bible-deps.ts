@@ -8,7 +8,7 @@ import type { BibleDeps } from '@/lib/writers-bible-handlers';
 import { bibleClaude } from '@/lib/writers-bible-claude';
 
 export const bibleDeps: BibleDeps = {
-  viewer: realDeps.viewer, canOpen: realDeps.canOpen, manifest: realDeps.manifest, readState: realDeps.readState,
+  viewer: realDeps.viewer, canOpen: realDeps.canOpen, canEdit: realDeps.canEdit, manifest: realDeps.manifest, readState: realDeps.readState,
   readStateTagged: realDeps.readStateTagged, writeStateIf: realDeps.writeStateIf,
   script: async (m) => {
     const path = m.read.script?.path;
