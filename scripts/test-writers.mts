@@ -14,7 +14,7 @@ import {
 } from '../lib/writers-accounts.ts';
 import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, reviewPOST, ensureAccount, accountForEmail, type AccountDeps, type TokenOptions } from '../lib/writers-account-handlers.ts';
 import { signUpCore, verifyCore, type SignupDeps } from '../lib/writers-signup-core.ts';
-import { workerPOST, roomObjectPath, advanceProject, claimJob, retainParts, WORKER_STEPS, MAX_ATTEMPTS, type WorkerDeps } from '../lib/writers-worker.ts';
+import { workerPOST, writerKey, roomObjectPath, advanceProject, claimJob, retainParts, WORKER_STEPS, MAX_ATTEMPTS, type WorkerDeps } from '../lib/writers-worker.ts';
 import { JOB_LABEL, JOB_STATUSES, STEP_IDS } from '../lib/writers-accounts.ts';
 import { validateDirection, parseDirectInput, directSchema, bannedVoice, DEFAULT_VOICE, DEFAULT_NARRATOR, type StoredDirection, type DirectInput } from '../lib/writers-direction.ts';
 import { homeFor } from '../lib/home.ts';
@@ -569,6 +569,7 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(c1.status === 200 && c1.j.claimed.attempt === 1 && /^[a-z0-9]{20}$/.test(c1.j.claimed.roomId) && /^[a-z0-9]{24}$/.test(L1) && c1.j.claimed.title === 'The Bag' && !JSON.stringify(c1.j).includes('writers/uploads') && !JSON.stringify(c1.j).includes(eid), 'claim: lease + attempt 1 + server-minted roomId; no account id or storage path to the pod');
   check(jobOf(J1).status === 'running' && shelfJob(J1) === 'Being read now' && (await erinP(EP[0])).status === 'reading' && stepsFor('reading').map((s) => s.state).join() === (await erinP(EP[0])).steps.map((s) => s.state).join(), "claim: job 'running' (card: Being read now), shelf at Reading the script");
   const c1b = await wj({ action: 'claim', worker: 'pod:a1', jobId: J1 });
+  check(/^[0-9a-f]{12}$/.test(c1.j.claimed.writerKey) && c1.j.claimed.writerKey === writerKey(eid) && !JSON.stringify(c1.j).includes(eid), 'claim: opaque per-writer writerKey (one-way from the account id; the id itself never reaches the pod)');
   check(c1b.status === 200 && c1b.j.claimed.leaseId === L1 && c1b.j.claimed.attempt === 1, 'claim: idempotent (same worker, live lease -> same lease, no new attempt)');
   check((await wk({ action: 'claim', worker: 'pod:b2', jobId: J1 })).status === 409, 'claim: another worker while the lease is live -> 409');
 

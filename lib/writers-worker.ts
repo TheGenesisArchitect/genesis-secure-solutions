@@ -27,6 +27,7 @@
 // Every write is a read-modify-write with ETag ifMatch (mutateDoc), every call is idempotent by jobId + leaseId, and a
 // stale lease (a pod whose job was reclaimed) gets 409 so it can never overwrite the new attempt.
 // No server-only imports: scripts/test-writers.mts runs the real rules on synthetic data.
+import { createHash } from 'node:crypto';
 import { JOB_ID, STEP_IDS, randomId, reviewerAuthorized, stepsFor, type Account, type Job, type JobEvent, type StepId } from './writers-accounts.ts';
 import { mutate, mutateDoc, readJsonBody, type AccountDeps, type Stored } from './writers-account-handlers.ts';
 import { ROOM_ID } from './writers-core.ts';
@@ -169,7 +170,11 @@ async function jobMutate(d: WorkerDeps, jobId: string, fn: (j: Job) => Job | str
 }
 
 /** public view of a claimed job for the pod (no account id, no storage paths) */
+// writerKey (operator 2026-12-13, voice reuse across a writer's scripts): an opaque, stable per-writer code. One-way
+// from the account id, so the pod can match "this writer's Avery" without ever seeing who the writer is.
+export const writerKey = (accountId: string) => createHash('sha256').update(`genovus-writer-key:v1:${accountId}`).digest('hex').slice(0, 12);
 const claimView = (j: Job) => ({
+  writerKey: writerKey(j.accountId),
   jobId: j.jobId, leaseId: j.lease?.id ?? null, leaseUntil: j.lease?.until ?? null, attempt: j.attempt ?? 0, roomId: j.roomId ?? null,
   title: j.title, format: j.format, createdAt: j.createdAt, status: j.status,
   source: { name: j.source.name, bytes: j.source.bytes, sha256: j.source.sha256, contentType: j.source.contentType },
