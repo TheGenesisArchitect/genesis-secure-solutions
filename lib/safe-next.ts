@@ -1,5 +1,5 @@
 // Where to send someone after sign-in: only our own dashboard paths, never another site.
-const ALLOWED = /^\/(console|app|network)(\/[A-Za-z0-9/_\-?=&.%]*)?$/;
+const ALLOWED = /^\/(console|app|network|writers)(\/[A-Za-z0-9/_\-?=&.%]*)?$/;
 
 export function safeNext(raw: string | null | undefined): string | null {
   if (!raw) return null;
