@@ -428,3 +428,10 @@
   body.wr-printing-bible .wr-bib-card{break-inside:avoid}
 }
 
+
+/* welcome card + continue */
+.wr-welcome-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 18px;padding:16px 18px;border-radius:16px;border:1px solid rgba(232,89,12,.45);background:linear-gradient(160deg,#2c1e13,#1d1712)}
+.wr-welcome-card h2{margin:0;font-size:19px}
+.wr-welcome-card p{margin:2px 0 0;font-size:14.5px;color:#e9d9c8}
+.wr-welcome-card .acts{display:flex;flex-wrap:wrap;gap:8px}
+.wr-continue{align-self:flex-start}

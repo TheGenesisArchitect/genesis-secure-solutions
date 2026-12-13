@@ -31,3 +31,18 @@ export function afterJoin(staff: boolean): '/writers' | '/go' {
 
 /** The emailed button and the code step both hand off here (inside /writers, so safeNext accepts it). */
 export const JOIN_LANDING = '/writers/enter';
+
+/** After sign-in (P0 welcome, 2026-12-13): a writer (never staff) with exactly ONE room lands straight in it; with
+ *  none or several they get the shelf. `roomIds` = access.json grants + released rooms in their own account. */
+export function writerRoomLanding(staff: boolean, roomIds: string[]): string | null {
+  if (staff) return null;
+  const ids = [...new Set(roomIds.filter((x) => typeof x === 'string' && /^[a-z0-9]{10,32}$/.test(x)))];
+  return ids.length === 1 ? `/writers/${ids[0]}` : null;
+}
+
+/** The shelf for an invited / pilot writer (rooms given to them, nothing they submitted themselves) hides the
+ *  submission meter and the shelf's own Submit button; the header keeps the one way to submit. */
+export function shelfChrome(x: { staff: boolean; ownProjects: number; rooms: number }): { planMeter: boolean; shelfSubmit: boolean } {
+  const pilot = !x.staff && x.ownProjects === 0 && x.rooms > 0;
+  return { planMeter: !pilot, shelfSubmit: !pilot };
+}

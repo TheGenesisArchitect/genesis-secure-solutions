@@ -19,14 +19,14 @@ export function PressMeter({ m }: { m: RoomManifest }) {
   );
 }
 
-export function PressBoard({ m }: { m: RoomManifest }) {
+export function PressBoard({ m, staff = false }: { m: RoomManifest; staff?: boolean }) {
   const { done, total, next } = pressCount(m);
   if (!m.press.length) return null;
   return (
     <section className="wr-card" aria-labelledby="wr-press">
       <div className="wr-head">
         <h2 id="wr-press">Your Printing Press</h2>
-        {total ? <span className="mono wr-muted">Tier: {TIER_LABEL[m.tier].toUpperCase()} · {done} of {total} plates done</span> : null}
+        {total ? <span className="mono wr-muted">{staff ? `Tier: ${TIER_LABEL[m.tier].toUpperCase()} · ` : ''}{done} of {total} plates done</span> : null}
       </div>
       <PressMeter m={m} />
       <div className="wr-tiers">

@@ -78,6 +78,38 @@ export function TableRead({ m }: { m: RoomManifest }) {
     return () => window.removeEventListener('wr:seek', on);
   }, [m.scenes, full, chapterMedia]);
 
+  // "Continue from Scene N" (P0 welcome): the last position is remembered per room on this device; returning shows a
+  // button near the player. It never plays on its own.
+  const posKey = `wr-pos:${m.roomId}`;
+  const [resume, setResume] = useState<{ scene: number; t: number | null } | null>(null);
+  const lastSave = useRef(0);
+  useEffect(() => {
+    try {
+      const r = JSON.parse(localStorage.getItem(posKey) ?? 'null') as { scene?: unknown; t?: unknown } | null;
+      if (!r || typeof r.scene !== 'number' || !m.scenes.some((s) => s.n === r.scene)) return;
+      const t = typeof r.t === 'number' && Number.isFinite(r.t) ? r.t : null;
+      const firstScene = m.scenes[0]?.n;
+      if (t !== null ? t > 20 && t < m.read.duration_s - 15 : r.scene !== firstScene) setResume({ scene: r.scene, t });
+    } catch { /* private mode */ }
+  }, [posKey, m.scenes, m.read.duration_s]);
+  function remember(force: boolean) {
+    const a = audio.current;
+    const now = Date.now();
+    if (!a || (!force && now - lastSave.current < 5000)) return;
+    const t = a.currentTime;
+    const scene = full ? m.scenes.find((s) => t >= s.start_s && t < s.end_s)?.n : chapter;
+    if (scene == null) return;
+    lastSave.current = now;
+    try { localStorage.setItem(posKey, JSON.stringify({ scene, t: full ? Math.round(t) : null })); } catch { /* ignore */ }
+  }
+  function continueFrom() {
+    const r = resume;
+    if (!r) return;
+    setResume(null);
+    if (r.t !== null && full) window.dispatchEvent(new CustomEvent('wr:seek', { detail: { t: r.t } }));
+    else { const s = m.scenes.find((x) => x.n === r.scene); if (s) go(s); }
+  }
+
   function onEnded() {
     setPlaying(false);
     if (full || chapter == null) return;
@@ -123,11 +155,17 @@ export function TableRead({ m }: { m: RoomManifest }) {
               controls
               preload="metadata"
               aria-label={full ? 'Full table read' : `Table read, scene ${chapter}`}
-              onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-              onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
+              onTimeUpdate={(e) => { setTime(e.currentTarget.currentTime); remember(false); }}
+              onPlay={() => { setPlaying(true); setResume(null); }}
+              onPause={() => { setPlaying(false); remember(true); }}
               onEnded={onEnded}
             />
+          ) : null}
+
+          {resume && !playing ? (
+            <button type="button" className="wr-btn small wr-continue" onClick={continueFrom}>
+              <span aria-hidden="true">↻</span> Continue from Scene {resume.scene}
+            </button>
           ) : null}
 
           <div className="wr-now" aria-live="polite">

@@ -129,3 +129,11 @@ export const shortSha = (s: string) => (s && s.length > 16 ? `${s.slice(0, 8)}�
 export function chosenCover(m: RoomManifest, coverId: string | null) {
   return m.covers.find((c) => c.id === coverId) ?? m.covers[0] ?? null;
 }
+
+/** What a writer reads about their room (no tiers, no fingerprints): "Feature film · 135 min · 31 voices". */
+export const WRITER_KIND: Record<RoomManifest['kind'], string> = { film: 'Feature film', tv: 'TV pilot', 'stage play': 'Stage play', musical: 'Musical', other: 'Script' };
+export function roomFacts(m: Pick<RoomManifest, 'kind' | 'read' | 'characters'>): string {
+  const mins = m.read?.duration_s && m.read.duration_s > 0 ? `${Math.max(1, Math.round(m.read.duration_s / 60))} min` : null;
+  const voices = (m.characters ?? []).length;
+  return [WRITER_KIND[m.kind] ?? 'Script', mins, voices ? `${voices} ${voices === 1 ? 'voice' : 'voices'}` : null].filter(Boolean).join(' · ');
+}

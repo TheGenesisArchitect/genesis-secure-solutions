@@ -19,7 +19,8 @@ import { JOB_LABEL, JOB_STATUSES, STEP_IDS } from '../lib/writers-accounts.ts';
 import { validateDirection, parseDirectInput, directSchema, bannedVoice, DEFAULT_VOICE, DEFAULT_NARRATOR, type StoredDirection, type DirectInput } from '../lib/writers-direction.ts';
 import { homeFor } from '../lib/home.ts';
 import { readFileSync } from 'node:fs';
-import { writersEntry, landingFlagOn, previewParam, afterJoin, JOIN_LANDING } from '../lib/writers-landing-core.ts';
+import { writersEntry, landingFlagOn, previewParam, afterJoin, JOIN_LANDING, writerRoomLanding, shelfChrome } from '../lib/writers-landing-core.ts';
+import { roomFacts } from '../components/writers/shared.ts';
 import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeThrottle, EVENT_MAX_BYTES } from '../lib/writers-events-core.ts';
 import { safeNext } from '../lib/safe-next.ts';
 import { bumpVersion, cmpVersion, manifestVariant, nextRevisionVersion, revisionsOf, rollbackTarget, roomVersionLabel, type Revisions } from '../lib/writers-revisions.ts';
@@ -1117,5 +1118,19 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(sb.open_questions.length === 1 && sb.open_questions[0].text.includes('Sc 1') && !JSON.stringify(sb).match(/\br\d+\b|parser|performer/), 'seed: internal casting/parser questions dropped; no row numbers left');
 }
 
+// ---------------------------------------------------------------- P0 welcome: landing, plain facts, pilot shelf
+{
+  const A1 = 'abc123def456', B1 = 'zzz999yyy888';
+  check(writerRoomLanding(false, [A1]) === `/writers/${A1}` && writerRoomLanding(false, [A1, A1]) === `/writers/${A1}`, 'enter: a writer with exactly one room (grant or released, deduped) lands in it');
+  check(writerRoomLanding(false, [A1, B1]) === null && writerRoomLanding(false, []) === null && writerRoomLanding(true, [A1]) === null && writerRoomLanding(false, ['BAD/../x']) === null, 'enter: several rooms or none -> shelf; staff routing unchanged; bad ids ignored');
+  const enter = readFileSync(new URL('../app/writers/enter/route.ts', import.meta.url), 'utf8');
+  check(/writerRoomLanding\(false, \[\.\.\.granted, \.\.\.released\]\)/.test(enter) && /afterJoin\(!!v\.staff\)/.test(enter), 'enter: counts access.json grants + released account rooms; staff still go through afterJoin');
+  check(roomFacts({ kind: 'film', read: { duration_s: 8100 }, characters: Array.from({ length: 31 }, () => ({})) } as unknown as RoomManifest) === 'Feature film · 135 min · 31 voices'
+    && roomFacts({ kind: 'stage play', read: { duration_s: 4940 }, characters: Array.from({ length: 6 }, () => ({})) } as unknown as RoomManifest) === 'Stage play · 82 min · 6 voices', 'room facts: plain words for writers ("Feature film · 135 min · 31 voices")');
+  const room = readFileSync(new URL('../app/writers/[room]/page.tsx', import.meta.url), 'utf8');
+  check(/staff && m\.receipt_sha256/.test(room) && /\{staff \? \(\s*<div className="wr-facts">[\s\S]*tier<\/span>/.test(room) && /roomFacts\(m\)/.test(room) && /PressBoard m=\{m\} staff=\{staff\}/.test(room), 'room: SHA-256 and tier only for staff; writers see the plain facts line');
+  const shelfP = shelfChrome({ staff: false, ownProjects: 0, rooms: 1 }), self = shelfChrome({ staff: false, ownProjects: 1, rooms: 1 }), st = shelfChrome({ staff: true, ownProjects: 0, rooms: 2 });
+  check(!shelfP.planMeter && !shelfP.shelfSubmit && self.planMeter && self.shelfSubmit && st.planMeter && shelfChrome({ staff: false, ownProjects: 0, rooms: 0 }).planMeter, 'shelf: invited/pilot writers (no self-submitted project) get no "0 of 3" meter and no duplicate Submit');
+}
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

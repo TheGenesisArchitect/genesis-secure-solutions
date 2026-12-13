@@ -93,6 +93,7 @@ function Notes({ m }: { m: RoomManifest }) {
         <label className="wr-note-label" htmlFor={`${uid}-t`}>Your note</label>
         <textarea
           id={`${uid}-t`}
+          data-wr-note=""
           value={text}
           maxLength={NOTE_MAX}
           rows={4}

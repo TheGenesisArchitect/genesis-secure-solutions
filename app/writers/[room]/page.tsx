@@ -13,7 +13,8 @@ import { Cast } from '@/components/writers/Cast';
 import { PressBoard } from '@/components/writers/Press';
 import { Copilot } from '@/components/writers/Copilot';
 import { ScriptHealth } from '@/components/writers/ScriptHealth';
-import { KIND_LABEL, shortSha } from '@/components/writers/shared';
+import { KIND_LABEL, roomFacts, shortSha } from '@/components/writers/shared';
+import { WelcomeCard } from '@/components/writers/Welcome';
 import { RevisionNote } from '@/components/writers/RevisionNote';
 import { manifestVariant, roomVersionLabel } from '@/lib/writers-revisions';
 import '../writers.css';
@@ -31,6 +32,7 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
   if (!m) notFound();
   const bible = await loadBibleView(m);
   const version = roomVersionLabel(m);
+  const staff = !!v.staff;
   // With a read-along the table read gets the full width (player + script side by side); otherwise it keeps its column.
   const readAlong = Boolean(m.read.full && m.read.script?.path);
 
@@ -45,22 +47,27 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               <b>Staff preview of the staged revision{version ? ` ${version}` : ''}.</b> The writer still hears the live version until you publish it in the console.
             </p>
           ) : null}
+          <WelcomeCard roomId={m.roomId} firstName={v.staff?.name ? v.staff.name.split(/\s+/)[0] : null} />
           {m.revision?.version ? <RevisionNote roomId={m.roomId} version={m.revision.version} summary={m.revision.summary ?? ''} preview={variant === 'next'} /> : null}
           <section className="wr-hero" aria-labelledby="wr-title">
             <HeroCover m={m} />
             <div className="copy">
               <p className="wr-eyebrow">{KIND_LABEL[m.kind] ?? m.kind}{m.setting ? ` · ${m.setting}` : ''}</p>
               <h1 id="wr-title">{m.title}</h1>
-              <div className="wr-facts">
-                <span>{m.pages} {m.pages === 1 ? 'page' : 'pages'}</span>
-                {m.acts.length ? <span>{m.acts.length} {m.acts.length === 1 ? 'act' : 'acts'} · {m.scenes.length} {m.scenes.length === 1 ? 'scene' : 'scenes'}</span> : null}
-                <span>{m.tier.toUpperCase()} tier</span>
-                {version ? <span title="The version of this room">Version {version}</span> : null}
-              </div>
+              {staff ? (
+                <div className="wr-facts">
+                  <span>{m.pages} {m.pages === 1 ? 'page' : 'pages'}</span>
+                  {m.acts.length ? <span>{m.acts.length} {m.acts.length === 1 ? 'act' : 'acts'} · {m.scenes.length} {m.scenes.length === 1 ? 'scene' : 'scenes'}</span> : null}
+                  <span>{m.tier.toUpperCase()} tier</span>
+                  {version ? <span title="The version of this room">Version {version}</span> : null}
+                </div>
+              ) : (
+                <div className="wr-facts"><span>{roomFacts(m)}</span>{version ? <span title="The version of this room">Version {version}</span> : null}</div>
+              )}
               {m.summary ? <p className="summary">{m.summary}</p> : null}
               <p className="wr-receipt">
                 Received <b>{m.received_et}</b>
-                {m.receipt_sha256 ? <> · receipt SHA-256 <b title={m.receipt_sha256}>{shortSha(m.receipt_sha256)}</b></> : null}
+                {staff && m.receipt_sha256 ? <> · receipt SHA-256 <b title={m.receipt_sha256}>{shortSha(m.receipt_sha256)}</b></> : null}
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                 <a href="#listen" className="wr-btn primary">▶ Play the table read</a>
@@ -77,7 +84,7 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               <FoleyFeature m={m} />
               <Cast m={m} />
               <Bible m={m} initial={bible} />
-              <PressBoard m={m} />
+              <PressBoard m={m} staff={staff} />
               <ScriptHealth m={m} />
               <CoverChoice m={m} />
             </div>

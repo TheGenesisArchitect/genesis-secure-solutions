@@ -15,8 +15,8 @@ import { loadWriterState } from '@/components/writers/data';
 import { WritersHeader } from '@/components/writers/WritersHeader';
 import { PressMeter } from '@/components/writers/Press';
 import { ProjectCard, PlanMeter } from '@/components/writers/ProjectShelf';
-import { chosenCover, mediaUrl, KIND_LABEL, TIER_LABEL } from '@/components/writers/shared';
-import { landingFlagOn, previewParam, writersEntry } from '@/lib/writers-landing-core';
+import { chosenCover, mediaUrl, roomFacts, TIER_LABEL } from '@/components/writers/shared';
+import { landingFlagOn, previewParam, shelfChrome, writersEntry } from '@/lib/writers-landing-core';
 import { landingMedia } from '@/lib/writers-landing-media';
 import { WritersLanding } from '@/components/writers/landing/Landing';
 import './writers.css';
@@ -37,7 +37,7 @@ const STEPS = [
   { t: 'Your room', d: 'A private room for the production: listen, meet the cast, confirm fixes and choose your cover.' },
 ];
 
-function RoomCard({ m, cover }: { m: RoomManifest; cover: string | null }) {
+function RoomCard({ m, cover, staff }: { m: RoomManifest; cover: string | null; staff: boolean }) {
   const c = chosenCover(m, cover);
   return (
     <Link href={`/writers/${m.roomId}`} className="wr-script" aria-label={`Open the Writer's Room for ${m.title}`}>
@@ -46,8 +46,8 @@ function RoomCard({ m, cover }: { m: RoomManifest; cover: string | null }) {
       </div>
       <div className="body">
         <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          <span className="wr-tier">{TIER_LABEL[m.tier]}</span>
-          <span className="wr-muted" style={{ fontSize: 13 }}>{KIND_LABEL[m.kind] ?? m.kind}</span>
+          {staff ? <span className="wr-tier">{TIER_LABEL[m.tier]}</span> : null}
+          <span className="wr-muted" style={{ fontSize: 13 }}>{roomFacts(m)}</span>
         </span>
         <h3>{m.title}</h3>
         <PressMeter m={m} />
@@ -79,10 +79,12 @@ export default async function WritersWorkspace({ searchParams }: { searchParams:
   const quota = view?.quota ?? 3, used = view?.used ?? 0;
   const full = used >= quota;
   const empty = !projects.length && !rooms.length;
+  // invited / pilot writers (rooms given to them, nothing self-submitted): no submission meter, one Submit (the header)
+  const chrome = shelfChrome({ staff: !!v.staff, ownProjects: projects.length, rooms: rooms.length });
 
   return (
     <div className="wr">
-      <WritersHeader current="dashboard" staff={!!v.staff} />
+      <WritersHeader current="dashboard" staff={!!v.staff} quiet={!chrome.shelfSubmit} />
       <main className="wr-main" id="main">
         {empty ? (
           <section className="wr-welcome" aria-labelledby="wr-welcome-h">
@@ -103,8 +105,8 @@ export default async function WritersWorkspace({ searchParams }: { searchParams:
                 <p className="wr-soft">Each script is prepared as a production: read, cast, performed and given its own room.</p>
               </div>
               <div className="wr-shelf-actions">
-                {view ? <PlanMeter used={used} quota={quota} label={view.planLabel} /> : null}
-                {full ? <Link href="/writers/upload" className="wr-btn">Upgrade to submit more</Link> : <Link href="/writers/upload" className="wr-btn primary">+ Submit a script</Link>}
+                {view && chrome.planMeter ? <PlanMeter used={used} quota={quota} label={view.planLabel} /> : null}
+                {!chrome.shelfSubmit ? null : full ? <Link href="/writers/upload" className="wr-btn">Upgrade to submit more</Link> : <Link href="/writers/upload" className="wr-btn primary">+ Submit a script</Link>}
               </div>
             </div>
 
@@ -130,7 +132,7 @@ export default async function WritersWorkspace({ searchParams }: { searchParams:
               <section aria-labelledby="wr-rooms" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 <h2 id="wr-rooms" style={{ margin: 0, fontSize: 22 }}>Your rooms</h2>
                 <div className="wr-scripts">
-                  {rooms.map((r) => <RoomCard key={r.m.roomId} m={r.m} cover={r.cover} />)}
+                  {rooms.map((r) => <RoomCard key={r.m.roomId} m={r.m} cover={r.cover} staff={!!v.staff} />)}
                 </div>
               </section>
             ) : null}

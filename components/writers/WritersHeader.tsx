@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import { Wordmark } from '@/components/Wordmark';
 
-export function WritersHeader({ current, label, staff }: { current: 'dashboard' | 'room' | 'upload'; label?: string; staff?: boolean }) {
+/** `quiet`: invited / pilot writers keep one way to submit (the nav link), not a second primary button. */
+export function WritersHeader({ current, label, staff, quiet }: { current: 'dashboard' | 'room' | 'upload'; label?: string; staff?: boolean; quiet?: boolean }) {
   return (
     <header className="wr-top">
       <Link href="/writers" className="wr-brand" aria-label="Genovus Writer's Room, your projects">
@@ -15,7 +16,7 @@ export function WritersHeader({ current, label, staff }: { current: 'dashboard' 
         {staff ? <Link href="/console/writers">Production (team)</Link> : null}
       </nav>
       <div className="wr-top-actions">
-        {current !== 'upload' ? <Link href="/writers/upload" className="wr-btn primary small">+ Submit a script</Link> : null}
+        {current !== 'upload' && !quiet ? <Link href="/writers/upload" className="wr-btn primary small">+ Submit a script</Link> : null}
         <form action="/auth/signout" method="post">
           <input type="hidden" name="to" value="/writers" />
           <button type="submit" className="wr-btn ghost small">Sign out</button>
