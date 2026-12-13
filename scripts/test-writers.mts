@@ -600,6 +600,13 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(typeof parseDirectInput({ body: BODY, roles: [{ id: '../x', name: 'A' }], kind: 'screenplay' }) === 'string' && typeof parseDirectInput({ body: BODY, roles: ROLES, kind: 'novel' }) === 'string', 'parseDirectInput: bad role ids and kinds refused');
   check(!bannedVoice('A low voice of a woman in her fifties') && bannedVoice('the voice of Oprah') && bannedVoice('a la Denzel') && bannedVoice('an impression of a star'), 'bannedVoice: plain descriptions pass, real-person phrasing is refused');
   check(JSON.stringify(directSchema(['ann'])).includes('"additionalProperties":false') && !JSON.stringify(directSchema(['ann'])).includes('patternProperties'), 'directSchema: strict objects only (structured-output safe)');
+
+  // retention: the pod keeps the work until the room is released, then records the deletion on the job
+  const rt1 = await wj({ action: 'retention', jobId: J1 });
+  check(rt1.status === 200 && rt1.j.known === true && rt1.j.released === false, 'retention: an unreleased room -> keep the work');
+  check((await wj({ action: 'purged', jobId: J1, files: 10, bytes: 100 })).status === 409 && !jobOf(J1).purge, 'purged: refused while the room is not released (nothing recorded)');
+  check((await wj({ action: 'retention', jobId: 'zzzzzzzzzzzzzzzz' })).j.released === false && (await wj({ action: 'retention', jobId: '../x' })).status === 400, 'retention: unknown job -> never purge; bad id -> 400');
+  check((await wk({ action: 'retention', jobId: J1 }, null)).status === 401, 'retention: bearer required');
   check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'casting' })).status === 200 && (await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'reading' })).status === 200 && (await erinP(EP[0])).status === 'casting', 'status: repeat is a no-op; an earlier step never regresses the shelf');
   check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'room_ready' })).status === 400 && (await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'received' })).status === 400, 'status: Room ready / Received cannot be set by the worker');
   check(WORKER_STEPS.every((s) => (STEP_IDS as readonly string[]).includes(s)) && JOB_STATUSES.every((s) => typeof JOB_LABEL[s] === 'string' && JOB_LABEL[s].length > 0), 'status strings: every worker step is a stepsFor step; every job status has a shelf label');
@@ -630,6 +637,12 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'table_read' })).status === 409 && (await wk({ action: 'claim', worker: 'pod:a1', jobId: J1 })).status === 409 && jobOf(J1).attempt === 1, 'a finished (review) job: no more status calls, never re-claimed, no new attempt');
   const staffRel = await accountsPOST(jpost('accounts', { action: 'release', accountId: eid, projectId: EP[0], roomId: R1 }, staff), ad(staff, { roomExists: async (r) => rooms.has(r) }));
   check(staffRel.status === 200 && !!(await erinP(EP[0])).releasedAt && (await erinP(EP[0])).status === 'room_ready', 'release stays with staff: their release of the linked room then opens it');
+  const rt2 = await wj({ action: 'retention', jobId: J1 });
+  check(rt2.j.released === true && rt2.j.roomId === R1 && rt2.j.purged === null, 'retention: once released, the pod may delete the work');
+  const pg = await wj({ action: 'purged', jobId: J1, files: 1834, bytes: 412_000_000 });
+  check(pg.status === 200 && jobOf(J1).purge?.files === 1834 && jobOf(J1).purge?.bytes === 412_000_000 && jobOf(J1).history!.some((h) => h.event === 'purged'), 'purged: the deletion is recorded on the job record (counts only)');
+  const pg2 = await wj({ action: 'purged', jobId: J1, files: 1, bytes: 1 });
+  check(pg2.j.already === true && jobOf(J1).purge?.files === 1834, 'purged: idempotent (the first record stands)');
 
   // expiry + reclaim + stale lease fencing
   const c2 = await wj({ action: 'claim', worker: 'pod:a1' });

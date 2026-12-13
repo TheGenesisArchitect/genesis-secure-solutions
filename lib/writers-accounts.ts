@@ -110,6 +110,8 @@ export type Job = {
   reviewRef?: string | null;
   error?: string | null;
   /** the Director (LLM) call made by the worker endpoint: counts and cost only, never text */
+  /** the pod deleted this job's script + audio from the GPU volume after the room was released */
+  purge?: { at: string; files: number; bytes: number; where: string } | null;
   direct?: { at: string; model: string; input_tokens: number; output_tokens: number; usd_est: number; fallback: boolean; refused: boolean } | null;
   updatedAt?: string;
   history?: JobEvent[];

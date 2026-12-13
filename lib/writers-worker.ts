@@ -14,6 +14,10 @@
 //                                                            validated direction JSON + usage. Stored per job, so a
 //                                                            repeat never calls Claude again. Script text is never
 //                                                            logged or stored.
+//   {action:'retention', jobId}                              no lease: is this job's room released yet? (the pod keeps
+//                                                            the script + audio on the GPU volume until it is)
+//   {action:'purged', jobId, files, bytes}                   no lease: record that the pod deleted the job's work after
+//                                                            release (refused unless the room is released)
 // Every write is a read-modify-write with ETag ifMatch (mutateDoc), every call is idempotent by jobId + leaseId, and a
 // stale lease (a pod whose job was reclaimed) gets 409 so it can never overwrite the new attempt.
 // No server-only imports: scripts/test-writers.mts runs the real rules on synthetic data.
@@ -198,6 +202,29 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       return J({ claimed: claimView(job) });
     }
     return J({ claimed: null });
+  }
+
+  // ---------------------------------------------------------------- retention (operator 2026-12-12: "keep them until release")
+  if (b.action === 'retention' || b.action === 'purged') {
+    const id = typeof b.jobId === 'string' ? b.jobId : '';
+    if (!JOB_ID.test(id)) return ERR(400, 'bad job id');
+    const cur0 = await d.readJob(id);
+    if (!cur0) return J({ jobId: id, known: false, released: false });      // unknown job: never purge on our say-so
+    const acct = await d.readAccount(cur0.value.accountId);
+    const proj = acct?.value.projects.find((p) => p.projectId === cur0.value.projectId);
+    const released = !!proj && proj.jobId === id && !!proj.releasedAt && proj.roomId === cur0.value.roomId;
+    if (b.action === 'retention') return J({ jobId: id, known: true, released, roomId: cur0.value.roomId ?? null, purged: cur0.value.purge ?? null });
+    if (!released) return ERR(409, 'the room is not released: the work stays on the volume');
+    const files = typeof b.files === 'number' && Number.isInteger(b.files) && b.files >= 0 ? b.files : 0;
+    const bytes = typeof b.bytes === 'number' && Number.isInteger(b.bytes) && b.bytes >= 0 ? b.bytes : 0;
+    if (cur0.value.purge) return J({ ok: true, already: true, purge: cur0.value.purge });
+    const at = new Date(nowMs).toISOString();
+    const res = await jobMutate(d, id, (j) => (j.purge ? j : {
+      ...j, purge: { at, files, bytes, where: 'gpu volume /workspace/writers_jobs' }, updatedAt: at,
+      history: event(j, nowMs, 'purged', `work deleted from the GPU volume after release (${files} files, ${bytes} bytes)`),
+    }));
+    if (!res.ok) return ERR(503, 'busy, try again');
+    return J({ ok: true, already: false, purge: res.value.purge });
   }
 
   // ---------------------------------------------------------------- every other action is on a lease
