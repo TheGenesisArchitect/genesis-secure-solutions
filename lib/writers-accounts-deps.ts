@@ -13,7 +13,8 @@ async function readJson(key: string): Promise<{ json: unknown; etag: string } | 
   try {
     const r = await get(key, { access: 'private', useCache: false });
     if (!r || r.statusCode !== 200 || !r.stream) return null;
-    return { json: JSON.parse(await new Response(r.stream).text()), etag: r.blob.etag };
+    // Larger JSON is served compressed with a weak ETag (W/"…"), which ifMatch never accepts; the strong form does.
+    return { json: JSON.parse(await new Response(r.stream).text()), etag: r.blob.etag.replace(/^W\//, '') };
   } catch {
     return null;
   }
