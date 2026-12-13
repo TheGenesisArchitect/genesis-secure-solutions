@@ -99,7 +99,9 @@ export async function ensureAccount(email: string, d: AccountDeps): Promise<Stor
 
 /** Read-modify-write with ETag ifMatch; retries on a concurrent write. `fn` returning a string aborts with that reason. */
 async function mutate(accountId: string, d: AccountDeps, fn: (a: Account) => Account | string): Promise<{ ok: true; account: Account } | { ok: false; reason: string }> {
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
+    // Back off a little between tries: a read right after a write can briefly return the previous copy.
+    if (i) await new Promise((r) => setTimeout(r, 150 * i));
     const cur = await d.readAccount(accountId);
     if (!cur) return { ok: false, reason: 'missing' };
     const next = fn(cur.value);

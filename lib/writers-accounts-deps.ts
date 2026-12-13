@@ -2,7 +2,7 @@
 // Account documents are written with ETag ifMatch; email pointers and jobs are create-only (allowOverwrite: false).
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { del, get, list, put } from '@vercel/blob';
+import { del, get, list, put, BlobPreconditionFailedError } from '@vercel/blob';
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { getViewer } from '@/lib/session';
 import { manifestKey } from '@/lib/writers-core';
@@ -29,6 +29,9 @@ async function writeJson(key: string, value: unknown, etag: string | null): Prom
     });
     return 'ok';
   } catch (e) {
+    // A refused ifMatch is a definite "someone wrote first" (the re-read below can still see the older copy for a
+    // moment), so report it as a conflict and let the caller re-read and retry.
+    if (e instanceof BlobPreconditionFailedError) return 'conflict';
     const now = await readJson(key);
     if (etag ? !now || now.etag !== etag : !!now) return 'conflict';
     throw e;
