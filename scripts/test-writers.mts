@@ -663,8 +663,17 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const rr2 = await wj({ action: 'room-ready', jobId: J1, leaseId: L1, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` });
   check(rr2.status === 200 && rr2.j.already === true, 'room-ready: idempotent repeat');
   check((await wk({ action: 'status', jobId: J1, leaseId: L1, step: 'table_read' })).status === 409 && (await wk({ action: 'claim', worker: 'pod:a1', jobId: J1 })).status === 409 && jobOf(J1).attempt === 1, 'a finished (review) job: no more status calls, never re-claimed, no new attempt');
+  // fix (operator 2026-12-13): reopen a built, unreleased room by name to re-voice flagged lines
+  check((await wk({ action: 'claim', worker: 'fix:a1', fix: true })).status === 400, 'fix: must name the job');
+  const fx = await wj({ action: 'claim', worker: 'fix:a1', jobId: J1, fix: true });
+  const LF = fx.j.claimed?.leaseId as string;
+  check(fx.status === 200 && fx.j.claimed.attempt === 2 && fx.j.claimed.roomId === R1 && jobOf(J1).status === 'running' && jobOf(J1).history!.some((h) => h.event === 'reopened for fixes') && (await erinP(EP[0])).status === 'table_read' && !(await erinP(EP[0])).releasedAt, 'fix: an unreleased room reopens (attempt 2, same room, shelf kept, still unreleased)');
+  check(fx.j.claimed.retained?.bytes === 620e6 && (await wj({ action: 'retained-url', jobId: J1, leaseId: LF })).status === 200, 'fix: the retained work is fetchable on the fix lease');
+  const rr3 = await wj({ action: 'room-ready', jobId: J1, leaseId: LF, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` });
+  check(rr3.status === 200 && jobOf(J1).status === 'review' && rr3.j.released === false, 'fix: room-ready returns the job to review, still unreleased');
   const staffRel = await accountsPOST(jpost('accounts', { action: 'release', accountId: eid, projectId: EP[0], roomId: R1 }, staff), ad(staff, { roomExists: async (r) => rooms.has(r) }));
   check(staffRel.status === 200 && !!(await erinP(EP[0])).releasedAt && (await erinP(EP[0])).status === 'room_ready', 'release stays with staff: their release of the linked room then opens it');
+  check((await wk({ action: 'claim', worker: 'fix:a1', jobId: J1, fix: true })).status === 409, 'fix: a released room is never reopened');
   const rt2 = await wj({ action: 'retention', jobId: J1 });
   check(rt2.j.released === true && rt2.j.roomId === R1 && rt2.j.purged === null && rt2.j.retained?.bytes === 620e6, 'retention: once released, the retained work is due for deletion');
   const due = await wj({ action: 'retention' });

@@ -136,9 +136,11 @@ export type ClaimResult = { ok: true; job: Job; fresh: boolean } | { ok: false; 
 /** The lease rule, pure. A queued job (or a failed one with retry) gets attempt+1; a running job with an expired lease
  *  is reclaimed (attempt+1, up to MAX_ATTEMPTS); the same worker re-claiming its live lease gets the same lease back;
  *  a terminal job (review) is never re-claimed. */
-export function claimJob(j: Job, x: { worker: string; nowMs: number; leaseMs: number; leaseId: string; roomId: string; retry: boolean }): ClaimResult {
+export function claimJob(j: Job, x: { worker: string; nowMs: number; leaseMs: number; leaseId: string; roomId: string; retry: boolean; fix?: boolean }): ClaimResult {
   const live = !!j.lease && Date.parse(j.lease.until) > x.nowMs;
-  if (j.status === 'review') return { ok: false, status: 409, reason: 'done: the room is built and waiting for release', job: j };
+  // fix (operator 2026-12-13, "fix Bag Lady"): a built, UNRELEASED room may be reopened by name to re-voice the lines its
+  // review flagged. The caller checks release first; the room id and the retained work are kept.
+  if (j.status === 'review' && !x.fix) return { ok: false, status: 409, reason: 'done: the room is built and waiting for release', job: j };
   if (j.status === 'running' && live) {
     if (j.lease!.by === x.worker) return { ok: true, job: j, fresh: false };
     return { ok: false, status: 409, reason: 'leased by another worker', job: j };
@@ -151,7 +153,7 @@ export function claimJob(j: Job, x: { worker: string; nowMs: number; leaseMs: nu
     ...j, status: 'running', attempt, roomId: j.roomId ?? x.roomId, error: null,
     lease: { id: x.leaseId, by: x.worker, until: new Date(x.nowMs + x.leaseMs).toISOString() }, updatedAt: at,
   };
-  next.history = event(next, x.nowMs, j.status === 'running' ? 'reclaimed' : 'claimed', x.worker);
+  next.history = event(next, x.nowMs, j.status === 'review' ? 'reopened for fixes' : j.status === 'running' ? 'reclaimed' : 'claimed', x.worker);
   return { ok: true, job: next, fresh: true };
 }
 
@@ -197,6 +199,8 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     if (!WORKER_ID.test(worker)) return ERR(400, 'worker: 3-64 letters, digits, : . _ -');
     const mins = typeof b.leaseMinutes === 'number' && Number.isFinite(b.leaseMinutes) ? Math.min(LEASE_MAX_MIN, Math.max(5, Math.round(b.leaseMinutes))) : LEASE_DEFAULT_MIN;
     const retry = b.retry === true;
+    const fix = b.fix === true;
+    if (fix && b.jobId === undefined) return ERR(400, 'fix: name the job');
     let ids: string[];
     if (b.jobId !== undefined) {
       if (typeof b.jobId !== 'string' || !JOB_ID.test(b.jobId)) return ERR(400, 'bad job id');
@@ -222,7 +226,7 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       if (why) { if (scan) continue; return ERR(409, why); }
       let outcome: ClaimResult | null = null;
       const res = await jobMutate(d, jobId, (j) => {
-        outcome = claimJob(j, { worker, nowMs, leaseMs: mins * 60_000, leaseId: rnd(24), roomId: rnd(20), retry });
+        outcome = claimJob(j, { worker, nowMs, leaseMs: mins * 60_000, leaseId: rnd(24), roomId: rnd(20), retry, fix });
         if (!outcome.ok) return outcome.reason;
         return outcome.fresh ? outcome.job : j;
       });
@@ -235,7 +239,7 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       }
       const job = res.value;
       if (!job.roomId || !ROOM_ID.test(job.roomId)) return ERR(500, 'bad room id on job');
-      await mutate(job.accountId, d, (a) => advanceProject(a, job.projectId, 'reading', nowMs));
+      if (!fix) await mutate(job.accountId, d, (a) => advanceProject(a, job.projectId, 'reading', nowMs));   // a fix keeps the shelf
       return J({ claimed: claimView(job) });
     }
     return J({ claimed: null });
