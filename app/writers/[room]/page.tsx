@@ -21,6 +21,7 @@ import { WelcomeCard } from '@/components/writers/Welcome';
 import { RevisionNote } from '@/components/writers/RevisionNote';
 import { manifestVariant, roomVersionLabel } from '@/lib/writers-revisions';
 import '../writers.css';
+import '../bible-edition.css';
 
 export const metadata = { title: "Writer's Room", robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';

@@ -1352,6 +1352,11 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(html.includes('/brand/genovus/genovus-egg.svg') && html.includes('Genovus Just Knows') && html.includes('Every line drawn from your pages.') && html.includes('From your pages to the people in them.'), 'print: the real egg wordmark, the promise and the closing page');
   const room = readFileSync(new URL('../app/writers/[room]/bible/page.tsx', import.meta.url), 'utf8');
   check(/requireViewer\(\)/.test(room) && /roomRole\(v, room\)/.test(room) && /if \(!role\) notFound\(\)/.test(room) && /loadBibleView\(m\)/.test(room) && /index: false/.test(room), 'print: the edition page uses the room\'s access (sign-in, role or 404), the writer view of the bible, and is never indexed');
+  const roomBible = readFileSync(new URL('../components/writers/Bible.tsx', import.meta.url), 'utf8');
+  const roomPage = readFileSync(new URL('../app/writers/[room]/page.tsx', import.meta.url), 'utf8');
+  check(/from '@\/lib\/writers-bible-print'/.test(roomBible) && /tierOf\(/.test(roomBible) && /pullQuote\(/.test(roomBible) && /footnoter\(\)/.test(roomBible) && /import '\.\.\/bible-edition\.css'/.test(roomPage) && /import '\.\.\/\.\.\/bible-edition\.css'/.test(room)
+    && !/wr-bib-chip|wr-bib-card|className="wr-tag"/.test(roomBible) && /bible\?print=1/.test(roomBible) && /wr:print-bible/.test(roomBible),
+    'print: the room bible shares the edition (same CSS, grouping, pull quotes, footnotes), no chips or cards; Download opens the printed edition, the Files event still works');
 }
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

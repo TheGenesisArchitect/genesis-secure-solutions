@@ -1,53 +1,63 @@
 'use client';
 // The Character Bible, an asset in the writer's room (operator 2026-12-13): built on demand, no staff approval, edited
 // by the writer, used to deepen the script. It only SUGGESTS: there is never an "apply to script" action; a suggestion
-// can become a note to the studio. Every sentence shows the scenes it stands on; a scene chip plays the table read
+// can become a note to the studio. Every sentence shows the lines it stands on; a scene reference plays the table read
 // from that scene. Rebuilding keeps every field the writer edited and every answer they gave.
-// All text renders as text (never HTML). Live build steps poll every 3 s; the elapsed clock ticks each second.
+// It reads as an EDITION, not a dashboard (operator 2026-12-13: "this is also how it should look and feel in the
+// writer's room"): the same typography as the printed edition (app/writers/bible-edition.css) on a paper panel set into
+// the dark room like an open book: the story as an essay, a character index, a chapter per character that unfolds,
+// footnote-style citations. Grouping, pull quotes, footnotes and speech facts come from lib/writers-bible-print.ts, so
+// the room and the print never drift. All text renders as text (never HTML). Live build steps poll every 3 s.
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RoomManifest } from '@/lib/writers';
 import { BIBLE_CAP_MSG, BIBLE_Q_PER_CHARACTER, BIBLE_Q_SCRIPT, visibleQuestions, BUILD_STEPS, measuredLine, undoTarget, type BibleCharacter, type BibleView, type Claim, type Question } from '@/lib/writers-bible';
+import { TIER_GROUP, TIER_LABEL, footnoter, pullQuote, sceneRef, speechFacts, tidySceneRefs, tierOf, type Tier } from '@/lib/writers-bible-print';
 import { useRoom } from './RoomState';
 
 type Ok = { ok: true } | { ok: false; error: string };
 /** a reviewer (the room was shared with them) reads the bible; only the writer edits, answers and rebuilds */
 const ReadOnly = createContext(false);
 const prose = (list: Claim[] | undefined) => (list ?? []).map((c) => c.text).join(' ');
-const scenesOf = (list: Claim[] | undefined) => [...new Set((list ?? []).flatMap((c) => c.ev.map((e) => e.scene)))].sort((a, b) => a - b);
 
 export function seekScene(scene: number) {
   window.dispatchEvent(new CustomEvent('wr:seek', { detail: { scene, play: true } }));
 }
 
-function SceneChips({ scenes, title }: { scenes: number[]; title?: (n: number) => string | undefined }) {
-  if (!scenes.length) return null;
+/** A quiet superscript scene reference that plays the table read from there (a ref, not a pill). */
+function SceneRef({ scenes, title }: { scenes: number[]; title?: (n: number) => string | undefined }) {
+  const ns = [...new Set(scenes)].sort((a, b) => a - b).slice(0, 6);
+  if (!ns.length) return null;
   return (
-    <span className="wr-bib-chips">
-      {scenes.slice(0, 6).map((n) => (
-        <button key={n} type="button" className="wr-bib-chip" onClick={() => seekScene(n)} aria-label={`Play scene ${n}${title?.(n) ? `: ${title(n)}` : ''}`}>Sc {n}</button>
+    <sup className="wr-ed-refs">
+      {ns.map((n, k) => (
+        <button key={n} type="button" className="wr-ed-ref" onClick={() => seekScene(n)} aria-label={`Play scene ${n}${title?.(n) ? `: ${title(n)}` : ''}`}>
+          {k === 0 ? sceneRef([n]) : n}
+        </button>
       ))}
-    </span>
+    </sup>
   );
 }
 
-function Claims({ list, title }: { list: Claim[]; title: (n: number) => string | undefined }) {
-  if (!list.length) return null;
-  return (
-    <>
-      {list.map((c, k) => (
-        <span key={k} className={`wr-bib-claim ${c.kind}`}>
-          {c.text}{c.kind === 'our_reading' ? <em className="wr-bib-reading"> our reading</em> : null}{' '}
-          <SceneChips scenes={c.ev.map((e) => e.scene)} title={title} />{' '}
-        </span>
-      ))}
-    </>
-  );
+type Notes = ReturnType<typeof footnoter>;
+/** Claims as running prose: our readings carry a dagger, each sentence a footnote number to the lines it stands on.
+ *  A plain function (not a component) so the numbers are assigned in reading order while the chapter renders. */
+function claimsOf(list: Claim[], notes: Notes, anchor: string): ReactNode {
+  return list.map((c, k) => {
+    const n = c.kind === 'writer' ? undefined : notes.add(c.ev);
+    return (
+      <span key={k} className={`bp-claim${c.kind === 'writer' ? ' bp-yours' : ''}`}>
+        {tidySceneRefs(c.text)}
+        {c.kind === 'our_reading' ? <span className="bp-dag" title="Our reading">†</span> : null}
+        {n ? <sup className="bp-fn"><a href={`#${anchor}-n${n}`} aria-label={`Note ${n}: the lines this stands on`}>{n}</a></sup> : null}{' '}
+      </span>
+    );
+  });
 }
 
-/** One editable field: shows its content, "Edit" opens a 16 px textarea with Save / Cancel. */
-function Field({ label, field, charId, text, children, edited, onSave, hint }: {
+/** One editable section: a small-caps label with a quiet "Edit" link; the editor is a 16 px serif textarea. */
+function Field({ label, field, charId, text, children, edited, onSave, hint, h = 'label' }: {
   label: string; field: string; charId: string; text: string; children: ReactNode; edited?: boolean;
-  onSave: (characterId: string, field: string, value: string) => Promise<Ok>; hint?: string;
+  onSave: (characterId: string, field: string, value: string) => Promise<Ok>; hint?: string; h?: 'sec' | 'label';
 }) {
   const uid = useId();
   const ro = useContext(ReadOnly);
@@ -61,26 +71,25 @@ function Field({ label, field, charId, text, children, edited, onSave, hint }: {
     setBusy(false);
     if (r.ok) setOpen(false); else setErr(r.error);
   }
+  const H = h === 'sec' ? 'h5' : 'h6';
   return (
-    <div className="wr-bib-field">
-      <dt>
-        <span>{label}{edited ? <span className="wr-bib-yours"> · your words</span> : null}</span>
-        {!open && !ro ? <button type="button" className="wr-bib-edit" onClick={() => { setVal(text); setOpen(true); }} aria-label={`Edit ${label}`}>Edit</button> : null}
-      </dt>
-      <dd>
-        {open ? (
-          <div className="wr-bib-editor">
-            <label htmlFor={`${uid}-e`} className="sr-only">{label}</label>
-            <textarea id={`${uid}-e`} value={val} rows={4} maxLength={2000} onChange={(e) => setVal(e.target.value)} />
-            {hint ? <small className="wr-muted">{hint}</small> : null}
-            <div className="wr-bib-row">
-              <button type="button" className="wr-btn primary small" onClick={save} disabled={busy} aria-busy={busy}>{busy ? 'Saving…' : 'Save'}</button>
-              <button type="button" className="wr-btn ghost small" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
-            </div>
-            {err ? <p className="wr-err" role="alert">{err}</p> : null}
+    <div className={`wr-ed-field${h === 'sec' ? ' wr-ed-sec' : ''}`}>
+      <div className="wr-ed-fh">
+        <H className={h === 'sec' ? 'bp-h3' : 'bp-eyebrow'}>{label}{edited ? <span className="bp-tag">in your words</span> : null}</H>
+        {!open && !ro ? <button type="button" className="wr-ed-link" onClick={() => { setVal(text); setOpen(true); }} aria-label={`Edit ${label}`}>Edit</button> : null}
+      </div>
+      {open ? (
+        <div className="wr-ed-editor">
+          <label htmlFor={`${uid}-e`} className="sr-only">{label}</label>
+          <textarea id={`${uid}-e`} value={val} rows={4} maxLength={2000} onChange={(e) => setVal(e.target.value)} />
+          {hint ? <small className="bp-muted">{hint}</small> : null}
+          <div className="wr-ed-actions">
+            <button type="button" className="wr-ed-btn" onClick={save} disabled={busy} aria-busy={busy}>{busy ? 'Saving…' : 'Save'}</button>
+            <button type="button" className="wr-ed-link" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
           </div>
-        ) : children}
-      </dd>
+          {err ? <p className="wr-err" role="alert">{err}</p> : null}
+        </div>
+      ) : children}
     </div>
   );
 }
@@ -100,20 +109,20 @@ function Answer({ q, charId, onAnswer }: { q: Question; charId: string | null; o
     if (r.ok) setOpen(false); else setErr(r.error);
   }
   return (
-    <li className="wr-bib-q">
-      <p>{q.text}</p>
-      {ro ? (q.answer ? <p className="wr-bib-ans"><b>The writer's answer:</b> {q.answer}</p> : null) : open ? (
-        <div className="wr-bib-editor">
+    <li>
+      <p className="bp-q">{tidySceneRefs(q.text)}</p>
+      {ro ? (q.answer ? <p className="bp-ans"><span className="bp-ans-l">The writer's answer</span> {q.answer}</p> : null) : open ? (
+        <div className="wr-ed-editor wr-ed-answer">
           <label htmlFor={`${uid}-a`} className="sr-only">Your answer</label>
           <textarea id={`${uid}-a`} value={val} rows={2} maxLength={1000} placeholder="Your answer" onChange={(e) => setVal(e.target.value)} />
-          <div className="wr-bib-row">
-            <button type="button" className="wr-btn small primary" onClick={save} disabled={busy || !val.trim()} aria-busy={busy}>{busy ? 'Saving…' : 'Save answer'}</button>
-            {q.answer ? <button type="button" className="wr-btn ghost small" onClick={() => setOpen(false)}>Cancel</button> : null}
+          <div className="wr-ed-actions">
+            <button type="button" className="wr-ed-btn" onClick={save} disabled={busy || !val.trim()} aria-busy={busy}>{busy ? 'Saving…' : 'Save answer'}</button>
+            {q.answer ? <button type="button" className="wr-ed-link" onClick={() => setOpen(false)}>Cancel</button> : null}
           </div>
           {err ? <p className="wr-err" role="alert">{err}</p> : null}
         </div>
       ) : (
-        <p className="wr-bib-ans"><b>Your answer:</b> {q.answer} <button type="button" className="wr-bib-edit" onClick={() => setOpen(true)}>Change</button></p>
+        <p className="bp-ans"><span className="bp-ans-l">Your answer</span> {q.answer} <button type="button" className="wr-ed-link" onClick={() => setOpen(true)}>Change</button></p>
       )}
     </li>
   );
@@ -128,123 +137,145 @@ function Suggest({ s, name, title }: { s: { id: string; scene?: number; text: st
     setState(r.ok ? 'done' : r.error);
   }
   return (
-    <li className="wr-bib-sug">
-      <p>{s.text} {s.scene !== undefined ? <SceneChips scenes={[s.scene]} title={title} /> : null}</p>
-      {state === 'done' ? <span className="wr-done-note" role="status">✓ Added to your notes</span> : (
-        <button type="button" className="wr-btn ghost small" onClick={note} disabled={state === 'busy'} aria-busy={state === 'busy'}>{state === 'busy' ? 'Adding…' : 'Add as a note'}</button>
+    <li>
+      {tidySceneRefs(s.text)}{s.scene !== undefined ? <> <SceneRef scenes={[s.scene]} title={title} /></> : null}{' '}
+      {state === 'done' ? <span className="wr-ed-done" role="status">Added to your notes</span> : (
+        <button type="button" className="wr-ed-link" onClick={note} disabled={state === 'busy'} aria-busy={state === 'busy'}>{state === 'busy' ? 'Adding…' : 'Add as a note'}</button>
       )}
-      {state !== 'idle' && state !== 'busy' && state !== 'done' ? <span className="wr-err" role="alert">{state}</span> : null}
+      {state !== 'idle' && state !== 'busy' && state !== 'done' ? <span className="wr-err" role="alert"> {state}</span> : null}
     </li>
   );
 }
 
-function CharacterCard({ c, title, onSave, onAnswer }: {
-  c: BibleCharacter; title: (n: number) => string | undefined;
+const KNOW: Record<string, string> = { hides: 'Keeps hidden', knows: 'Knows', false_belief: 'Believes, wrongly' };
+const nn = (n: number) => String(n).padStart(2, '0');
+
+/** One character as a chapter: folded, the name, role, their line and the questions waiting; open, the full page. */
+function Chapter({ c, no, tier, title, onSave, onAnswer }: {
+  c: BibleCharacter; no: number; tier: Tier; title: (n: number) => string | undefined;
   onSave: (characterId: string, field: string, value: string) => Promise<Ok>; onAnswer: (c: string | null, id: string, a: string) => Promise<Ok>;
 }) {
   const ed = c.edited_by_writer ?? {};
-  const top = c.summary.length ? c.summary : c.arc[0]?.state ?? [];
-  const words = measuredLine(c.speech.measured);
+  const a = `wr-bib-c${no}`;
+  const notes = footnoter();
+  const pull = pullQuote(c.evidence, c.name);
+  const ms = c.speech.measured;
+  const facts = speechFacts(ms);
   const rels = Object.entries(c.relationships);
   const qs = visibleQuestions(c.questions, BIBLE_Q_PER_CHARACTER);
   const open = qs.filter((q) => !q.answer).length;
-  const first = top[0]?.text ?? '';
-  const teaser = first.length > 150 ? `${first.slice(0, 147).replace(/\s+\S*$/, '')}…` : first;
-  const F = (label: string, field: string, text: string, node: ReactNode, hint?: string) => (
-    <Field label={label} field={field} charId={c.id} text={text} edited={!!ed[field]} onSave={onSave} hint={hint}>{node}</Field>
+  const F = (label: string, field: string, text: string, node: ReactNode, o: { hint?: string; h?: 'sec' | 'label' } = {}) => (
+    <Field label={label} field={field} charId={c.id} text={text} edited={!!ed[field]} onSave={onSave} hint={o.hint} h={o.h}>{node}</Field>
   );
+  // rendered in reading order so the footnote numbers run 1, 2, 3 down the page
+  const who = F('Who they are', 'summary', prose(c.summary), c.summary.length ? <p className="bp-lede">{claimsOf(c.summary, notes, a)}</p> : <p className="bp-muted">Not written yet. {c.arc.length ? 'The arc below shows where we meet them.' : ''}</p>, { h: 'sec' });
+  const speech = (['register', 'rhythm', 'tells'] as const).map((k) => (
+    <div className="bp-pair" key={k}>{F(k[0].toUpperCase() + k.slice(1), `speech.${k}`, prose(c.speech[k]), c.speech[k].length ? <p>{claimsOf(c.speech[k], notes, a)}</p> : <p className="bp-muted">Nothing yet.</p>)}</div>
+  ));
+  const arc = c.arc.map((p, k) => (
+    <li key={k}><span className="bp-when">{p.from === p.to ? `Sc ${p.from}` : `Sc ${p.from}–${p.to}`}</span>
+      <div>{F(`Scenes ${p.scenes}`, `arc.${k}`, prose(p.state), <p>{claimsOf(p.state, notes, a)}</p>)}</div></li>
+  ));
+  const toward = rels.map(([w, r]) => (
+    <div className="bp-rel-row" key={w}><dt>{w}</dt><dd>{F(`Toward ${w}`, `rel.${w}`, prose(r.text), <p>{claimsOf(r.text, notes, a)}{r.turns_at ? <span className="bp-turnsat">Turns at Sc {r.turns_at}.</span> : null}</p>)}</dd></div>
+  ));
+  const knows = c.knows_hides.map((k, i) => {
+    const n = k.by_writer ? undefined : notes.add(k.ev);
+    return (
+      <li key={i}>
+        {k.by_writer ? null : <span className="bp-eyebrow">{KNOW[k.kind] ?? 'Keeps hidden'}{k.from_scene ? ` · from Sc ${k.from_scene}` : ''}{k.revealed_scene ? `, revealed Sc ${k.revealed_scene}` : ''}</span>}
+        <span className={`bp-claim${k.by_writer ? ' bp-yours' : ''}`}>{tidySceneRefs(k.text)}{n ? <sup className="bp-fn"><a href={`#${a}-n${n}`}>{n}</a></sup> : null}</span>
+      </li>
+    );
+  });
   return (
-    <details className="wr-bib-card" id={`wr-bib-card-${c.id}`}>
-      <summary className="wr-bib-sum">
-        <span className="wr-bib-sumrow">
-          <h3 id={`wr-bib-${c.id}`}>{c.name}</h3>
-          {c.role ? <span className="wr-tag">{c.role === 'main' ? 'Lead' : c.role === 'supporting' ? 'Supporting' : 'Featured'}</span> : null}
-          {open ? <span className="wr-bib-badge">{open} {open === 1 ? 'question' : 'questions'} for you</span> : null}
-          <span className="wr-bib-chev" aria-hidden="true" />
-        </span>
-        {teaser ? <span className="wr-bib-teaser">{teaser}</span> : null}
+    <details className="wr-ed-ch" id={a}>
+      <summary className="wr-ed-sum">
+        <span className="bp-eyebrow bp-accent">No. {nn(no)} · {TIER_LABEL[tier]}{open ? <span className="wr-ed-qs"> · {open} {open === 1 ? 'question' : 'questions'} for you</span> : null}</span>
+        <span className="wr-ed-sumrow"><h4 className="bp-name" id={`wr-bib-${c.id}`}>{c.name}</h4><span className="wr-ed-chev" aria-hidden="true" /></span>
+        {pull ? <span className="wr-ed-pull">‘{pull.quote.replace(/^['"‘’“”]+|['"‘’“”]+$/g, '')}’ <span className="wr-ed-pull-sc">Sc {pull.scene}</span></span> : null}
       </summary>
-      <dl className="wr-bib-dl">
-        {F('Who they are', 'summary', prose(c.summary), top.length ? <p><Claims list={top} title={title} /></p> : <p className="wr-muted">Not written yet.</p>)}
-      </dl>
-      {words ? <p className="wr-bib-words"><span className="wr-eyebrow">Their words</span> {words}</p> : null}
-      <details className="wr-profile">
-        <summary>How they speak</summary>
-        <dl className="wr-bib-dl">
-          {F('Register', 'speech.register', prose(c.speech.register), <p><Claims list={c.speech.register} title={title} /></p>)}
-          {F('Rhythm', 'speech.rhythm', prose(c.speech.rhythm), <p><Claims list={c.speech.rhythm} title={title} /></p>)}
-          {F('Tells', 'speech.tells', prose(c.speech.tells), <p><Claims list={c.speech.tells} title={title} /></p>)}
-          {c.speech.measured && Object.keys(c.speech.measured.how_they_address).length ? (
-            <div className="wr-bib-field"><dt><span>How they address people</span></dt>
-              <dd className="wr-tags">{Object.entries(c.speech.measured.how_they_address).map(([who, t]) => <span key={who} className="wr-tag">{who}: “{t}”</span>)}</dd></div>
-          ) : null}
-          {F('Palette', 'palette', c.palette.join(', '), c.palette.length ? <span className="wr-tags">{c.palette.map((p) => <span key={p} className="wr-tag">{p}</span>)}</span> : <p className="wr-muted">None yet.</p>, 'Words separated by commas.')}
-        </dl>
-      </details>
-      {c.arc.length || c.turning_points.length ? (
-        <details className="wr-profile">
-          <summary>Arc and turning points</summary>
-          {c.turning_points.length ? (
-            <ol className="wr-bib-turns">
-              {c.turning_points.map((t, k) => (
-                <li key={k}>
-                  <SceneChips scenes={[t.scene]} title={title} />
-                  <span><b>Wants</b> {t.want} <b>Against</b> {t.obstacle} <b>Chooses</b> {t.choice} <b>So</b> {t.consequence}</span>
-                </li>
-              ))}
-            </ol>
-          ) : null}
-          <dl className="wr-bib-dl">
-            {c.arc.map((p, k) => F(`Scenes ${p.scenes}`, `arc.${k}`, prose(p.state), <p><Claims list={p.state} title={title} /></p>))}
-          </dl>
-        </details>
-      ) : null}
-      {rels.length ? (
-        <details className="wr-profile">
-          <summary>Toward the others</summary>
-          <dl className="wr-bib-dl">
-            {rels.map(([who, r]) => F(`Toward ${who}${r.turns_at ? ` · turns at Sc ${r.turns_at}` : ''}`, `rel.${who}`, prose(r.text), <p><Claims list={r.text} title={title} /></p>))}
-          </dl>
-        </details>
-      ) : null}
-      {c.knows_hides.length || ed.knows_hides ? (
-        <details className="wr-profile">
-          <summary>What they know and hide</summary>
-          <dl className="wr-bib-dl">
-            {F('Knows and hides', 'knows_hides', c.knows_hides.map((k) => k.text).join('\n'), (
-              <ul className="wr-bib-list">
-                {c.knows_hides.map((k, i) => (
-                  <li key={i}>
-                    {k.by_writer ? null : <span className="wr-bib-kind">{k.kind === 'false_belief' ? 'Believes wrongly' : k.kind === 'knows' ? 'Knows' : 'Hides'}</span>} {k.text}{' '}
-                    {k.from_scene ? <span className="wr-muted">from Sc {k.from_scene}{k.revealed_scene ? `, revealed Sc ${k.revealed_scene}` : ', never revealed'}</span> : null}{' '}
-                    <SceneChips scenes={k.ev.map((e) => e.scene)} title={title} />
-                  </li>
-                ))}
-              </ul>
-            ), 'One per line.')}
-          </dl>
-        </details>
-      ) : null}
-      {qs.length ? (
-        <div className="wr-bib-block">
-          <h4>Questions only you can answer</h4>
-          <ul className="wr-bib-list">{qs.map((q) => <Answer key={q.id} q={q} charId={c.id} onAnswer={onAnswer} />)}</ul>
+      <div className="wr-ed-chbody">
+        <div className="bp-ch-top">
+          <div className="bp-ch-main">{who}</div>
+          <aside className="bp-side" aria-label={`${c.name}: their words`}>
+            {ms && (ms.signature_words.length || ms.phrases.length) ? (
+              <div className="bp-side-sec"><h6 className="bp-eyebrow">Their words</h6>
+                <p className="bp-words">{ms.signature_words.slice(0, 6).map((w) => <span key={w}>{w}{' '}</span>)}</p>
+                {ms.phrases.length ? <p className="bp-phrases">{ms.phrases.slice(0, 3).map((p) => <span key={p}>“{p}”<br /></span>)}</p> : null}
+              </div>
+            ) : null}
+            {facts.length ? <div className="bp-side-sec"><h6 className="bp-eyebrow">By the numbers</h6><ul className="bp-facts">{facts.map((f) => <li key={f}>{f}</li>)}</ul></div> : null}
+            {ms && Object.keys(ms.how_they_address).length ? (
+              <div className="bp-side-sec"><h6 className="bp-eyebrow">What they call people</h6><ul className="bp-facts">{Object.entries(ms.how_they_address).slice(0, 4).map(([to, t]) => <li key={to}>{to}: <i>{t}</i></li>)}</ul></div>
+            ) : null}
+            <div className="bp-side-sec">{F('Palette', 'palette', c.palette.join(', '), c.palette.length
+              ? <p className="bp-palette">{c.palette.map((p, k) => <span key={p}>{k ? <i aria-hidden="true"> · </i> : null}{tidySceneRefs(p)}</span>)}</p>
+              : <p className="bp-muted">None yet.</p>, { hint: 'Words separated by commas.' })}</div>
+          </aside>
         </div>
-      ) : null}
-      {c.suggestions.length ? (
-        <div className="wr-bib-block">
-          <h4>Ways to deepen {c.name}</h4>
-          <ul className="wr-bib-list">{c.suggestions.map((s) => <Suggest key={s.id} s={s} name={c.name} title={title} />)}</ul>
-        </div>
-      ) : null}
-      {c.evidence.length ? (
-        <p className="wr-bib-ev"><span className="wr-muted">From your pages:</span> {c.evidence.slice(0, 6).map((e, k) => (
-          <button key={k} type="button" className="wr-bib-quote" onClick={() => seekScene(e.scene)} aria-label={`Play scene ${e.scene}`}>
-            <span className="mono">Sc {e.scene}</span> “{e.quote}”
-          </button>
-        ))}</p>
-      ) : null}
+        <section className="bp-sec"><h5 className="bp-h3">How they speak</h5>{speech}</section>
+        {c.arc.length || c.turning_points.length ? (
+          <section className="bp-sec"><h5 className="bp-h3">{c.turning_points.length ? 'Arc & turning points' : 'Arc'}</h5>
+            {c.turning_points.length ? (
+              <ol className="bp-turns">{c.turning_points.map((t, k) => (
+                <li key={k}><span className="bp-when"><SceneRef scenes={[t.scene]} title={title} /></span>
+                  <div><dl className="bp-wacs"><dt>Wants</dt><dd>{t.want}</dd><dt>Against</dt><dd>{t.obstacle}</dd><dt>Chooses</dt><dd>{t.choice}</dd><dt>So</dt><dd>{t.consequence}</dd></dl>{t.quote ? <p className="bp-tq">‘{t.quote}’</p> : null}</div></li>
+              ))}</ol>
+            ) : null}
+            {arc.length ? <ol className="bp-timeline">{arc}</ol> : null}
+          </section>
+        ) : null}
+        {rels.length ? <section className="bp-sec"><h5 className="bp-h3">Toward the others</h5><dl className="bp-rel">{toward}</dl></section> : null}
+        {c.knows_hides.length || ed.knows_hides ? (
+          <section className="bp-sec">{F('What they know and hide', 'knows_hides', c.knows_hides.map((k) => k.text).join('\n'), <ul className="bp-knows">{knows}</ul>, { hint: 'One per line.', h: 'sec' })}</section>
+        ) : null}
+        {qs.length ? <section className="bp-sec"><h5 className="bp-h3">Questions only you can answer</h5><ol className="bp-qs">{qs.map((q) => <Answer key={q.id} q={q} charId={c.id} onAnswer={onAnswer} />)}</ol></section> : null}
+        {c.suggestions.length ? <section className="bp-sec"><h5 className="bp-h3">Ways to deepen {c.name}</h5><ol className="bp-deepen">{c.suggestions.map((s) => <Suggest key={s.id} s={s} name={c.name} title={title} />)}</ol></section> : null}
+        {notes.notes.length ? (
+          <footer className="bp-notes"><h6 className="bp-eyebrow">From the page</h6>
+            <ol>{notes.notes.map((n) => (
+              <li key={n.n} id={`${a}-n${n.n}`}><span className="bp-nn">{n.n}</span> {n.cites.map((x, k) => (
+                <span key={k} className="bp-cite">{k ? <span className="bp-sep"> · </span> : null}
+                  <button type="button" className="wr-ed-cite" onClick={() => seekScene(x.scene)} aria-label={`Play scene ${x.scene}`}><b>Sc {x.scene}</b></button> — ‘{x.quote}’</span>
+              ))}</li>
+            ))}</ol>
+          </footer>
+        ) : null}
+      </div>
     </details>
+  );
+}
+
+/** The character index at the top: each name opens its chapter and scrolls to it. */
+function Index({ list }: { list: { c: BibleCharacter; no: number; tier: Tier }[] }) {
+  const go = (no: number) => {
+    const el = document.getElementById(`wr-bib-c${no}`) as HTMLDetailsElement | null;
+    if (!el) return;
+    el.open = true;
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    el.querySelector<HTMLElement>('summary')?.focus({ preventScroll: true });
+  };
+  const groups = (['lead', 'supporting', 'featured'] as const).map((t) => ({ t, items: list.filter((x) => x.tier === t) })).filter((g) => g.items.length);
+  return (
+    <nav className="wr-ed-index" aria-label="The characters">
+      {groups.map((g) => (
+        <div key={g.t}>
+          <h4 className="bp-eyebrow bp-toc-group">{TIER_GROUP[g.t]}</h4>
+          <ol className="bp-toc">{g.items.map(({ c, no }) => {
+            const p = pullQuote(c.evidence, c.name);
+            return (
+              <li key={c.id} className="bp-toc-row">
+                <button type="button" onClick={() => go(no)}>
+                  <span className="bp-toc-no">{nn(no)}</span><span className="bp-toc-name">{c.name}</span>
+                  {p ? <span className="bp-toc-quote">‘{p.quote.replace(/^['"‘’“”]+|['"‘’“”]+$/g, '')}’</span> : null}
+                </button>
+              </li>
+            );
+          })}</ol>
+        </div>
+      ))}
+    </nav>
   );
 }
 
@@ -425,6 +456,9 @@ export function Bible({ m, initial, readOnly = false, script = null }: { m: Room
   const chars = b ? m.characters.map((c) => b.characters[c.id]).filter((c): c is BibleCharacter => !!c) : [];
   const scriptQs = b ? visibleQuestions(b.open_questions, BIBLE_Q_SCRIPT) : [];
   const qOpen = b ? chars.reduce((a, c) => a + visibleQuestions(c.questions, BIBLE_Q_PER_CHARACTER).filter((q) => !q.answer).length, 0) + scriptQs.filter((q) => !q.answer).length : 0;
+  // the same grouping and numbering as the printed edition (leads, supporting, featured; numbered in that order)
+  const tiers = tierOf(chars.map((c) => ({ id: c.id, role: c.role, lines: c.speech.measured?.stats.lines ?? m.characters.find((x) => x.id === c.id)?.lines ?? 0 })));
+  const list = (['lead', 'supporting', 'featured'] as const).flatMap((t) => chars.filter((c) => tiers.get(c.id) === t)).map((c, k) => ({ c, no: k + 1, tier: tiers.get(c.id) ?? 'featured' as Tier }));
 
   return (
     <ReadOnly.Provider value={readOnly}>
@@ -460,27 +494,45 @@ export function Bible({ m, initial, readOnly = false, script = null }: { m: Room
 
       {b ? (
         <>
-          <div className="wr-bib-tools">
-            {readOnly ? null : back !== null ? <button type="button" className="wr-btn ghost small" onClick={undo} disabled={busy || building}>Undo last change</button> : null}
-            {readOnly ? null : <button type="button" className="wr-btn ghost small" onClick={build} disabled={busy || building || v?.buildsLeft === 0}
+          <div className="wr-bib-tools" role="toolbar" aria-label="Character Bible">
+            {readOnly ? null : back !== null ? <button type="button" className="wr-ed-tool" onClick={undo} disabled={busy || building}>Undo last change</button> : null}
+            {readOnly ? null : <button type="button" className="wr-ed-tool" onClick={build} disabled={busy || building || v?.buildsLeft === 0}
               title="A fresh reading of your script. Everything you edited or answered is kept.">{building ? 'Rebuilding…' : 'Rebuild'}</button>}
-            <button type="button" className="wr-btn ghost small" onClick={copy}>{copied ? '✓ Copied' : 'Copy as text'}</button>
-            <button type="button" className="wr-btn ghost small" onClick={print}>Download the Bible (PDF)</button>
-            <a className="wr-btn ghost small" href={`/writers/${m.roomId}/bible`} target="_blank" rel="noopener">View the printed edition</a>
+            <button type="button" className="wr-ed-tool" onClick={copy}>{copied ? '✓ Copied' : 'Copy as text'}</button>
+            <a className="wr-ed-tool" href={`/writers/${m.roomId}/bible`} target="_blank" rel="noopener">View the printed edition</a>
+            <button type="button" className="wr-ed-tool primary" onClick={print}>Download the Bible (PDF)</button>
             {!readOnly && v?.buildsLeft === 0 ? <span className="wr-muted" style={{ fontSize: 13 }}>Rebuild opens again tomorrow.</span> : null}
           </div>
           {changed ? <p className="wr-bib-quiet" role="status">Your next performance version will follow these changes.</p> : null}
-          {b.story.length ? <p className="wr-bib-story"><Claims list={b.story} title={title} /></p> : null}
-          <div className="wr-bib-grid">
-            {chars.map((c) => <CharacterCard key={c.id} c={c} title={title} onSave={onSave} onAnswer={onAnswer} />)}
-          </div>
-          {scriptQs.length ? (
-            <div className="wr-bib-block">
-              <h4>Questions about the whole script</h4>
-              <ul className="wr-bib-list">{scriptQs.map((q) => <Answer key={q.id} q={q} charId={null} onAnswer={onAnswer} />)}</ul>
-            </div>
-          ) : null}
-          <p className="wr-muted" style={{ margin: 0, fontSize: 13 }}>Suggestions only: nothing here changes your script. Each line cites the scenes it comes from; tap a scene to hear it.</p>
+          <article className="bp-surface wr-edition" aria-label={`${m.title}: Character Bible`}>
+            <header className="wr-ed-head">
+              <p className="bp-eyebrow bp-accent">{m.title} · Character Bible · Version {b.version}</p>
+              <h3 className="bp-h2">The Story</h3>
+            </header>
+            {b.story.length || m.summary ? (
+              <div className="bp-essay wr-ed-essay">
+                {b.story.length ? b.story.map((c, k) => (
+                  <p key={k} className={k === 0 ? 'bp-first' : undefined}>{tidySceneRefs(c.text)}{c.kind === 'our_reading' ? <span className="bp-dag" title="Our reading">†</span> : null}<SceneRef scenes={c.ev.map((e) => e.scene)} title={title} /></p>
+                )) : <p className="bp-first">{m.summary}</p>}
+              </div>
+            ) : null}
+            {scriptQs.length ? (
+              <aside className="bp-box">
+                <h4 className="bp-eyebrow bp-accent">Questions for the whole script</h4>
+                <ol className="bp-qs">{scriptQs.map((q) => <Answer key={q.id} q={q} charId={null} onAnswer={onAnswer} />)}</ol>
+              </aside>
+            ) : null}
+            {list.length ? (
+              <>
+                <h3 className="bp-h2 wr-ed-people">The people</h3>
+                <Index list={list} />
+                <div className="wr-ed-chapters">
+                  {list.map(({ c, no, tier }) => <Chapter key={c.id} c={c} no={no} tier={tier} title={title} onSave={onSave} onAnswer={onAnswer} />)}
+                </div>
+              </>
+            ) : null}
+            <p className="bp-legend"><span className="bp-dag">†</span> Our reading of the page, yours to overrule. Numbers lead to the lines each sentence stands on; a scene plays the table read from there. Suggestions only: nothing here changes your script.</p>
+          </article>
         </>
       ) : null}
       </div>
