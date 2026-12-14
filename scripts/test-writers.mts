@@ -31,7 +31,7 @@ import { readShares, isReviewer, roleRule, canEditRole, canDownloadRule, roomSha
 import {
   bibleCtx, sceneBlocks, measureCast, measuredLine, quoteIn, normQuote, validateBible, identityTerm, isSlop, scrub, applyEdit, answerQuestion, mergeRebuild,
   readHead, claimBuild, effectiveBuild, nextLabel, appendVersion, validateBibleAction, rowsToScenes, seedFromProfiles, undoTarget,
-  characterSchema, BIBLE_STALE_MS, BIBLE_CAP_MSG, BIBLE_VERSIONS_CAP, BIBLE_HEAD_KEY, BIBLE_USAGE_KEY, type Bible, type BibleCharacter, type BibleHead,
+  characterSchema, visibleQuestions, BIBLE_Q_PER_CHARACTER, BIBLE_Q_SCRIPT, BIBLE_STALE_MS, BIBLE_CAP_MSG, BIBLE_VERSIONS_CAP, BIBLE_HEAD_KEY, BIBLE_USAGE_KEY, type Bible, type BibleCharacter, type BibleHead,
 } from '../lib/writers-bible.ts';
 import { bibleGET, biblePOST, runBibleBuild, type BibleCall, type BibleDeps } from '../lib/writers-bible-handlers.ts';
 
@@ -1067,6 +1067,10 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   const jobs: (() => Promise<void>)[] = [];
   const calls: string[] = [];
   let failPages = false;
+  {
+    const vq = visibleQuestions([{ answer: 'x' }, {}, {}, {}, { answer: 'y' }] as { answer?: string }[], 2);
+    check(BIBLE_Q_PER_CHARACTER === 2 && BIBLE_Q_SCRIPT === 4 && vq.length === 4 && vq.filter((q) => !q.answer).length === 2, 'bible: first tier shows 2 open questions per character (4 for the script); answered ones always stay');
+  }
   {
     const cs = characterSchema(['a'], ['a', 'b']) as Record<string, unknown>;
     const js = JSON.stringify(cs);

@@ -11,6 +11,15 @@ import { formatET } from './writers-handlers.ts';
 
 export const BIBLE_SCHEMA = 'genovus.character_bible/1';
 export const BIBLE_HEAD_KEY = 'bible';
+/** Open questions shown to the writer (operator 2026-12-13, first tier): the 2 that matter most per character, 4 for the
+ *  whole script. Answered questions are always kept. */
+export const BIBLE_Q_PER_CHARACTER = 2;
+export const BIBLE_Q_SCRIPT = 4;
+/** The questions to show: every answered one, then the first open ones up to the cap. */
+export function visibleQuestions<T extends { answer?: string }>(qs: T[], cap: number): T[] {
+  let open = 0;
+  return qs.filter((q) => (q.answer ? true : open++ < cap));
+}
 export const BIBLE_USAGE_KEY = 'bible_usage';
 export const BIBLE_DAILY_CAP = 3;
 export const BIBLE_VERSIONS_CAP = 100;
@@ -524,7 +533,7 @@ function validChar(raw: Record<string, unknown>, ctx: BibleCtx, measured: Measur
   }
   for (const t of moved) if (!questions.some((q) => q.text === t)) questions.push({ id: makeQid('q', opts.rand), text: plain(t, 500) });
   const answeredQ = questions.filter((q) => q.answer);
-  const openQ = questions.filter((q) => !q.answer).slice(0, 8);
+  const openQ = questions.filter((q) => !q.answer).slice(0, BIBLE_Q_PER_CHARACTER);
 
   const suggestions: Suggestion[] = [];
   for (const g of arr(raw.suggestions)) {
@@ -607,7 +616,7 @@ export function validateBible(raw: unknown, ctx: BibleCtx, opts: ValOpts & { at:
   return {
     bible: {
       schema: BIBLE_SCHEMA, version: typeof r.version === 'string' ? r.version.slice(0, 12) : '1.0', builtAt: opts.at, source: opts.source,
-      story, characters: chars, open_questions: [...oq.filter((q) => q.answer), ...oq.filter((q) => !q.answer).slice(0, 12)], checks: rep.checks.slice(0, 200),
+      story, characters: chars, open_questions: [...oq.filter((q) => q.answer), ...oq.filter((q) => !q.answer).slice(0, BIBLE_Q_SCRIPT)], checks: rep.checks.slice(0, 200),
     },
     report: rep,
   };
@@ -904,7 +913,7 @@ export function spinePrompt(ctx: BibleCtx, measured: Record<string, Measured>, k
   const blocks = [...sceneBlocks(ctx).values()].join('\n\n').slice(0, BIBLE_SCRIPT_MAX);
   const cast = ctx.cast.map((c) => `- ${c.id}: ${c.name} (${c.lines} lines). Measured: ${measuredBrief(measured[c.id])}`).join('\n');
   return `PASS 1 of 2: the story spine.\nKind: ${kind}\n\nCast (id: display name). Write one entry for every id; turning points for main characters only (up to 5 each), none for minor characters:\n${cast}\n\n` +
-    `Write "story" as 2-4 evidenced sentences: who wants what, what stands in the way, what it costs. "open_questions": up to 8 questions only the writer can answer (contradictions, ambiguous intent), each naming the scenes.\n\n<script>\n${blocks}\n</script>`;
+    `Write "story" as 2-4 evidenced sentences: who wants what, what stands in the way, what it costs. "open_questions": at most 4 questions only the writer can answer, the ones that matter most (contradictions, ambiguous intent), each naming the scenes.\n\n<script>\n${blocks}\n</script>`;
 }
 
 export type SpineOut = { story: unknown; characters: { id: string; role: string; turning_points: unknown[] }[]; open_questions: unknown[] };
@@ -946,7 +955,7 @@ export function characterPrompt(ctx: BibleCtx, ids: string[], spine: SpineOut | 
     `Write one entry for each of these characters only, with "id" exactly as listed; in relationships, "with" is an id from the cast list:\n${mine}\n\n` +
     `For each: summary (2-4 evidenced sentences, each naming a concrete person, place or event), speech register/rhythm/tells (grounded in the measured numbers and their own words), ` +
     `arc phases built from the turning points (scene ranges, no future knowledge inside a phase), directed relationships toward the people who matter to them, knows_hides, ` +
-    `a delivery palette of 5-10 single words, up to 4 questions only the writer can answer, and up to 3 suggestions (where the script could deepen them, each with a scene).\n\n` +
+    `a delivery palette of 5-10 single words, at most 2 questions only the writer can answer (the two that matter most to how this character is played), and up to 3 suggestions (where the script could deepen them, each with a scene).\n\n` +
     `The scenes they are in:\n<script>\n${batchScenes(ctx, ids)}\n</script>`;
 }
 

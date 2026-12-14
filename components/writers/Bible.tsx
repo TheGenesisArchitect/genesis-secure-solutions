@@ -6,7 +6,7 @@
 // All text renders as text (never HTML). Live build steps poll every 3 s; the elapsed clock ticks each second.
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { RoomManifest } from '@/lib/writers';
-import { BIBLE_CAP_MSG, BUILD_STEPS, measuredLine, undoTarget, type BibleCharacter, type BibleView, type Claim, type Question } from '@/lib/writers-bible';
+import { BIBLE_CAP_MSG, BIBLE_Q_PER_CHARACTER, BIBLE_Q_SCRIPT, visibleQuestions, BUILD_STEPS, measuredLine, undoTarget, type BibleCharacter, type BibleView, type Claim, type Question } from '@/lib/writers-bible';
 import { useRoom } from './RoomState';
 
 type Ok = { ok: true } | { ok: false; error: string };
@@ -146,7 +146,8 @@ function CharacterCard({ c, title, onSave, onAnswer }: {
   const top = c.summary.length ? c.summary : c.arc[0]?.state ?? [];
   const words = measuredLine(c.speech.measured);
   const rels = Object.entries(c.relationships);
-  const open = c.questions.filter((q) => !q.answer).length;
+  const qs = visibleQuestions(c.questions, BIBLE_Q_PER_CHARACTER);
+  const open = qs.filter((q) => !q.answer).length;
   const first = top[0]?.text ?? '';
   const teaser = first.length > 150 ? `${first.slice(0, 147).replace(/\s+\S*$/, '')}…` : first;
   const F = (label: string, field: string, text: string, node: ReactNode, hint?: string) => (
@@ -224,10 +225,10 @@ function CharacterCard({ c, title, onSave, onAnswer }: {
           </dl>
         </details>
       ) : null}
-      {c.questions.length ? (
+      {qs.length ? (
         <div className="wr-bib-block">
           <h4>Questions only you can answer</h4>
-          <ul className="wr-bib-list">{c.questions.map((q) => <Answer key={q.id} q={q} charId={c.id} onAnswer={onAnswer} />)}</ul>
+          <ul className="wr-bib-list">{qs.map((q) => <Answer key={q.id} q={q} charId={c.id} onAnswer={onAnswer} />)}</ul>
         </div>
       ) : null}
       {c.suggestions.length ? (
@@ -429,7 +430,8 @@ export function Bible({ m, initial, readOnly = false, script = null }: { m: Room
   const failed = build_?.state === 'failed';
   const last = v?.versions[v.versions.length - 1];
   const chars = b ? m.characters.map((c) => b.characters[c.id]).filter((c): c is BibleCharacter => !!c) : [];
-  const qOpen = b ? chars.reduce((a, c) => a + c.questions.filter((q) => !q.answer).length, 0) + b.open_questions.filter((q) => !q.answer).length : 0;
+  const scriptQs = b ? visibleQuestions(b.open_questions, BIBLE_Q_SCRIPT) : [];
+  const qOpen = b ? chars.reduce((a, c) => a + visibleQuestions(c.questions, BIBLE_Q_PER_CHARACTER).filter((q) => !q.answer).length, 0) + scriptQs.filter((q) => !q.answer).length : 0;
 
   return (
     <ReadOnly.Provider value={readOnly}>
@@ -478,10 +480,10 @@ export function Bible({ m, initial, readOnly = false, script = null }: { m: Room
           <div className="wr-bib-grid">
             {chars.map((c) => <CharacterCard key={c.id} c={c} title={title} onSave={onSave} onAnswer={onAnswer} />)}
           </div>
-          {b.open_questions.length ? (
+          {scriptQs.length ? (
             <div className="wr-bib-block">
               <h4>Questions about the whole script</h4>
-              <ul className="wr-bib-list">{b.open_questions.map((q) => <Answer key={q.id} q={q} charId={null} onAnswer={onAnswer} />)}</ul>
+              <ul className="wr-bib-list">{scriptQs.map((q) => <Answer key={q.id} q={q} charId={null} onAnswer={onAnswer} />)}</ul>
             </div>
           ) : null}
           <p className="wr-muted" style={{ margin: 0, fontSize: 13 }}>Suggestions only: nothing here changes your script. Each line cites the scenes it comes from; tap a scene to hear it.</p>
