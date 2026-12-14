@@ -19,6 +19,7 @@ import { JOB_LABEL, JOB_STATUSES, STEP_IDS } from '../lib/writers-accounts.ts';
 import { validateDirection, parseDirectInput, directSchema, bannedVoice, DEFAULT_VOICE, DEFAULT_NARRATOR, type StoredDirection, type DirectInput } from '../lib/writers-direction.ts';
 import { homeFor } from '../lib/home.ts';
 import { readFileSync } from 'node:fs';
+import { esc as bpEsc, cssString, sceneRef, tidySceneRefs, tierOf, pagesOf, pullQuote, footnoter, speechFacts, printModel, renderBiblePrint, pageCss, type PrintBible } from '../lib/writers-bible-print.ts';
 import { writersEntry, landingFlagOn, previewParam, afterJoin, JOIN_LANDING, writerRoomLanding, shelfChrome } from '../lib/writers-landing-core.ts';
 import { roomFacts } from '../components/writers/shared.ts';
 import { sanitizeClientEvent, serverEvent, sidFromCookieHeader, eventKey, makeThrottle, EVENT_MAX_BYTES } from '../lib/writers-events-core.ts';
@@ -1304,6 +1305,53 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
     && Object.values(rg.corrections).every((c) => !('note' in c)) && wg.notes.length === others + 1, "share: a reviewer sees only their own notes and none of the writer's fix notes; the writer sees everyone's");
   const lm = liveMedia({ ...M, source: { path: 'source/P.pdf', type: 'application/pdf', sha256: 'abc', bytes: 3, name: 'P.pdf' } } as RoomManifest);
   check(lm.some((x) => x.path === 'source/P.pdf' && x.sha256 === 'abc'), 'source: the live map a revision claim carries includes the original (reused when unchanged)');
+}
+
+// ---------------------------------------------------------------- Character Bible: the printed edition (pure model + renderer)
+{
+  check(sceneRef([3]) === 'Sc 3' && sceneRef([7, 6]) === 'Sc 6–7' && sceneRef([9, 1, 3, 4, 5, 3]) === 'Sc 1, 3–5, 9' && sceneRef([]) === '', 'print: scene refs read like a writer writes them (Sc 1, 3–5, 9)');
+  check(tidySceneRefs('tearful (sc 6-sc 7), see sc12') === 'tearful (Sc 6–7), see Sc 12', 'print: scene refs inside free text are tidied');
+  const tiers = tierOf([{ id: 'a', lines: 200 }, { id: 'b', lines: 101 }, { id: 'c', lines: 50 }, { id: 'd', lines: 10 }, { id: 'e', role: 'minor', lines: 150 }, { id: 'f', role: 'main', lines: 1 }]);
+  check(tiers.get('a') === 'lead' && tiers.get('b') === 'lead' && tiers.get('c') === 'supporting' && tiers.get('d') === 'featured' && tiers.get('e') === 'featured' && tiers.get('f') === 'lead',
+    'print: the bible role wins; without one, lines decide (>= half the biggest part lead, >= a fifth supporting, else featured)');
+  const pg = pagesOf(['lead', 'featured', 'supporting', 'featured', 'featured', 'featured', 'lead'].map((tier, k) => ({ k, tier: tier as 'lead' | 'supporting' | 'featured' })));
+  check(pg.map((p) => p.map((x) => x.k).join('+')).join(' | ') === '0 | 6 | 2 | 1+3+4 | 5', 'print: leads then supporting get a page each; featured share pages, 3 at most');
+  check(pullQuote([{ scene: 1, quote: 'Oy gevalt', kind: 'our_reading' }, { scene: 2, quote: 'Enter Mama Marie, wearing a fur coat.', kind: 'on_page' }, { scene: 3, quote: 'the best of you and Leon', kind: 'on_page' }, { scene: 4, quote: 'Marie, we are climbing out of debt.', kind: 'on_page' }], 'Mama Marie')?.scene === 4
+    && pullQuote([{ scene: 5, quote: 'shlong', kind: 'on_page' }])?.scene === 5 && pullQuote([]) === null, 'print: the pull quote is a real line (4+ words, a sentence, no stage direction, not their own name); falls back to the first');
+  const fn = footnoter();
+  const n1 = fn.add([{ scene: 1, quote: 'a b c' }]), n2 = fn.add([{ scene: 2, quote: 'x y z' }, { scene: 1, quote: 'a b c' }]), n3 = fn.add([{ scene: 1, quote: 'a b c' }]), n4 = fn.add([]);
+  check(n1 === 1 && n2 === 2 && n3 === 1 && n4 === undefined && fn.notes.length === 2 && fn.notes[1].cites.length === 2, 'print: footnotes number in order; the same citations reuse their number; no citations, no number');
+  check(speechFacts({ stats: { lines: 203, avg_words: 11.6, question_rate: 0.31, exclamation_rate: 0.01, trail_rate: 0.5 }, signature_words: [], phrases: [], how_they_address: {} }).join(' / ') === '203 lines on the page / About 12 words a line / 1 in 3 lines a question / About half their lines cut off or trailing', 'print: measured speech in plain words');
+  check(cssString('A "B" \\ </style>\nC') === '"A \\"B\\" \\\\ \\3C /style> C"' && pageCss({ title: 'T"</style>', version: '1.2' }).includes('\\3C /style') && !pageCss({ title: 'T"</style>', version: '1.2' }).includes('</style'), 'print: the running footer title is a safe CSS string');
+
+  const cl = (text: string, scene: number, quote: string, kind: 'on_page' | 'our_reading' | 'writer' = 'on_page') => ({ text, kind, ev: kind === 'writer' ? [] : [{ scene, quote }] });
+  const ch = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, summary: [cl(`${name} keeps the shop open.`, 1, 'we are climbing out of debt')], speech: { register: [cl('Brisk about money.', 1, 'we are climbing out of debt', 'our_reading')], rhythm: [], tells: [] },
+    turning_points: [], arc: [{ scenes: '1-2', from: 1, to: 2, state: [cl('Holds it together.', 2, 'this is business')] }], relationships: {}, knows_hides: [], palette: ['brisk (sc 2-sc 3)'],
+    evidence: [{ scene: 1, quote: 'We are climbing out of debt as we speak.', kind: 'on_page' }], questions: [], suggestions: [{ id: 's1abc', scene: 2, text: 'Test her with Josie in sc 2.' }], edited_by_writer: {}, ...extra });
+  const pb = {
+    schema: 'genovus.character_bible/1', version: '2.1', builtAt: '2026-12-13T12:00:00Z', source: 'generated',
+    story: [cl('Avery wants the shop to survive.', 1, 'we are climbing out of debt'), cl('Josie wants out.', 2, 'this is business', 'our_reading')],
+    characters: {
+      ava_b: ch('ava_b', 'Avery', { role: 'main', questions: [{ id: 'qaaaa1', text: 'Open one?' }, { id: 'qaaaa2', text: 'Answered one?', answer: 'Yes <img src=x onerror=alert(1)></style>', answeredBy: 'writer@example.com', answeredAt: 'x' }, { id: 'qaaaa3', text: 'Second open?' }, { id: 'qaaaa4', text: 'Third open, over the cap?' }] }),
+      jo_c: ch('jo_c', 'Josie', { role: 'minor', summary: [{ text: 'Mine <b>bold</b>.', kind: 'writer', ev: [] }], relationships: { Avery: { text: [cl('Leans on her.', 2, 'this is business')], turns_at: 2 } } }),
+    },
+    open_questions: [1, 2, 3, 4, 5].map((k) => ({ id: `qsc${k}xx`, text: `Script question ${k} (sc ${k})?` })),
+  } as unknown as PrintBible;
+  const pm = { title: 'The <Bag> Lady', kind: 'film', summary: 'unused', characters: [{ id: 'jo_c', name: 'Josie', lines: 40 }, { id: 'ava_b', name: 'Avery', lines: 90 }], scenes: [{ n: 1, title: 'Open' }, { n: 2, title: 'Shop' }] };
+  const model = printModel(pb, pm, { coverUrl: '/api/writers/media?r=x&f=covers/A.jpg', coverLabel: 'A', nowMs: Date.parse('2026-12-13T12:00:00Z') });
+  const out = renderBiblePrint(model);
+  const html = out.html;
+  check(model.chars.map((c) => `${c.no}:${c.name}:${c.tier}`).join() === '1:Avery:lead,2:Josie:featured' && model.pages.length === 2 && model.edition === 'December 13, 2026' && model.preparedFor === 'the writer of The <Bag> Lady',
+    'print: chapters ordered leads first, numbered; date in ET; prepared for the writer of the title when no name is known');
+  check(model.chars[0].questions.length === 3 && model.chars[0].questions.filter((q) => !q.answer).length === 2 && model.scriptQuestions.length === 4, 'print: question caps match the room (answered always kept, 2 open per character, 4 for the script)');
+  check(html.includes('class="bp-ans"') && html.includes('bp-rule-lines') && html.includes('Script question 1 (Sc 1)?'), 'print: an answered question shows the answer; an open one gets ruled lines to write on');
+  check(!/<img src=x|<\/style>|<b>bold/.test(html) && html.includes('&lt;img src=x onerror=alert(1)&gt;&lt;/style&gt;') && html.includes('The &lt;Bag&gt; Lady') && bpEsc(`"'&`) === '&quot;&#39;&amp;', 'print: writer text (answers, edits, titles) is escaped, never HTML');
+  check(!/ava_b|jo_c|qaaaa|qsc\dxx|s1abc|answeredBy|usd|@example|[\w.+-]+@[\w-]+\.[\w.]+/.test(html), 'print: no internal ids, question ids, emails, answeredBy or usage in the document');
+  check(/id="c1"/.test(html) && /href="#c2"/.test(html) && /id="c1-n1"/.test(html) && html.includes('bp-dag') && html.includes('Sc 6–7') === false && html.includes('brisk (Sc 2–3)'), 'print: positional anchors (contents and footnotes link), our-reading daggers, tidy scene refs in the palette');
+  check(html.includes('We are climbing out of debt as we speak.') && html.includes('bp-scref') && html.includes('Sc 1') && html.includes('in your words') && html.includes('Turns at Sc 2'), 'print: pull quote, story scene markers, the writer\'s own words marked, relationship turns');
+  check(html.includes('/brand/genovus/genovus-egg.svg') && html.includes('Genovus Just Knows') && html.includes('Every line drawn from your pages.') && html.includes('From your pages to the people in them.'), 'print: the real egg wordmark, the promise and the closing page');
+  const room = readFileSync(new URL('../app/writers/[room]/bible/page.tsx', import.meta.url), 'utf8');
+  check(/requireViewer\(\)/.test(room) && /roomRole\(v, room\)/.test(room) && /if \(!role\) notFound\(\)/.test(room) && /loadBibleView\(m\)/.test(room) && /index: false/.test(room), 'print: the edition page uses the room\'s access (sign-in, role or 404), the writer view of the bible, and is never indexed');
 }
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

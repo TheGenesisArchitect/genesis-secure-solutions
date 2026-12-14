@@ -419,14 +419,6 @@
 .wr-bib-quote .mono{color:#ffcf9e;margin-right:4px}
 .wr-bib-quote:hover{border-color:var(--wr-orange-hi)}
 @media (prefers-reduced-motion:reduce){.wr-bib-steps li.current .dot{animation:none;border-top-color:var(--wr-orange-hi)}}
-@media print{
-  body.wr-printing-bible *{visibility:hidden}
-  body.wr-printing-bible #wr-bible,body.wr-printing-bible #wr-bible *{visibility:visible;color:#111!important;background:#fff!important;border-color:#ccc!important;box-shadow:none!important}
-  body.wr-printing-bible #wr-bible{position:absolute;left:0;top:0;width:100%}
-  body.wr-printing-bible #wr-bible button{display:none}
-  body.wr-printing-bible .wr-bib-chips{display:none}
-  body.wr-printing-bible .wr-bib-card{break-inside:avoid}
-}
 
 
 /* welcome card + continue */

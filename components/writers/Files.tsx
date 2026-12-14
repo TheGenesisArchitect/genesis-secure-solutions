@@ -38,7 +38,7 @@ export function Files({ m, source, hasBible, canDownload = true }: { m: RoomMani
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <a className="wr-btn ghost small" href="#wr-bible" onClick={() => window.dispatchEvent(new Event('wr:open-bible'))}>Open</a>
-            {hasBible ? <button type="button" className="wr-btn ghost small" onClick={() => window.dispatchEvent(new Event('wr:print-bible'))}>Print or save as PDF</button> : null}
+            {hasBible ? <button type="button" className="wr-btn ghost small" onClick={() => window.dispatchEvent(new Event('wr:print-bible'))}>Download the Bible (PDF)</button> : null}
           </div>
         </li>
       </ul>

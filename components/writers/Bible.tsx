@@ -399,16 +399,9 @@ export function Bible({ m, initial, readOnly = false, script = null }: { m: Room
     setBusy(false);
     if (r.ok) setChanged(true); else setErr(r.error);
   }
+  // the printed edition is its own page (cover, contents, a chapter per character); ?print=1 opens the dialog there
   function print() {
-    setDrawer(true);
-    setTimeout(printNow, 50);
-  }
-  function printNow() {
-    const root = document.getElementById('wr-bible');
-    root?.querySelectorAll('details').forEach((d) => { d.open = true; });
-    document.body.classList.add('wr-printing-bible');
-    window.print();
-    setTimeout(() => document.body.classList.remove('wr-printing-bible'), 500);
+    window.open(`/writers/${m.roomId}/bible?print=1`, '_blank', 'noopener');
   }
   // "Your files" asks for the printable bible from elsewhere in the room
   const printRef = useRef(print);
@@ -421,7 +414,7 @@ export function Bible({ m, initial, readOnly = false, script = null }: { m: Room
   async function copy() {
     if (!v?.bible) return;
     try { await navigator.clipboard.writeText(asText(v, m)); setCopied(true); setTimeout(() => setCopied(false), 2500); }
-    catch { setErr("Couldn't copy here. Use Print instead."); }
+    catch { setErr("Couldn't copy here. Use Download the Bible (PDF) instead."); }
   }
 
   const available = Boolean(m.read.script?.path);
@@ -472,7 +465,8 @@ export function Bible({ m, initial, readOnly = false, script = null }: { m: Room
             {readOnly ? null : <button type="button" className="wr-btn ghost small" onClick={build} disabled={busy || building || v?.buildsLeft === 0}
               title="A fresh reading of your script. Everything you edited or answered is kept.">{building ? 'Rebuilding…' : 'Rebuild'}</button>}
             <button type="button" className="wr-btn ghost small" onClick={copy}>{copied ? '✓ Copied' : 'Copy as text'}</button>
-            <button type="button" className="wr-btn ghost small" onClick={print}>Print or save as PDF</button>
+            <button type="button" className="wr-btn ghost small" onClick={print}>Download the Bible (PDF)</button>
+            <a className="wr-btn ghost small" href={`/writers/${m.roomId}/bible`} target="_blank" rel="noopener">View the printed edition</a>
             {!readOnly && v?.buildsLeft === 0 ? <span className="wr-muted" style={{ fontSize: 13 }}>Rebuild opens again tomorrow.</span> : null}
           </div>
           {changed ? <p className="wr-bib-quiet" role="status">Your next performance version will follow these changes.</p> : null}
