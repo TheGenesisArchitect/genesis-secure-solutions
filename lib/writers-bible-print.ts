@@ -159,6 +159,8 @@ export type PrintModel = {
   chars: PChar[];
   pages: PChar[][];
   hasReading: boolean;
+  /** "Your answer" for the writer; "The writer's answer" for a reviewer reading their copy */
+  answerLabel: string;
 };
 
 /** The slice of the room manifest the edition reads (titles and display names only). */
@@ -173,7 +175,7 @@ export type PrintBible = Omit<Bible, 'checks'>;
 const KIND: Record<string, string> = { film: 'Feature film', tv: 'TV pilot', 'stage play': 'Stage play', musical: 'Musical', other: 'Script' };
 const KNOW_LABEL: Record<string, string> = { hides: 'Keeps hidden', knows: 'Knows', false_belief: 'Believes, wrongly' };
 
-export function printModel(b: PrintBible, m: PrintManifest, o: { coverUrl?: string | null; coverLabel?: string; assetBase?: string; nowMs: number; preparedFor?: string | null }): PrintModel {
+export function printModel(b: PrintBible, m: PrintManifest, o: { coverUrl?: string | null; coverLabel?: string; assetBase?: string; nowMs: number; preparedFor?: string | null; reviewer?: boolean }): PrintModel {
   const order = m.characters.filter((c) => b.characters[c.id]);
   const extra = Object.values(b.characters).filter((c) => !m.characters.some((x) => x.id === c.id)).map((c) => ({ id: c.id, name: c.name, lines: c.speech.measured?.stats.lines ?? 0 }));
   const cast = [...order, ...extra];
@@ -204,6 +206,7 @@ export function printModel(b: PrintBible, m: PrintManifest, o: { coverUrl?: stri
     scriptQuestions: visibleQuestions(b.open_questions ?? [], BIBLE_Q_SCRIPT).map(q),
     scenes: (m.scenes ?? []).map((s) => ({ n: s.n, title: s.title })),
     chars: ordered, pages: pagesOf(ordered), hasReading,
+    answerLabel: o.reviewer ? "The writer's answer" : 'Your answer',
   };
 }
 
@@ -259,9 +262,9 @@ export function wordmark(assetBase: string, cls = ''): string {
   return `<span class="bp-wm${cls ? ` ${cls}` : ''}" role="img" aria-label="Genovus"><span aria-hidden="true">GEN</span><img src="${esc(assetBase)}/brand/genovus/genovus-egg.svg" alt="" aria-hidden="true"><span aria-hidden="true">VUS</span></span>`;
 }
 
-function questionsBlock(qs: PQ[], cls = ''): string {
+function questionsBlock(qs: PQ[], label: string, cls = ''): string {
   return `<ol class="bp-qs${cls ? ` ${cls}` : ''}">${qs.map((x) => `<li><p class="bp-q">${esc(x.text)}</p>${x.answer
-    ? `<p class="bp-ans"><span class="bp-ans-l">Your answer</span> ${esc(x.answer)}</p>`
+    ? `<p class="bp-ans"><span class="bp-ans-l">${esc(label)}</span> ${esc(x.answer)}</p>`
     : '<div class="bp-rule-lines" aria-hidden="true"><span></span><span></span><span></span></div>'}</li>`).join('')}</ol>`;
 }
 
@@ -278,7 +281,7 @@ function section(title: string, body: string, extra = ''): string {
   return body ? `<section class="bp-sec"><h3 class="bp-h3">${esc(title)}${extra}</h3>${body}</section>` : '';
 }
 
-function chapterHtml(c: PChar, compact: boolean): string {
+function chapterHtml(c: PChar, compact: boolean, answerLabel: string): string {
   const a = c.anchor;
   const speech = c.speech.map((s) => `<div class="bp-pair"><h4 class="bp-eyebrow">${esc(s.label)}${yoursTag(s.runs)}</h4><p>${prose(s.runs, a)}</p></div>`).join('');
   const turning = c.turning.length ? `<ol class="bp-turns">${c.turning.map((t) => `<li><span class="bp-when">Sc ${t.scene}</span><div><dl class="bp-wacs"><dt>Wants</dt><dd>${esc(t.want)}</dd><dt>Against</dt><dd>${esc(t.obstacle)}</dd><dt>Chooses</dt><dd>${esc(t.choice)}</dd><dt>So</dt><dd>${esc(t.consequence)}</dd></dl>${t.quote ? `<p class="bp-tq">${quoteMarks(t.quote)}</p>` : ''}</div></li>`).join('')}</ol>` : '';
@@ -299,7 +302,7 @@ function chapterHtml(c: PChar, compact: boolean): string {
     + section(c.turning.length ? 'Arc & turning points' : 'Arc', turning + arc)
     + section('Toward the others', toward)
     + section('What they know and hide', knows)
-    + section('Questions only you can answer', c.questions.length ? questionsBlock(c.questions) : '')
+    + section('Questions only you can answer', c.questions.length ? questionsBlock(c.questions, answerLabel) : '')
     + section('Ways to deepen', deepen)
     + notes + '</article>';
 }
@@ -333,7 +336,7 @@ ${model.cover ? `<figure class="bp-art"><img src="${esc(model.cover.url)}" alt="
 <h2 class="bp-h2" id="bp-contents-h">Contents</h2>
 ${model.brief ? `<div class="bp-brief"><h3 class="bp-eyebrow">The story in brief</h3><p>${esc(model.brief)}</p></div>` : ''}
 <ol class="bp-toc">
-<li class="bp-toc-row"><a href="#bp-story"><span class="bp-toc-no">I</span><span class="bp-toc-name">The Story</span></a></li>
+<li class="bp-toc-row"><a href="#bp-story"><span class="bp-toc-no" aria-hidden="true"></span><span class="bp-toc-name">The Story</span></a></li>
 </ol>
 ${groups.map((g) => `<h3 class="bp-eyebrow bp-toc-group">${esc(TIER_GROUP[g.t])}</h3><ol class="bp-toc">${g.list.map((c) => `<li class="bp-toc-row"><a href="#${c.anchor}"><span class="bp-toc-no">${String(c.no).padStart(2, '0')}</span><span class="bp-toc-name">${esc(c.name)}</span>${c.pull ? `<span class="bp-toc-quote">${quoteMarks(c.pull.quote)}</span>` : ''}</a></li>`).join('')}</ol>`).join('\n')}
 ${model.hasReading ? LEGEND : ''}
@@ -343,14 +346,14 @@ ${model.hasReading ? LEGEND : ''}
     ? `<div class="bp-essay">${model.story.map((s, k) => `<p${k === 0 ? ' class="bp-first"' : ''}>${esc(s.text)}${s.reading ? DAG : ''}${s.scenes.length ? `<sup class="bp-scref">${esc(sceneRef(s.scenes))}</sup>` : ''}</p>`).join('')}</div>`
     : '<p class="bp-muted">The story spine appears here after your next build.</p>';
   const story = `<section class="bp-sheet bp-story" id="bp-story" aria-labelledby="bp-story-h">
-<p class="bp-eyebrow bp-accent">I</p>
+<p class="bp-eyebrow bp-accent">${esc(model.title)}</p>
 <h2 class="bp-h2" id="bp-story-h">The Story</h2>
 ${storyBody}
-${model.scriptQuestions.length ? `<aside class="bp-box"><h3 class="bp-eyebrow bp-accent">Questions for the whole script</h3>${questionsBlock(model.scriptQuestions)}</aside>` : ''}
+${model.scriptQuestions.length ? `<aside class="bp-box"><h3 class="bp-eyebrow bp-accent">Questions for the whole script</h3>${questionsBlock(model.scriptQuestions, model.answerLabel)}</aside>` : ''}
 ${model.scenes.length ? `<div class="bp-scenes"><h3 class="bp-eyebrow">The scenes</h3><ol>${model.scenes.map((s) => `<li><span class="bp-sc">Sc ${s.n}</span> ${esc(s.title)}</li>`).join('')}</ol></div>` : ''}
 </section>`;
 
-  const chapters = model.pages.map((page) => `<section class="bp-sheet bp-chapters${page.length > 1 || page[0]?.tier === 'featured' ? ' bp-shared' : ''}">${page.map((c) => chapterHtml(c, c.tier === 'featured')).join('')}</section>`).join('\n');
+  const chapters = model.pages.map((page) => `<section class="bp-sheet bp-chapters${page.length > 1 || page[0]?.tier === 'featured' ? ' bp-shared' : ''}">${page.map((c) => chapterHtml(c, c.tier === 'featured', model.answerLabel)).join('')}</section>`).join('\n');
 
   const closing = `<section class="bp-sheet bp-closing" aria-labelledby="bp-close-h">
 <div class="bp-close-inner">

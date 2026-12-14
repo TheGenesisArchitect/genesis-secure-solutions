@@ -29,7 +29,9 @@ const pub = fileURLToPath(new URL('../public', import.meta.url)).replace(/\\/g, 
 const base = pathToFileURL(pub).href;
 const model = printModel(bible, m, { coverUrl: cover ? pathToFileURL(cover).href : null, coverLabel: m.covers?.[0]?.label, assetBase: base, nowMs: Date.now() });
 const { html, css } = renderBiblePrint(model);
-const sheet = readFileSync(new URL('../app/writers/bible-edition.css', import.meta.url), 'utf8').replace(/url\(\//g, `url(${base}/`);
+// the route's real cascade: the root layout's globals.css and helix.css, then the edition's shared and print-only CSS
+const sheet = ['../app/globals.css', '../app/helix.css', '../app/writers/bible-edition.css', '../app/writers/[room]/bible/print.css']
+  .map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n').replace(/url\(\//g, `url(${base}/`);
 writeFileSync(out, `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${model.title.replace(/[<&]/g, '')} — Character Bible v${model.version}</title>
 <style>body{margin:0}${sheet}</style><style>${css}</style></head><body>${html}</body></html>`);

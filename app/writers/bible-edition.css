@@ -114,105 +114,22 @@
 .bp-wm-lg{font-size:26px}
 .bp-just{font:600 9px/1 var(--bp-serif);letter-spacing:.28em;text-transform:uppercase;color:var(--bp-muted)}
 
-/* ------------------------------------------------------------ the printed edition (sheets) */
-html:has(.bp-doc),body:has(.bp-doc){background:#e7e1d6 !important;color:#1b1915}
-.bp-bar{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 18px;background:rgba(231,225,214,.92);backdrop-filter:blur(6px);border-bottom:1px solid #d3cabb;font:500 14px/1.2 Inter,system-ui,sans-serif}
-.bp-bar a,.bp-bar button{min-height:44px;display:inline-flex;align-items:center;padding:0 16px;border-radius:999px;border:1px solid #b9ae9c;background:transparent;color:#1b1915;text-decoration:none;font:inherit;cursor:pointer}
-.bp-bar button{background:#1b1915;color:#fbf8f2;border-color:#1b1915}
-.bp-bar :focus-visible{outline:2px solid #c9520c;outline-offset:2px}
-.bp-doc{padding:28px 0 60px;font-size:10.75pt}
-.bp-sheet{width:8.5in;max-width:calc(100vw - 24px);min-height:11in;margin:0 auto 28px;padding:.85in .9in .95in;background:var(--bp-paper);box-shadow:0 1px 2px rgba(40,30,15,.12),0 14px 36px -18px rgba(40,30,15,.35);position:relative}
-@media (max-width:700px){.bp-sheet{padding:40px 22px 48px;min-height:0}.bp-doc{font-size:15px}}
-
-/* cover */
-.bp-cover{padding:0;display:flex;flex-direction:column;overflow:hidden}
-.bp-art{margin:0;height:6.1in;background:#16130f;overflow:hidden}
-.bp-art img{width:100%;height:100%;object-fit:cover;display:block}
-.bp-art-none{height:3.1in;background:var(--bp-paper);border-bottom:.75pt solid var(--bp-ink)}
-.bp-cover-text{padding:.55in .9in 0;flex:1}
-.bp-title{font:400 46pt/.98 var(--bp-display);letter-spacing:-.025em;margin:.12em 0 .04em;font-optical-sizing:auto}
-.bp-cover-type .bp-title{font-size:58pt}
-.bp-sub{font:italic 300 19pt/1.2 var(--bp-display);margin:0;color:var(--bp-soft)}
-.bp-hair{border:0;border-top:.75pt solid var(--bp-accent);width:1.1in;margin:.24in 0 .2in}
-.bp-for{margin:0;font-size:11.5pt}
-.bp-meta{margin:.15em 0 0;font-size:9.5pt;color:var(--bp-muted);letter-spacing:.04em}
-.bp-promise{margin:.22in 0 0;font:italic 400 12pt/1.4 var(--bp-display);color:var(--bp-ink)}
-.bp-cover-foot,.bp-close-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:.35in .9in .5in;border-top:.5pt solid var(--bp-rule)}
-
-/* contents */
-.bp-brief{margin:0 0 .45in;padding:.2in 0;border-top:.75pt solid var(--bp-ink);border-bottom:.5pt solid var(--bp-rule)}
-.bp-brief p{margin:.4em 0 0;font:italic 400 1.18em/1.5 var(--bp-display);color:var(--bp-ink)}
+/* ------------------------------------------------------------ layout shared by the print and the room (contents, essay, box, chapter top) */
 .bp-toc{list-style:none;margin:0 0 .3in;padding:0}
 .bp-toc-group{margin:.1in 0 .08in;color:var(--bp-accent)}
 .bp-toc-row a{display:grid;grid-template-columns:2.4em auto 1fr;align-items:baseline;gap:0 .9em;padding:.42em 0;border-bottom:.5pt solid var(--bp-rule);color:inherit;text-decoration:none;break-inside:avoid}
 .bp-toc-no{font:600 .72em var(--bp-sans);letter-spacing:.1em;color:var(--bp-muted);font-variant-numeric:lining-nums}
 .bp-toc-name{font:400 1.45em/1.15 var(--bp-display)}
 .bp-toc-quote{font:italic 400 .9em/1.35 var(--bp-serif);color:var(--bp-soft);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-
-/* the story */
 .bp-essay{column-count:1;max-width:5.6in}
 .bp-essay p{margin:0 0 .85em;font-size:1.08em;line-height:1.62;text-align:justify}
 .bp-essay .bp-first::first-letter{float:left;font:400 3.7em/.8 var(--bp-display);margin:.06em .08em 0 0;color:var(--bp-accent)}
 .bp-box{margin:.4in 0 0;padding:.22in .26in;background:var(--bp-tint);border-top:1.5pt solid var(--bp-accent);-webkit-box-decoration-break:clone;box-decoration-break:clone;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .bp-box .bp-eyebrow{margin-bottom:.8em}
-.bp-scenes{margin:.4in 0 0}
-.bp-scenes ol{list-style:none;margin:.5em 0 0;padding:0;columns:2;column-gap:.4in;font-size:.9em}
-.bp-scenes li{break-inside:avoid;padding:.18em 0;border-bottom:.5pt solid var(--bp-rule)}
-.bp-scenes .bp-sc{display:inline-block;min-width:3.2em}
-
-/* character chapters */
 .bp-ch-top{display:grid;grid-template-columns:1fr 2.05in;gap:0 .32in;align-items:start}
 .bp-side{padding-left:.2in;border-left:.5pt solid var(--bp-rule);font-size:.95em}
 .bp-side-inline{display:grid;grid-template-columns:repeat(auto-fit,minmax(1.55in,1fr));gap:0 .3in;margin:0 0 .2in;padding:.18in 0 .02in;border:0;border-top:.5pt solid var(--bp-rule);border-bottom:.5pt solid var(--bp-rule)}
 .bp-who{margin-top:0}
-.bp-compact{padding-bottom:.25in;margin-bottom:.3in;border-bottom:.75pt solid var(--bp-ink)}
-.bp-compact:last-child{border-bottom:0;margin-bottom:0}
-.bp-compact .bp-name{font-size:2.2em}
-.bp-compact .bp-pull p{font-size:1.25em}
-.bp-shared .bp-chapter+.bp-chapter{margin-top:.1in}
-
-/* closing */
-.bp-closing{display:flex;flex-direction:column;padding:0}
-.bp-close-inner{flex:1;padding:2.3in .9in .5in;max-width:6.6in}
-.bp-close-inner p{font-size:1.08em;line-height:1.6;margin:0 0 1em}
-.bp-close-inner .bp-eyebrow{margin:1.4em 0 .5em}
-.bp-close-h{font-size:2.6em;font-style:italic;font-weight:300;max-width:5in}
-.bp-colophon{font-size:.8em !important;color:var(--bp-muted);letter-spacing:.04em;margin-top:2em !important}
-
-@media (max-width:700px){
-  .bp-ch-top{grid-template-columns:1fr}
-  .bp-side{padding:1em 0 0;border-left:0;border-top:.5pt solid var(--bp-rule);margin-top:1em}
-  .bp-rel-row,.bp-timeline li,.bp-turns li{grid-template-columns:1fr}
-  .bp-notes ol,.bp-scenes ol{columns:1}
-  .bp-art{height:62vw}
-  .bp-cover-text,.bp-cover-foot,.bp-close-foot{padding-left:22px;padding-right:22px}
-  .bp-close-inner{padding:60px 22px 30px}
-  .bp-title{font-size:40px}
-  .bp-toc-row a{grid-template-columns:2.4em 1fr}.bp-toc-quote{display:none}
-}
-
-/* ------------------------------------------------------------ print */
-@page{size:letter;margin:.75in .85in .85in;
-  @bottom-left{font:italic 8pt "BP Serif",Georgia,serif;color:#7a7266}
-  @bottom-center{content:"Genovus";font:600 6.5pt "BP Serif",Georgia,serif;letter-spacing:.3em;text-transform:uppercase;color:#c9520c}
-  @bottom-right{content:counter(page);font:600 8pt "BP Serif",Georgia,serif;color:#1b1915}
-}
-@page cover{margin:0;@bottom-left{content:none}@bottom-center{content:none}@bottom-right{content:none}}
-@page closing{@bottom-left{content:none}@bottom-center{content:none}}
-@media print{
-  html:has(.bp-doc),body:has(.bp-doc){background:#fff !important}
-  .bp-bar,.toast,body:has(.bp-doc) .toast{display:none !important}
-  .bp-doc{padding:0;font-size:10.75pt;--bp-paper:#fff;--bp-tint:#f6f2ea}
-  .bp-sheet{width:auto;max-width:none;min-height:0;margin:0;padding:0;box-shadow:none;background:none;break-before:page}
-  .bp-sheet:first-child{break-before:auto}
-  .bp-cover{page:cover;height:11in;width:8.5in;break-after:page}
-  .bp-cover .bp-art{height:6.35in}
-  .bp-closing{page:closing;min-height:9.3in}
-  .bp-close-inner{padding:1.6in 0 .4in}
-  .bp-close-foot{padding:.3in 0 0}
-  .bp-shared .bp-chapter{break-inside:auto}
-  a{color:inherit}
-}
 
 /* ------------------------------------------------------------ in the Writer's Room
    The same edition on a warm paper panel, set into the dark room like an open book (chosen over a dark-paper variant:

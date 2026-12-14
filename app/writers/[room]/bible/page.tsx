@@ -9,9 +9,11 @@ import { getViewer, requireViewer } from '@/lib/session';
 import { loadManifest, roomRole } from '@/lib/writers';
 import { loadBibleView, loadWriterState } from '@/components/writers/data';
 import { chosenCover, mediaUrl } from '@/components/writers/shared';
+import { canEditRole } from '@/lib/writers-share';
 import { printModel, renderBiblePrint, renderEmptyEdition } from '@/lib/writers-bible-print';
 import { EditionBar } from './EditionBar';
 import '../../bible-edition.css';
+import './print.css';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,7 +45,7 @@ export default async function BiblePrintEdition({ params, searchParams }: { para
     );
   }
   const cover = chosenCover(m, state?.cover ?? null);
-  const model = printModel(b, m, { coverUrl: cover ? mediaUrl(m.roomId, cover.media.path) : null, coverLabel: cover?.label, nowMs: Date.now() });
+  const model = printModel(b, m, { coverUrl: cover ? mediaUrl(m.roomId, cover.media.path) : null, coverLabel: cover?.label, nowMs: Date.now(), reviewer: !canEditRole(role) });
   const { html, css } = renderBiblePrint(model);
   return (
     <>
