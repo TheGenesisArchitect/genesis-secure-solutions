@@ -6,7 +6,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getViewer, requireViewer } from '@/lib/session';
-import { loadManifest, roomRole } from '@/lib/writers';
+import { loadManifest, readState, roomRole } from '@/lib/writers';
 import { loadBibleView, loadWriterState } from '@/components/writers/data';
 import { chosenCover, mediaUrl } from '@/components/writers/shared';
 import { canEditRole } from '@/lib/writers-share';
@@ -45,7 +45,10 @@ export default async function BiblePrintEdition({ params, searchParams }: { para
     );
   }
   const cover = chosenCover(m, state?.cover ?? null);
-  const model = printModel(b, m, { coverUrl: cover ? mediaUrl(m.roomId, cover.media.path) : null, coverLabel: cover?.label, nowMs: Date.now(), reviewer: !canEditRole(role) });
+  // the writer's name for the cover, set by the studio in room state 'writer' ({ name }); survives every new version
+  const who = await readState<{ name?: unknown }>(m.roomId, 'writer').catch(() => null);
+  const writerName = typeof who?.name === 'string' ? who.name.trim().slice(0, 80) : '';
+  const model = printModel(b, m, { coverUrl: cover ? mediaUrl(m.roomId, cover.media.path) : null, coverLabel: cover?.label, nowMs: Date.now(), reviewer: !canEditRole(role), preparedFor: writerName || null });
   const { html, css } = renderBiblePrint(model);
   return (
     <>
