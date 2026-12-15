@@ -20,7 +20,7 @@ export type CostsDoc = {
 };
 
 export const COSTS_MAX_BYTES = 64 * 1024;
-const JOB = /^[a-z0-9]{12,40}$/, ROOM = /^[a-z0-9]{10,32}$/, FIX = /^fx[a-z0-9]{10}$/, POD = /^[A-Za-z0-9-]{4,48}$/;
+const JOB = /^[a-z0-9]{16}$/, ROOM = /^[a-z0-9]{10,32}$/, FIX = /^fx[a-z0-9]{10}$/, POD = /^[A-Za-z0-9-]{4,48}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const num = (v: unknown, max = 1e9): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 10000) / 10000 : null);
 const r2 = (n: number) => Math.round(n * 100) / 100;
