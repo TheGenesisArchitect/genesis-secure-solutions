@@ -172,5 +172,13 @@ check(/earPOST/.test(api) && /export const dynamic = 'force-dynamic'/.test(api),
 const hs = readFileSync(new URL('../lib/writers-handlers.ts', import.meta.url), 'utf8');
 check(!/staff_marks/.test(hs), 'PRIVACY: writer state routes never read or write staff_marks (fixed keys only)');
 
+const rs = readFileSync(new URL('../lib/writers-registry-server.ts', import.meta.url), 'utf8');
+check(/record: publicRecord\(/.test(rs) && /releasedBy: staffName\(/.test(rs) && /by: staffName\(w\.by\)/.test(rs) && /map\(\(x\) => \(\{ id: x\.id, text: x\.text, scene: x\.scene, at: x\.at \}\)\)/.test(rs),
+  'PRIVACY: the cockpit API shows release/waiver authors by first name and drops note authors (no addresses)');
+const es = readFileSync(new URL('../lib/writers-ear-server.ts', import.meta.url), 'utf8');
+check(/by: staffName\(it\.mark\.by\)/.test(es) && /by: staffName\(job\.fixRequest\.by\)/.test(es), 'PRIVACY: marks and fix requests are shown by first name');
+const ui = readFileSync(new URL('../components/enterprise/WritersEar.tsx', import.meta.url), 'utf8');
+check(!/<(input|textarea)[^>]*value=\{it\.text/.test(ui) && ui.includes('className="wr-words">{it.text}') && ui.includes('wr_resume_${roomId}') && (ui.match(/<audios+ref=/g) ?? []).length === 1 && !/new Audio(/.test(ui),
+  "player: the writer's words are read-only text (never an input); one audio element; resume is per room");
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

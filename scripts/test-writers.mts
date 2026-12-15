@@ -157,7 +157,7 @@ const deps = (v: Viewer | null): Deps => ({
   manifest: async (r) => (r === ROOM ? M : null),
   blob: async (key, range) => {
     lastRange = range;
-    if (!key.endsWith('covers/cv1.png')) return null;
+    if (!key.endsWith('covers/cv1.png') && !key.endsWith('read/s01.m4a')) return null;
     const h = new Headers({ 'content-length': range ? '10' : '100', 'x-blob-url': 'https://secret.private.blob.vercel-storage.com/x' });
     if (range) h.set('content-range', 'bytes 0-9/100');
     return { statusCode: 200, stream: new Response('0123456789').body, headers: h };
@@ -189,6 +189,11 @@ check(full.status === 200 && full.headers.get('content-type') === 'image/png' &&
 check(full.headers.get('x-blob-url') === null && !(await full.text()).includes('blob.vercel-storage'), 'media: blob URL never exposed');
 const part = await mediaGET(new Request(U('media', `r=${ROOM}&f=covers/cv1.png`), { headers: { range: 'bytes=0-9' } }), deps(writer));
 check(part.status === 206 && part.headers.get('content-range') === 'bytes 0-9/100' && part.headers.get('content-length') === '10' && lastRange === 'bytes=0-9', 'media: Range passed through -> 206 + Content-Range');
+{ // v2.1 review player: a line plays as a ranged slice of the full read, through this private proxy, for staff
+  const sl = await mediaGET(new Request(U('media', `r=${ROOM}&f=read/s01.m4a`), { headers: { range: 'bytes=0-9' } }), deps(staff));
+  check(sl.status === 206 && sl.headers.get('cache-control') === 'private, no-store' && sl.headers.get('x-blob-url') === null && (await mediaGET(new Request(U('media', `r=${ROOM}&f=read/s01.m4a`), { headers: { range: 'bytes=0-9' } }), deps(stranger))).status === 404,
+    'REVIEW PLAYER: staff stream a ranged slice of the read (206, private, no blob URL); a stranger gets 404');
+}
 await mediaGET(new Request(U('media', `r=${ROOM}&f=covers/cv1.png`), { headers: { range: 'bytes=0-1,4-5' } }), deps(writer));
 check(lastRange === null, 'media: multi-range not forwarded');
 check((await mediaGET(new Request(U('media', `r=${ROOM}&f=read/full.m4a`)), deps(writer))).status === 404, 'media: listed but missing in Blob -> 404');
