@@ -380,8 +380,11 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     if (b.action === 'costs') {
       const c = validateCosts(b.doc, jobId);
       if (typeof c === 'string') return ERR(400, c);
-      doc = { ...c, roomId: j0.roomId ?? null };
-      key = costsKey(jobId, c.attempt);              // one doc per attempt: a re-run never overwrites earlier spend
+      // the server's own attempt is authoritative (the lease already proved this worker holds it): one doc per attempt,
+      // so a re-run never overwrites earlier spend and a worker can never write another attempt's doc
+      const attempt = j0.attempt ?? c.attempt;
+      doc = { ...c, attempt, roomId: j0.roomId ?? null };
+      key = costsKey(jobId, attempt);
     } else {
       const e = readEar(b.doc);
       if (!e || e.jobId !== jobId) return ERR(400, 'ear: writers.ear/1 for this job');

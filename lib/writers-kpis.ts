@@ -185,7 +185,7 @@ export const ROOM_KPIS: RoomKpis = {
     "narrator audition 42 gens",
     "Kaiya test 8 gens"
    ],
-   "rerun_note": "after 12-14 20:59 ET: takes run4 35 cr + pod $0.52, Kaia persist pod $0.54, 3 aborted pods $0.04, takes v0.4 19 cr + pod $0.59 (= 54 cr, $1.69 GPU, $2.23); director LLM reused on re-runs, not re-billed (unverified)",
+   "rerun_note": "after 12-14 20:59 ET: takes run4 35 cr + pod $0.52, Kaia persist pod $0.54, 3 aborted pods $0.04, takes v0.4 19 cr + pod $0.59 (= 54 cr, $1.69 GPU, $2.23); director LLM not re-billed: re-runs reuse the cached direction (verified 12-15: identical tokens, 2.4 s stage)",
    "llm_usd": 0.37,
    "rows": 1781,
    "minutes": 147.9,
