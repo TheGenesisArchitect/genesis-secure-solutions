@@ -803,8 +803,31 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
   check(fx.status === 200 && fx.j.claimed.attempt === 2 && fx.j.claimed.roomId === R1 && jobOf(J1).status === 'running' && jobOf(J1).history!.some((h) => h.event === 'reopened for fixes') && (await erinP(EP[0])).status === 'table_read' && !(await erinP(EP[0])).releasedAt, 'fix: an unreleased room reopens (attempt 2, same room, shelf kept, still unreleased)');
   check(fx.j.claimed.retained?.bytes === 620e6 && (await wj({ action: 'retained-url', jobId: J1, leaseId: LF })).status === 200, 'fix: the retained work is fetchable on the fix lease');
   check(fx.j.claimed.released === false && fx.j.claimed.revision === null && fx.j.claimed.live === null && !jobOf(J1).revision && (await wk({ action: 'upload-tokens', jobId: J1, leaseId: LF, files: [{ path: 'manifest.json', bytes: 9000, contentType: 'application/json' }] })).status === 200 && (await wk({ action: 'upload-tokens', jobId: J1, leaseId: LF, files: [{ path: 'manifest.next.json', bytes: 9000, contentType: 'application/json' }] })).status === 400, 'LIVING: an UNRELEASED room is unchanged (no revision, manifest.json uploads as today, no staged manifest)');
+  // v2.1: a console fix queued on the job is fetched by the worker on its fix lease; costs + ear reports are stored
+  {
+    const docs = new Map<string, unknown>();
+    const wdr = wd({ readDoc: async (k) => docs.get(k) ?? null, putDoc: async (k, v) => { docs.set(k, JSON.parse(JSON.stringify(v))); } });
+    const wkr = (body: Record<string, unknown>) => wk(body, `Bearer ${WTOK}`, wdr);
+    check((await wkr({ action: 'fix-plan', jobId: J1, leaseId: LF })).status === 404, 'v2.1 fix-plan: nothing queued -> 404');
+    const cur = jobDocs.get(J1)!;
+    jobDocs.set(J1, { body: JSON.stringify({ ...JSON.parse(cur.body), fixRequest: { fixId: 'fxqqqqqqqqqq', at: '2026-12-15T02:00:00Z', by: 'staff:s@genovus.io', status: 'queued', rows: 2, estimate: { generations_worst: 4, credits_worst: 4, usd_worst: 0.04 } } }), etag: cur.etag });
+    docs.set(`writers/fixes/${J1}/fxqqqqqqqqqq.json`, { schema: 'writers.fix_plan/1', rows: [2, 4], seeds: { 2: 3102, 4: 3104 }, cues: {}, asr_check: [2, 4] });
+    const fp = await wkr({ action: 'fix-plan', jobId: J1, leaseId: LF });
+    const fpj = await fp.json() as Record<string, any>;
+    check(fp.status === 200 && fpj.fixId === 'fxqqqqqqqqqq' && JSON.stringify(fpj.plan.rows) === '[2,4]' && jobOf(J1).fixRequest?.status === 'picked', 'v2.1 fix-plan: the worker gets the queued plan on its lease; the request is picked');
+    check((await wkr({ action: 'fix-plan', jobId: J1, leaseId: 'x'.repeat(24) })).status === 409, 'v2.1 fix-plan: a stale lease never gets the plan');
+    const costs = { schema: 'writers.costs/1', jobId: J1, roomId: 'someoneelse01', started_at: '2026-12-15T02:00:00Z', updated_at: '2026-12-15T02:30:00Z', provider: 'runway',
+      stages: { voice: { credits: 12, generations: 2, provider: 'runway' } }, pods: [{ pod_id: 'ie1nbwq3xwoy8a', seconds: 600, rate_usd_hr: 0.6 }], note: 'w@example.test' };
+    const cr = await wkr({ action: 'costs', jobId: J1, leaseId: LF, doc: costs });
+    const stored = docs.get(`writers/costs/${J1}.json`) as Record<string, any>;
+    check(cr.status === 200 && stored.roomId === R1 && stored.totals.credits === 12 && !/@/.test(JSON.stringify(stored)), 'v2.1 costs: stored per job, room forced to this job, totals recomputed, no email kept');
+    check((await wkr({ action: 'costs', jobId: J1, leaseId: LF, doc: { ...costs, jobId: 'zzzzzzzzzzzzzzzz' } })).status === 400 && (await wkr({ action: 'costs', jobId: J1, leaseId: LF, doc: { ...costs, schema: 'x' } })).status === 400, 'v2.1 costs: another job or another schema refused');
+    check((await wkr({ action: 'ear', jobId: J1, leaseId: LF, doc: { schema: 'writers.ear/1', jobId: J1, fixId: 'fxqqqqqqqqqq', at: '2026-12-15T02:31:00Z', open_engine: [], fix_check: [{ line: 2, ok: true, wer: 0 }] } })).status === 200 && (docs.get(`writers/ear/${J1}.json`) as Record<string, any>).fix_check.length === 1, 'v2.1 ear: the retake re-check is stored for the console queue');
+    check((await wk({ action: 'costs', jobId: J1, leaseId: LF, doc: costs })).status === 503, 'v2.1 costs: reports off when the store is not configured');
+  }
   const rr3 = await wj({ action: 'room-ready', jobId: J1, leaseId: LF, roomId: R1, verdict: 'release', reviewRef: `writers/rooms/${R1}/REVIEW.json` });
   check(rr3.status === 200 && jobOf(J1).status === 'review' && rr3.j.released === false, 'fix: room-ready returns the job to review, still unreleased');
+  check(jobOf(J1).fixRequest?.status === 'done' && !!jobOf(J1).fixRequest?.doneAt, 'v2.1: room-ready closes the picked-up console fix (new takes wait for a listen)');
   const staffRel = await accountsPOST(jpost('accounts', { action: 'release', accountId: eid, projectId: EP[0], roomId: R1 }, staff), ad(staff, { roomExists: async (r) => rooms.has(r) }));
   check(staffRel.status === 200 && !!(await erinP(EP[0])).releasedAt && (await erinP(EP[0])).status === 'room_ready', 'release stays with staff: their release of the linked room then opens it');
   check((await wk({ action: 'claim', worker: 'pod:a1', jobId: J1 })).status === 409 && jobOf(J1).status === 'review', 'a released room is never reopened by a plain claim (only as a fix / revision)');

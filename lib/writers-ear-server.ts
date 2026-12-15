@@ -75,7 +75,7 @@ export async function loadLiveCosts(): Promise<CostsDoc[]> {
     do {
       const page = await list({ prefix: 'writers/costs/', cursor, limit: 1000 });
       for (const b of page.blobs) {
-        const id = /^writers\/costs\/([a-z0-9]{12,40})\.json$/.exec(b.pathname)?.[1];
+        const id = /^writers\/costs\/([a-z0-9]{16})\.json$/.exec(b.pathname)?.[1];
         if (!id) continue;
         const r = await readJson(b.pathname).catch(() => null);
         const c = r ? validateCosts(r.json, id) : null;

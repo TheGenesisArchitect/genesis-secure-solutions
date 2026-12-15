@@ -34,6 +34,9 @@
 // stale lease (a pod whose job was reclaimed) gets 409 so it can never overwrite the new attempt.
 // No server-only imports: scripts/test-writers.mts runs the real rules on synthetic data.
 import { createHash } from 'node:crypto';
+import { fixPlanKey } from './writers-accounts.ts';
+import { readEar } from './writers-ear.ts';
+import { COSTS_MAX_BYTES, validateCosts } from './writers-costs.ts';
 import { JOB_ID, STEP_IDS, randomId, reviewerAuthorized, stepsFor, type Account, type Job, type JobEvent, type StepId } from './writers-accounts.ts';
 import { mutate, mutateDoc, readJsonBody, type AccountDeps, type Stored } from './writers-account-handlers.ts';
 import { ROOM_ID, SOURCE_TYPES } from './writers-core.ts';
@@ -66,6 +69,9 @@ export type WorkerDeps = AccountDeps & {
   /** WRITERS_PURGE_AFTER_RELEASE=on: released rooms' retained work is listed as due for deletion (the pre-living-rooms
    *  policy). Default off: it is kept so a released room can still take revisions without a rebuild. */
   purgeAfterRelease?: () => boolean;
+  /** v2.1: read one private JSON doc (queued fix plans) / store one (writers/costs|ear/<jobId>.json). Optional: absent = off. */
+  readDoc?: (key: string) => Promise<unknown | null>;
+  putDoc?: (key: string, doc: unknown) => Promise<void>;
 };
 
 const H = { 'cache-control': 'private, no-store' };
@@ -196,6 +202,9 @@ export function leaseCheck(j: Job, leaseId: string, nowMs: number): 'ok' | 'stal
 }
 
 const cleanReason = (s: unknown) => (typeof s === 'string' ? s.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : '');
+
+/** room-ready closes a picked-up console fix (its new takes are now in the room, waiting for a listen) */
+const fixDone = (j: Job, nowMs: number) => (j.fixRequest && j.fixRequest.status === 'picked' ? { ...j.fixRequest, status: 'done' as const, doneAt: new Date(nowMs).toISOString() } : j.fixRequest ?? null);
 
 async function jobMutate(d: WorkerDeps, jobId: string, fn: (j: Job) => Job | string) {
   return mutateDoc(() => d.readJob(jobId), (j, etag) => d.writeJob(j, etag), fn);
@@ -348,6 +357,38 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
   });
   const leaseFail = (reason: string) => (reason.startsWith('lease ') ? ERR(409, reason) : reason === 'missing' ? ERR(404, 'job not found') : ERR(503, 'busy, try again'));
 
+  // ---------------------------------------------------------------- v2.1: queued console fix, live costs, ear report
+  if (b.action === 'fix-plan') {
+    const fr = j0.fixRequest;
+    if (!fr || fr.status === 'done') return ERR(404, 'no fix queued for this job');
+    const plan = d.readDoc ? await d.readDoc(fixPlanKey(jobId, fr.fixId)) : null;
+    if (!plan) return ERR(404, 'the queued fix plan is missing');
+    if (fr.status === 'queued') {
+      const at = new Date(nowMs).toISOString();
+      const res = await onLease((j) => (j.fixRequest?.fixId !== fr.fixId ? 'changed' : {
+        ...j, fixRequest: { ...j.fixRequest, status: 'picked', pickedAt: at }, updatedAt: at, history: event(j, nowMs, 'fix picked up', `${fr.rows} row(s) from the console marks`),
+      }));
+      if (!res.ok) return leaseFail(res.reason);
+    }
+    return J({ fixId: fr.fixId, plan });
+  }
+  if (b.action === 'costs' || b.action === 'ear') {
+    if (!d.putDoc) return ERR(503, 'reports are not configured');
+    if (JSON.stringify(b.doc ?? null).length > COSTS_MAX_BYTES) return ERR(413, 'report too large');
+    let doc: unknown;
+    if (b.action === 'costs') {
+      const c = validateCosts(b.doc, jobId);
+      if (typeof c === 'string') return ERR(400, c);
+      doc = { ...c, roomId: j0.roomId ?? null };
+    } else {
+      const e = readEar(b.doc);
+      if (!e || e.jobId !== jobId) return ERR(400, 'ear: writers.ear/1 for this job');
+      doc = e;
+    }
+    await d.putDoc(`writers/${b.action}/${jobId}.json`, doc);
+    return J({ ok: true });
+  }
+
   if (b.action === 'status') {
     const step = b.step as StepId;
     if (!WORKER_STEPS.includes(step)) return ERR(400, `step must be one of ${WORKER_STEPS.join(', ')}`);
@@ -497,7 +538,7 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
       });
       if (!acc.ok) return acc.reason === 'project' ? ERR(409, 'the project no longer points at this job') : acc.reason === 'linked' ? ERR(409, 'the project is linked to a different room') : acc.reason === 'not released' ? ERR(409, 'the project is no longer released') : ERR(503, 'busy, try again');
       const res = await onLease((j) => ({
-        ...j, status: 'review', verdict, reviewRef, updatedAt: new Date(nowMs).toISOString(),
+        ...j, status: 'review', verdict, reviewRef, updatedAt: new Date(nowMs).toISOString(), fixRequest: fixDone(j, nowMs),
         lease: { ...j.lease!, until: new Date(nowMs).toISOString() }, history: event(j, nowMs, 'room-ready', `${roomId} revision ${rv.version} staged, verdict ${verdict}`),
       }));
       if (!res.ok) return leaseFail(res.reason);
@@ -515,7 +556,7 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     });
     if (!acc.ok) return acc.reason === 'project' ? ERR(409, 'the project no longer points at this job') : acc.reason === 'linked' ? ERR(409, 'the project is linked to a different room') : ERR(503, 'busy, try again');
     const res = await onLease((j) => ({
-      ...j, status: 'review', step: 'table_read', verdict, reviewRef, updatedAt: new Date(nowMs).toISOString(),
+      ...j, status: 'review', step: 'table_read', verdict, reviewRef, updatedAt: new Date(nowMs).toISOString(), fixRequest: fixDone(j, nowMs),
       lease: { ...j.lease!, until: new Date(nowMs).toISOString() }, history: event(j, nowMs, 'room-ready', `${roomId} verdict ${verdict}`),
     }));
     if (!res.ok) return leaseFail(res.reason);

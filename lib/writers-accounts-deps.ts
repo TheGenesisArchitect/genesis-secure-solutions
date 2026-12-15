@@ -148,6 +148,12 @@ export const workerDeps: WorkerDeps = {
   ...accountDeps,
   // WRITERS_WORKER_TOKEN: the cloud worker's shared secret (>= 24 chars). Unset by default = every call refused.
   workerToken: () => process.env.WRITERS_WORKER_TOKEN || undefined,
+  // v2.1: queued console fix plans (writers/fixes/...) and the worker's reports (writers/costs|ear/<jobId>.json), private
+  readDoc: async (key) => (/^writers\/fixes\/[a-z0-9]{16}\/fx[a-z0-9]{10}\.json$/.test(key) ? (await readJson(key))?.json ?? null : null),
+  putDoc: async (key, doc) => {
+    if (!/^writers\/(?:costs|ear)\/[a-z0-9]{16}\.json$/.test(key)) throw new Error('bad report key');
+    await put(key, JSON.stringify(doc), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true });
+  },
   // WRITERS_PURGE_AFTER_RELEASE=on restores delete-after-release; default keeps released rooms' work for revisions
   purgeAfterRelease: () => /^(on|1|true|yes)$/i.test((process.env.WRITERS_PURGE_AFTER_RELEASE ?? '').trim()),
   readJob: async (jobId) => {
