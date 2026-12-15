@@ -824,8 +824,10 @@ check(stepsFor('casting').map((s) => s.state).join() === 'done,done,current,todo
     const costs = { schema: 'writers.costs/1', jobId: J1, roomId: 'someoneelse01', started_at: '2026-12-15T02:00:00Z', updated_at: '2026-12-15T02:30:00Z', provider: 'runway',
       stages: { voice: { credits: 12, generations: 2, provider: 'runway' } }, pods: [{ pod_id: 'ie1nbwq3xwoy8a', seconds: 600, rate_usd_hr: 0.6 }], note: 'w@example.test' };
     const cr = await wkr({ action: 'costs', jobId: J1, leaseId: LF, doc: costs });
-    const stored = docs.get(`writers/costs/${J1}.json`) as Record<string, any>;
+    const att = jobOf(J1).attempt ?? 0;
+    const stored = docs.get(att > 0 ? `writers/costs/${J1}-a${att}.json` : `writers/costs/${J1}.json`) as Record<string, any>;
     check(cr.status === 200 && stored.roomId === R1 && stored.totals.credits === 12 && !/@/.test(JSON.stringify(stored)), 'v2.1 costs: stored per job, room forced to this job, totals recomputed, no email kept');
+    check(att > 0 && stored.attempt === att && !docs.has(`writers/costs/${J1}.json`), 'v2.2 costs: one doc per attempt, keyed on the server\'s own attempt (the doc\'s claim is ignored)');
     check((await wkr({ action: 'costs', jobId: J1, leaseId: LF, doc: { ...costs, jobId: 'zzzzzzzzzzzzzzzz' } })).status === 400 && (await wkr({ action: 'costs', jobId: J1, leaseId: LF, doc: { ...costs, schema: 'x' } })).status === 400, 'v2.1 costs: another job or another schema refused');
     check((await wkr({ action: 'ear', jobId: J1, leaseId: LF, doc: { schema: 'writers.ear/1', jobId: J1, fixId: 'fxqqqqqqqqqq', at: '2026-12-15T02:31:00Z', open_engine: [], fix_check: [{ line: 2, ok: true, wer: 0 }] } })).status === 200 && (docs.get(`writers/ear/${J1}.json`) as Record<string, any>).fix_check.length === 1, 'v2.1 ear: the retake re-check is stored for the console queue');
     check((await wk({ action: 'costs', jobId: J1, leaseId: LF, doc: costs })).status === 503, 'v2.1 costs: reports off when the store is not configured');

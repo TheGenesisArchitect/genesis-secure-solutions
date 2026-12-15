@@ -116,11 +116,12 @@ export function WritersEar({ roomId, jobId, ear, onChanged }: { roomId: string; 
 
   const open = items.filter((x) => !x.resolved).length;
   const fails = all.filter((x) => x.level === 'fail' && !x.resolved).length;
+  const hear = all.filter((x) => x.level === 'listen' && !x.resolved).length;
   const warnOpen = all.filter((x) => x.level === 'warn' && !x.resolved).length;
   const fixable = all.some((x) => x.mark && x.mark.mark !== 'keep' && !x.mark.fixId);
   return (
     <section className="fg-instrument wr-ear">
-      <header><span className="fg-label">Needs your ear</span><span className="fg-label">{fails} to decide · {open} open here{folded ? ` · ${folded} warning${folded === 1 ? '' : 's'} folded` : ''}{ear.staged ? ' · staged revision' : ''}</span></header>
+      <header><span className="fg-label">Needs your ear</span><span className="fg-label">{fails} failing · {hear} to hear{folded ? ` · ${folded} warning${folded === 1 ? '' : 's'} folded` : ''}{ear.staged ? ' · staged revision' : ''}</span></header>
       {folded || showWarn ? (
         <div className="fg-line wr-fold"><span className="dcr-hint">{showWarn ? 'Showing every flagged line, warnings included.' : `${folded} line${folded === 1 ? '' : 's'} with warnings only (no re-render suggested) are folded.`}{warnOpen ? ` ${warnOpen} still count as open for the release guard.` : ''}</span>
           <button type="button" className="fg-btn sm ghost" aria-pressed={showWarn} onClick={() => { setShowWarn((v) => !v); setNow(null); }}>{showWarn ? 'Fold warnings' : `Show ${folded} warning${folded === 1 ? '' : 's'}`}</button></div>
