@@ -10,7 +10,7 @@ import {
 import type { Viewer } from '../lib/session.ts';
 import {
   ACCOUNT_ID, PROJECT_ID, DIRECT_UPLOAD_MAX_BYTES, accountKey, emailHash, checkSourceHead, landingRule, roomOpenRule, stepsFor, uploadKey,
-  newAccount, reserveProject, writerView, parseUploadPath, sendThrottle, verifyThrottle, calibrationOn, reviewerAuthorized, type Account, type Job,
+  newAccount, reserveProject, writerView, parseUploadPath, sendThrottle, verifyThrottle, calibrationOn, reviewerAuthorized, releaseGuard, openFlags, NO_VERDICT_FLAG, type Account, type Job, type ReleaseFacts,
 } from '../lib/writers-accounts.ts';
 import { uploadTokenPOST, projectsGET, projectsPOST, accountsGET, accountsPOST, reviewPOST, ensureAccount, accountForEmail, type AccountDeps, type TokenOptions } from '../lib/writers-account-handlers.ts';
 import { signUpCore, verifyCore, type SignupDeps } from '../lib/writers-signup-core.ts';
@@ -376,6 +376,7 @@ const ad = (v: Viewer | null, over: Partial<AccountDeps> = {}): AccountDeps => (
   putRoomDoc: async (r, name, text) => { roomDocs.set(`${r}/${name}`, text); },
   dropRoomDoc: async (r, name) => { droppedDocs.push(`${r}/${name}`); roomDocs.delete(`${r}/${name}`); },
   reviewExists: async (ref) => ref === REVIEW_OK || ref === REVIEW_OK2,
+  releaseFacts: async () => ({ verdict: 'release', reasons: [], preview: null }),
   reviewerToken: () => reviewerToken,
   calibration: () => calibration,
   now: () => clock,
@@ -497,6 +498,31 @@ check((await mediaFor(alice, releaseRoom)).status === 404 && (await stateGET(new
 check(writerView((await accountOfV(alice))!, clock).projects.every((p) => !p.released && p.roomId === null), 'RELEASE GATE: cards show In production with no room link');
 check((await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: releaseRoom }, alice), ad(alice))).status === 403, 'release: writer -> 403 (staff only)');
 check((await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: 'nosuchroom0000' }, staff), ad(staff))).status === 404, 'release: unknown room -> 404');
+// GUARDED RELEASE (Writers Console v2): non-hold verdict + full room + a recorded waiver per open flag
+{
+  const facts = (f: Partial<ReleaseFacts>) => ad(staff, { releaseFacts: async () => ({ verdict: 'release', reasons: [], preview: null, ...f }) });
+  const relReq = (extra: Record<string, unknown> = {}) => jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: releaseRoom, ...extra }, staff);
+  const unreleased = async () => !(await accountOfV(alice))!.projects.find((p) => p.projectId === PIDS[0])!.releasedAt;
+  const hold = await accountsPOST(relReq({ waivers: [{ flag: 'reviewer verdict: hold', note: 'ship it anyway' }] }), facts({ verdict: 'hold' }));
+  check(hold.status === 409 && /hold/.test((await hold.json()).error) && await unreleased(), 'GUARD: a hold verdict never releases, even with a waiver (409, room stays closed)');
+  const part = await accountsPOST(relReq(), facts({ preview: { scenes_ready: 3, scenes_total: 12 } }));
+  check(part.status === 409 && (await part.clone().json()).error.includes("partial scene preview (3 of 12") && /scene/.test((await part.json()).error) && await unreleased(), 'GUARD: a scene-drop preview (3 of 12) never releases (409)');
+  const fixF = { verdict: 'fix_needed', reasons: ['2 lines mispronounced', 'scene 4 level jump'] };
+  const nw = await accountsPOST(relReq(), facts(fixF));
+  const nwj = await nw.json();
+  check(nw.status === 409 && nwj.open.length === 3 && nwj.open[0] === 'reviewer verdict: fix_needed' && nwj.open.includes('scene 4 level jump') && await unreleased(), 'GUARD: fix_needed with 2 reasons -> 3 open flags, each needs a waiver (409 lists them)');
+  const some = await accountsPOST(relReq({ waivers: [{ flag: 'reviewer verdict: fix_needed', note: 'writer asked for it today' }, { flag: '2 lines mispronounced', note: 'ok' }] }), facts(fixF));
+  const somej = await some.json();
+  check(some.status === 409 && somej.open.length === 2 && somej.open.includes('2 lines mispronounced') && somej.open.includes('scene 4 level jump') && await unreleased(), 'GUARD: a waiver note under 3 characters does not count; the missing flags are named');
+  const noV = await accountsPOST(relReq(), facts({ verdict: null }));
+  check(noV.status === 409 && (await noV.json()).open[0] === NO_VERDICT_FLAG, 'GUARD: no verdict on record is itself an open flag');
+  const all = await accountsPOST(relReq({ waivers: [
+    { flag: 'reviewer verdict: fix_needed', note: 'Writer approved the flagged lines on the call' }, { flag: '2 lines mispronounced', note: 'names are as the writer says them' },
+    { flag: 'scene 4 level jump', note: 'fixed in mix v1.1, re-review pending' }, { flag: 'not an open flag', note: 'ignored entirely' }] }), facts({ ...fixF, preview: { scenes_ready: 12, scenes_total: 12 } }));
+  const wp = (await accountOfV(alice))!.projects.find((p) => p.projectId === PIDS[0])!;
+  check(all.status === 200 && !!wp.releasedAt && wp.release?.reviewVerdict === 'fix_needed' && wp.release.waivers?.length === 3 && wp.release.waivers.every((w) => w.by === 'staff:s@genovus.io' && !!w.at && w.note.length >= 3) && !wp.release.waivers.some((w) => w.flag === 'not an open flag'),
+    'GUARD: every open flag waived + full room -> released; the verdict and 3 waivers (who, when, why) are on the release record');
+}
 const rel = await accountsPOST(jpost('accounts', { action: 'release', accountId: aid, projectId: PIDS[0], roomId: releaseRoom }, staff), ad(staff));
 const relP = (await accountOfV(alice))!.projects.find((p) => p.projectId === PIDS[0])!;
 check(rel.status === 200 && relP.status === 'room_ready' && !!relP.releasedAt && relP.roomId === releaseRoom && relP.steps.every((s) => s.state === 'done') && relP.release?.releasedBy === 'staff:s@genovus.io' && relP.release.state === 'released' && relP.release.reviewRef === null, 'release: staff release -> Room ready, every step done, record {releasedBy staff:<email>, verdict, at}');

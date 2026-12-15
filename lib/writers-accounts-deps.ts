@@ -7,7 +7,7 @@ import { generateClientTokenFromReadWriteToken, handleUpload, type HandleUploadB
 import { getViewer } from '@/lib/session';
 import { manifestKey } from '@/lib/writers-core';
 import { ROOM_DOC, roomDocKey } from '@/lib/writers-revisions';
-import { JOB_ID, accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account, type Job } from '@/lib/writers-accounts';
+import { JOB_ID, REVIEW_REF, accountKey, calibrationOn, emailKey, jobKey, parseAccount, type Account, type Job } from '@/lib/writers-accounts';
 import { accountForEmail, type AccountDeps, type Stored } from '@/lib/writers-account-handlers';
 import type { WorkerDeps } from '@/lib/writers-worker';
 import { recordServerEvent } from '@/lib/writers-events';
@@ -94,6 +94,18 @@ export const accountDeps: AccountDeps = {
     await put(jobKey(job.jobId), JSON.stringify(job, null, 2), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false });
   },
   reviewExists: async (ref) => !!(await readJson(ref)),
+  // guarded release: the job's verdict, its REVIEW.json reasons and the manifest's scene-drop marker (all private Blob)
+  releaseFacts: async (p, roomId) => {
+    const job = p.jobId ? ((await readJson(jobKey(p.jobId)))?.json as Job | undefined) : undefined;
+    const verdict = job && typeof job.verdict === 'string' && job.verdict ? job.verdict : null;
+    const ref = job && typeof job.reviewRef === 'string' && REVIEW_REF.test(job.reviewRef) ? job.reviewRef : null;
+    const rev = ref ? ((await readJson(ref))?.json as { reasons?: unknown } | undefined) : undefined;
+    const reasons = Array.isArray(rev?.reasons) ? rev!.reasons.filter((x): x is string => typeof x === 'string').slice(0, 40) : [];
+    const m = (await readJson(manifestKey(roomId)))?.json as { preview?: { scenes_ready?: unknown; scenes_total?: unknown } } | undefined;
+    const pv = m?.preview;
+    const preview = pv && typeof pv === 'object' ? { scenes_ready: Number(pv.scenes_ready) || 0, scenes_total: Number(pv.scenes_total) || 0 } : null;
+    return { verdict, reasons, preview };
+  },
   // WRITERS_REVIEWER_TOKEN: the Reviewer Agent's shared secret (>= 24 chars). Unset by default = no agent releases.
   reviewerToken: () => process.env.WRITERS_REVIEWER_TOKEN || undefined,
   // WRITERS_REVIEWER_CALIBRATION: default ON; set to 'off' to let agent releases open rooms without staff approval.

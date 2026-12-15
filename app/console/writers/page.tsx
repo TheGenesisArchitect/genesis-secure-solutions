@@ -88,7 +88,7 @@ export default async function WritersConsole() {
     .sort((a, b) => b.e.at.localeCompare(a.e.at)).slice(0, 200);
 
   return (
-    <ConsoleShell title="Writers" crumbs={[{ href: '/console', label: 'Console' }, { label: 'Writers' }]} actions={<Link href="/writers" className="btn small">Open the writer view</Link>}>
+    <ConsoleShell title="Writers" crumbs={[{ href: '/console', label: 'Console' }, { label: 'Writers' }]} actions={<><Link href="/console/enterprise/writers" className="btn small primary">Open the Writer&rsquo;s Room (Enterprise)</Link> <Link href="/writers" className="btn small">Open the writer view</Link></>}>
       <div style={{ display: 'grid', gap: 16 }}>
         <Panel title="Rooms" sub="Every Writer's Room on the access list. Writers see only their own; the team sees the whole press.">
           {rooms.length ? (

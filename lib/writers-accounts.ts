@@ -244,7 +244,60 @@ export type ReleaseRecord = {
   roomId: string;
   decidedBy?: string;
   decidedAt?: string;
+  /** guarded staff release (Writers Console v2): the reviewer verdict the room went out on, and one recorded waiver per
+   *  flag that was still open at release (who, when, why). Absent on older releases and on agent releases. */
+  reviewVerdict?: string | null;
+  waivers?: ReleaseWaiver[];
 };
+export type ReleaseWaiver = { flag: string; note: string; by: string; at: string };
+
+// ---------------------------------------------------------------- guarded release (Writers Console v2, 2026-12-14)
+// A staff release opens the room to the writer, so it is gated on evidence, not on a button:
+//   1. the Reviewer verdict must not be 'hold' (hold = do not release; fix and re-review first);
+//   2. the room must be the FULL room: a scene-drop preview (manifest.preview with scenes still waiting) never releases;
+//   3. every flag still open (no verdict on record, a non-release verdict, each reviewer reason) needs a recorded waiver
+//      with a reason. The waivers are kept on the ReleaseRecord.
+export type ReleaseFacts = {
+  /** the job's reviewer verdict ('release' | 'fix_needed' | 'hold' | ...), null when none is on record */
+  verdict: string | null;
+  /** the reviewer's reasons (REVIEW.json `reasons`), one open flag each when the verdict is not 'release' */
+  reasons: string[];
+  /** set on a scene-drop (partial) room manifest */
+  preview: { scenes_ready: number; scenes_total: number } | null;
+};
+export const WAIVER_NOTE_MIN = 3;
+export const WAIVER_NOTE_MAX = 300;
+export const NO_VERDICT_FLAG = 'no reviewer verdict on record';
+
+/** The flags a release must waive, in a stable order (verdict first, then each reviewer reason). */
+export function openFlags(f: ReleaseFacts): string[] {
+  if (f.verdict === null) return [NO_VERDICT_FLAG];
+  if (f.verdict === 'release') return [];
+  const reasons = [...new Set(f.reasons.map((r) => String(r).trim().slice(0, 200)).filter(Boolean))];
+  return [`reviewer verdict: ${f.verdict}`, ...reasons];
+}
+
+/** Pure check of a staff release. `waivers` come from the request ({flag, note}); only waivers that name an open flag
+ *  are kept. ok=false carries the reason and the flags still open (409 at the endpoint). */
+export function releaseGuard(f: ReleaseFacts, waivers: unknown, by: string, nowMs: number):
+  { ok: true; open: string[]; waivers: ReleaseWaiver[] } | { ok: false; error: string; open: string[] } {
+  if (f.verdict === 'hold') return { ok: false, error: 'The reviewer verdict is hold. Fix the flagged lines and re-review before release.', open: openFlags(f) };
+  if (f.preview && !(f.preview.scenes_ready >= f.preview.scenes_total && f.preview.scenes_total > 0)) {
+    return { ok: false, error: `This is a partial scene preview (${f.preview.scenes_ready} of ${f.preview.scenes_total} scenes). Only the full room can be released.`, open: openFlags(f) };
+  }
+  const open = openFlags(f);
+  const at = new Date(nowMs).toISOString();
+  const given = new Map<string, string>();
+  for (const w of Array.isArray(waivers) ? waivers.slice(0, 100) : []) {
+    if (!w || typeof w !== 'object') continue;
+    const flag = typeof (w as { flag?: unknown }).flag === 'string' ? (w as { flag: string }).flag.trim() : '';
+    const note = typeof (w as { note?: unknown }).note === 'string' ? (w as { note: string }).note.replace(/\s+/g, ' ').trim().slice(0, WAIVER_NOTE_MAX) : '';
+    if (flag && note.length >= WAIVER_NOTE_MIN) given.set(flag, note);
+  }
+  const missing = open.filter((x) => !given.has(x));
+  if (missing.length) return { ok: false, error: `${missing.length} open flag${missing.length === 1 ? '' : 's'} need${missing.length === 1 ? 's' : ''} a recorded waiver before release.`, open: missing };
+  return { ok: true, open, waivers: open.map((flag) => ({ flag, note: given.get(flag)!, by, at })) };
+}
 export const REVIEWER_ID = /^reviewer@[A-Za-z0-9._-]{1,32}$/;
 export const REVIEW_REF = /^writers\/(?:reviews|rooms|queue)\/(?:[A-Za-z0-9_-]+\/){0,4}REVIEW\.json$/;
 export const isAgent = (by: string | undefined) => !!by && by.startsWith('agent:');
@@ -267,11 +320,14 @@ const openRoom = (x: Project, roomId: string, at: string, release: ReleaseRecord
 
 /** Release (or, with `recommend`, only record the agent's recommendation) of a built room for a project. */
 export function releaseProject(a: Account, projectId: string, roomId: string, nowMs: number,
-  by: { releasedBy: string; reviewRef: string | null }, recommend = false): Account | null {
+  by: { releasedBy: string; reviewRef: string | null; reviewVerdict?: string | null; waivers?: ReleaseWaiver[] }, recommend = false): Account | null {
   const p = a.projects.find((x) => x.projectId === projectId);
   if (!p || p.status === 'uploading') return null;
   const at = new Date(nowMs).toISOString();
-  const release: ReleaseRecord = { releasedBy: by.releasedBy, reviewRef: by.reviewRef, verdict: 'release', at, state: recommend ? 'recommended' : 'released', roomId };
+  const release: ReleaseRecord = {
+    releasedBy: by.releasedBy, reviewRef: by.reviewRef, verdict: 'release', at, state: recommend ? 'recommended' : 'released', roomId,
+    ...(by.reviewVerdict !== undefined ? { reviewVerdict: by.reviewVerdict } : {}), ...(by.waivers ? { waivers: by.waivers } : {}),
+  };
   return {
     ...a, updatedAt: at,
     projects: a.projects.map((x) => (x.projectId !== projectId ? x

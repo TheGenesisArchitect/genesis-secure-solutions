@@ -20,6 +20,7 @@ import { presentShows } from '@/lib/present-sets';
 import { EditorialBridge } from '@/components/enterprise/EditorialBridge';
 import { ProjectGrid } from '@/components/enterprise/ProjectGrid';
 import { ClientWorkspace } from '@/components/enterprise/ClientWorkspace';
+import { WritersRoom } from '@/components/enterprise/WritersRoom';
 import { ProductionCatalog } from '@/components/enterprise/ProductionCatalog';
 import { EnterpriseBrain, brainNodeFor } from '@/components/enterprise/EnterpriseBrain';
 import type { Room, Swis, SwisComponent, SwisState } from '@/lib/enterprise';
@@ -351,6 +352,7 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
           {cur.id === 'client' ? <ClientWorkspace present={present} /> : null}
           {cur.id === 'client' ? <h2 className="cw-gridhead fg-label">Project Grid · the GRID-016 model over synthetic data</h2> : null}
           {cur.id === 'client' ? <ProjectGrid present={present} /> : null}
+          {cur.id === 'writers' ? (present ? <div className="fg-state">The Writer&rsquo;s Room is staff only and is not shown while presenting.</div> : <WritersRoom />) : null}
           {cur.kind !== 'here' ? <RouteRoom r={cur} href={cur.href ?? swis.data?.links?.[cur.id]} /> : null}
         </main>
         <aside className="fg-dock hxr" aria-label="Helix" data-folded={rightFolded ? '1' : '0'} data-sheet={sheet} data-pulse={voice.speaking ? 'speaking' : waiting ? 'waiting' : undefined} data-helix-skip="1">

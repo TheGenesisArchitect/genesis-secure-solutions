@@ -10,7 +10,7 @@
 import {
   ACCOUNT_ID, PROJECT_ID, DIRECT_UPLOAD_MAX_BYTES, DIRECT_UPLOAD_TOO_LARGE, SOURCE_CT, UPLOAD_WINDOW_MS,
   atQuota, checkSourceHead, dropProject, emailHash, jobKey, moveEmail, newAccount, normEmail, parseIntent, parseUploadPath,
-  randomId, receiveProject, releaseProject, reserveProject, decideRecommendation, reviewerAuthorized, REVIEWER_ID, REVIEW_REF, validEmail, writerView, type Account, type Job,
+  randomId, receiveProject, releaseProject, reserveProject, decideRecommendation, reviewerAuthorized, REVIEWER_ID, REVIEW_REF, validEmail, writerView, releaseGuard, type Account, type Job, type Project, type ReleaseFacts,
 } from './writers-accounts.ts';
 import { sameOrigin } from './writers-handlers.ts';
 import { sidFromCookieHeader } from './writers-events-core.ts';
@@ -47,6 +47,9 @@ export type AccountDeps = {
   putRoomDoc: (roomId: string, name: string, text: string) => Promise<void>;
   /** delete a room document (only ever manifest.next.json; media are never deleted by this flow) */
   dropRoomDoc: (roomId: string, name: string) => Promise<void>;
+  /** guarded release: the evidence a staff release is checked against (job verdict + reviewer reasons + partial-room
+   *  marker). Production reads the job, its REVIEW.json and the room manifest; see releaseGuard in writers-accounts. */
+  releaseFacts: (p: Project, roomId: string) => Promise<ReleaseFacts>;
   /** Reviewer Agent: its REVIEW.json must exist in Blob */
   reviewExists: (ref: string) => Promise<boolean>;
   /** WRITERS_REVIEWER_TOKEN (unset by default: the review endpoint then refuses everything) */
@@ -290,7 +293,13 @@ export async function accountsPOST(req: Request, d: AccountDeps): Promise<Respon
     if (!PROJECT_ID.test(projectId)) return ERR(400, 'bad project id');
     if (!ROOM_ID_RE.test(roomId)) return ERR(400, 'Enter the room id (10-32 lowercase letters or digits).');
     if (!(await d.roomExists(roomId))) return ERR(404, 'No published room with that id.');
-    const res = await mutate(accountId, d, (a) => releaseProject(a, projectId, roomId, nowMs, { releasedBy: `staff:${v.email}`, reviewRef: null }) ?? 'missing');
+    const proj = cur.value.projects.find((x) => x.projectId === projectId);
+    if (!proj || proj.status === 'uploading') return ERR(404, 'project not found or still uploading');
+    const facts: ReleaseFacts = d.releaseFacts ? await d.releaseFacts(proj, roomId) : { verdict: null, reasons: [], preview: null };
+    const by = `staff:${v.email}`;
+    const g = releaseGuard(facts, b.waivers, by, nowMs);
+    if (!g.ok) return ERR(409, g.error, { open: g.open, verdict: facts.verdict });
+    const res = await mutate(accountId, d, (a) => releaseProject(a, projectId, roomId, nowMs, { releasedBy: by, reviewRef: null, reviewVerdict: facts.verdict, waivers: g.waivers }) ?? 'missing');
     return res.ok ? J({ account: res.account }) : ERR(res.reason === 'missing' ? 404 : 503, res.reason === 'missing' ? 'project not found or still uploading' : 'busy, try again');
   }
 
