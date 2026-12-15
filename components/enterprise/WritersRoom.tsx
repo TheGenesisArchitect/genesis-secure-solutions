@@ -9,8 +9,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { STAGES, STAGE_LABEL, type NeedItem, type Registry, type RegistryRoom, type Tenant } from '@/lib/writers-registry';
 import type { RoomKpi, RoomKpis } from '@/lib/writers-kpis-core';
+import type { Rollup, RoomRollup } from '@/lib/writers-costs';
+import { WritersEar, type EarView } from '@/components/enterprise/WritersEar';
 
-type Overview = { generated_at: string; registry: Registry; kpis: RoomKpis };
+type Overview = { generated_at: string; registry: Registry; kpis: RoomKpis; costs: Rollup | null };
 type ReleaseFacts = { verdict: string | null; reasons: string[]; preview: { scenes_ready: number; scenes_total: number } | null };
 type RoomDetail = {
   room: RegistryRoom;
@@ -25,6 +27,8 @@ type RoomDetail = {
   bible: { versions: number; building: boolean; builds: number; usd: number } | null;
   revisions: { live: string; staged: string | null; history: number } | null;
   kpi: RoomKpi | null;
+  ear: EarView | null;
+  cost: RoomRollup | null;
 };
 type WriterDetail = { tenant: Tenant; activity: { at: string; title: string; roomKey: string; event: string }[]; cost: { recorded_usd: number; with_estimate_usd: number; rooms: number }; needs: NeedItem[] };
 
@@ -76,7 +80,7 @@ export function WritersRoom() {
       {err && !ov ? <div className="fg-state" role="alert">{err}</div> : null}
       {!ov && !err ? <div className="fg-state" aria-busy="true">Reading every writer and room…</div> : null}
       {ov && view === 'overview' ? <OverviewView ov={ov} go={go} /> : null}
-      {ov && view === 'kpis' ? <KpisView k={ov.kpis} /> : null}
+      {ov && view === 'kpis' ? <KpisView k={ov.kpis} costs={ov.costs} /> : null}
       {view === 'writer' && writerKey ? <WriterView k={writerKey} go={go} /> : null}
       {view === 'room' && roomKey ? <RoomView k={roomKey} go={go} onChanged={load} /> : null}
     </div>
@@ -176,6 +180,7 @@ function RoomView({ k, go, onChanged }: { k: string; go: (qs: string) => void; o
         <span className="fg-lamp" data-s={ls}><i aria-hidden />{ll}</span>
       </div>
       <Stages r={r} />
+      {d.ear && r.roomId ? <WritersEar roomId={r.roomId} jobId={r.jobId} ear={d.ear} onChanged={() => void read()} /> : <div className="fg-state">No read in this room yet: the player opens once the table read is uploaded.</div>}
       <div className="wr-two">
         <Inst title="Reviewer verdict" aside={d.review?.at ? `${ET(d.review.at)} ET` : undefined}>
           {d.review ? (
@@ -280,14 +285,35 @@ function Release({ d, onDone }: { d: RoomDetail; onDone: () => void }) {
   );
 }
 
-function KpisView({ k }: { k: RoomKpis }) {
+function Budget({ c }: { c: Rollup }) {
+  return (
+    <Inst title="Budget vs actual" aside={`live after ${ET(c.backfill_through)} ET · overrun flag over 20%`}>
+      <div className="wr-scroll"><table className="fg-table">
+        <thead><tr><th>Room</th><th>Source</th><th>Budget</th><th>Actual</th><th>Overrun</th><th>Cost by stage (live)</th><th>$ / finished min</th></tr></thead>
+        <tbody>{c.rooms.map((r) => (
+          <tr key={r.roomId}><td><b>{r.title}</b><span>{r.jobs.length ? `${r.jobs.filter((j) => j.counted).length} live job(s)${r.jobs.some((j) => !j.counted) ? `, ${r.jobs.filter((j) => !j.counted).length} already in the backfill` : ''}` : 'no live jobs yet'}</span></td>
+            <td><span className="wr-src" data-s={r.label === 'live' ? 'retake' : 'reviewer'}>{r.label}</span></td>
+            <td className="num">{r.budget.credits === null ? <span>{r.budget.source}</span> : <>{r.budget.credits.toLocaleString()} cr<span>{r.budget.source}</span></>}</td>
+            <td className="num">{r.actual.credits.toLocaleString()} cr · ${r.actual.usd.toFixed(2)}<span>backfilled ${r.actual.backfilled_usd.toFixed(2)} · live ${r.actual.live_usd.toFixed(2)}</span></td>
+            <td className="num">{r.overrun_pct === null ? 'n/a' : <span className="fg-lamp sm" data-s={r.flagged ? 'blocked' : 'operational'}><i aria-hidden />{r.overrun_pct > 0 ? '+' : ''}{r.overrun_pct}%</span>}</td>
+            <td>{r.byStage ? Object.entries(r.byStage).map(([s, x]) => <span key={s}>{s}: {x!.credits} cr · ${x!.usd.toFixed(2)} · {Math.round(x!.wall_s / 60)} min</span>) : <span>backfill has no stage split</span>}</td>
+            <td className="num">{r.per_finished_min === null ? 'none finished' : `$${r.per_finished_min.toFixed(3)}`}</td></tr>
+        ))}</tbody>
+      </table></div>
+      <p className="wr-note">MVP: backfilled ${c.mvp.backfilled_usd.toFixed(2)} + live ${c.mvp.live_usd.toFixed(2)} = <b>${c.mvp.total_usd.toFixed(2)}</b>. Live = the worker&rsquo;s COSTS.json per job (every stage); a job that started before the backfill cut-off is shown but never added twice.</p>
+    </Inst>
+  );
+}
+
+function KpisView({ k, costs }: { k: RoomKpis; costs: Rollup | null }) {
   const max = Math.max(1, ...k.rooms.map((r) => r.with_estimate_usd), k.shared_rnd.usd);
   const pct = (v: number) => `${Math.max(0, (v / max) * 100).toFixed(2)}%`;
   return (
     <>
       <div className="wr-two">
         <div className="wr-mvp"><span className="fg-label">MVP cost to date · recorded</span><b className="num">{usd(k.mvp.recorded_usd)}</b>
-          <p>About {usd(k.mvp.with_estimate_usd)} with the labelled estimate. Excludes: {k.mvp.excluded.join('; ')}.</p></div>
+          <p>About {usd(k.mvp.with_estimate_usd)} with the labelled estimate. Excludes: {k.mvp.excluded.join('; ')}.</p>
+          {costs ? <p>Self-updating: + {usd(costs.mvp.live_usd)} live since the backfill = <b>{usd(costs.mvp.total_usd)}</b> recorded to date.</p> : null}</div>
         <Inst title="Cost per room" aside="USD">
           <div className="wr-bars">
             {[...k.rooms.map((r) => ({ t: r.title, rec: r.recorded_usd, est: r.with_estimate_usd, gpu: r.gpu_usd, rw: r.runway_credits * k.runway_credit_usd, llm: r.llm_usd ?? 0 })),
@@ -300,6 +326,7 @@ function KpisView({ k }: { k: RoomKpis }) {
           <div className="wr-legend"><span><i style={{ background: 'var(--amber)' }} />Runway (recorded)</span><span><i style={{ background: '#8CB7CF' }} />GPU</span><span><i style={{ background: 'var(--healthy)' }} />Director LLM</span><span><i className="wr-hatch" />Estimate</span></div>
         </Inst>
       </div>
+      {costs ? <Budget c={costs} /> : null}
       <Inst title="Room KPIs" aside={`as of ${k.as_of}`}>
         <div className="wr-scroll"><table className="fg-table">
           <thead><tr><th>Room</th><th>State</th><th>Recorded</th><th>With est.</th><th>GPU</th><th>Runway cr</th><th>Rows · min</th><th>$ / finished min</th><th>Reviewer</th></tr></thead>
