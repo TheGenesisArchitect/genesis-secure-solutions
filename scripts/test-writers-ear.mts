@@ -178,7 +178,7 @@ check(/record: publicRecord\(/.test(rs) && /releasedBy: staffName\(/.test(rs) &&
 const es = readFileSync(new URL('../lib/writers-ear-server.ts', import.meta.url), 'utf8');
 check(/by: staffName\(it\.mark\.by\)/.test(es) && /by: staffName\(job\.fixRequest\.by\)/.test(es), 'PRIVACY: marks and fix requests are shown by first name');
 const ui = readFileSync(new URL('../components/enterprise/WritersEar.tsx', import.meta.url), 'utf8');
-check(!/<(input|textarea)[^>]*value=\{it\.text/.test(ui) && ui.includes('className="wr-words">{it.text}') && ui.includes('wr_resume_${roomId}') && (ui.match(/<audios+ref=/g) ?? []).length === 1 && !/new Audio(/.test(ui),
+check(!/<(input|textarea)[^>]*value=\{it\.text/.test(ui) && ui.includes('className="wr-words">{it.text}') && ui.includes('wr_resume_${roomId}') && (ui.match(/<audio\s+ref=/g) ?? []).length === 1 && !ui.includes('new Audio('),
   "player: the writer's words are read-only text (never an input); one audio element; resume is per room");
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);
