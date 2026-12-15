@@ -121,6 +121,9 @@ export type Job = {
   retained?: { at: string; parts: { name: string; bytes: number }[]; bytes: number } | null;
   /** the retained work was deleted after the room was released */
   purge?: { at: string; files: number; bytes: number; where: string } | null;
+  /** v2.1 review player: staff queued a fix from the console marks (plan in private Blob writers/fixes/<jobId>/<fixId>.json).
+   *  queued -> picked (a worker fetched it with action fix-plan) -> done (room-ready). Nothing spends until a pod runs it. */
+  fixRequest?: FixRequest | null;
   /** the Director (LLM) call made by the worker endpoint: counts and cost only, never text */
   direct?: { at: string; model: string; input_tokens: number; output_tokens: number; usd_est: number; fallback: boolean; refused: boolean } | null;
   updatedAt?: string;
@@ -264,6 +267,9 @@ export type ReleaseFacts = {
   reasons: string[];
   /** set on a scene-drop (partial) room manifest */
   preview: { scenes_ready: number; scenes_total: number } | null;
+  /** v2.1 review player: each line in the "Needs your ear" queue that carries an open flag. resolved = marked Keep, or
+   *  marked Redo / Change cue AND re-checked ok by that fix. An unresolved line is an open flag (waive it, or settle it). */
+  lines?: { line: number; why: string; resolved: boolean }[];
 };
 export const WAIVER_NOTE_MIN = 3;
 export const WAIVER_NOTE_MAX = 300;
@@ -271,11 +277,12 @@ export const NO_VERDICT_FLAG = 'no reviewer verdict on record';
 
 /** The flags a release must waive, in a stable order (verdict first, then each reviewer reason). */
 export function openFlags(f: ReleaseFacts): string[] {
-  if (f.verdict === null) return [NO_VERDICT_FLAG];
-  if (f.verdict === 'release') return [];
+  if (f.verdict === null) return [NO_VERDICT_FLAG, ...lineFlags(f)];
+  if (f.verdict === 'release') return lineFlags(f);
   const reasons = [...new Set(f.reasons.map((r) => String(r).trim().slice(0, 200)).filter(Boolean))];
-  return [`reviewer verdict: ${f.verdict}`, ...reasons];
+  return [`reviewer verdict: ${f.verdict}`, ...reasons, ...lineFlags(f)];
 }
+const lineFlags = (f: ReleaseFacts) => (f.lines ?? []).filter((l) => !l.resolved).map((l) => `line ${l.line}: ${l.why}`);
 
 /** Pure check of a staff release. `waivers` come from the request ({flag, note}); only waivers that name an open flag
  *  are kept. ok=false carries the reason and the flags still open (409 at the endpoint). */
@@ -415,3 +422,11 @@ export function writerView(a: Account, nowMs: number) {
 }
 export type WriterView = ReturnType<typeof writerView>;
 export type WriterProjectView = WriterView['projects'][number];
+
+export type FixRequest = {
+  fixId: string; at: string; by: string; status: 'queued' | 'picked' | 'done';
+  rows: number; estimate: { generations_worst: number; credits_worst: number; usd_worst: number };
+  pickedAt?: string; doneAt?: string;
+};
+export const FIX_ID = /^fx[a-z0-9]{10}$/;
+export const fixPlanKey = (jobId: string, fixId: string) => `writers/fixes/${jobId}/${fixId}.json`;
