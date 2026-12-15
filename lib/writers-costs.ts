@@ -1,6 +1,7 @@
 // Self-updating, budgeted room KPIs (Writers Console v2.1). PURE: scripts/test-writers-ear.mts loads it in plain Node.
 // The worker posts COSTS.json (writers.costs/1) at every stage through the leased worker action `costs`; the server keeps
-// only whitelisted numbers and ids (validateCosts) in private Blob writers/costs/<jobId>.json. The console rolls the
+// only whitelisted numbers and ids (validateCosts) in private Blob writers/costs/<jobId>-a<attempt>.json (one per attempt:
+// a re-run never overwrites an earlier attempt's spend; the legacy writers/costs/<jobId>.json is still read). The console rolls the
 // live documents up over the hand-mapped ROOM_KPIS_v0.1 history ("backfilled"), never counting a job twice.
 import type { RoomKpis } from './writers-kpis-core.ts';
 
@@ -70,6 +71,19 @@ export function validateCosts(raw: unknown, jobId: string): CostsDoc | string {
   };
 }
 
+/** Blob key for one attempt's costs (each stage post overwrites its own attempt only). */
+export const costsKey = (jobId: string, attempt: number) => (Number.isInteger(attempt) && attempt > 0 ? `writers/costs/${jobId}-a${attempt}.json` : `writers/costs/${jobId}.json`);
+/** jobId (+ attempt for the per-attempt key) from a stored path; null for anything else. */
+export function parseCostsKey(pathname: string): { jobId: string; attempt: number | null } | null {
+  const m = /^writers\/costs\/([a-z0-9]{16})(?:-a(\d{1,4}))?\.json$/.exec(pathname);
+  return m ? { jobId: m[1], attempt: m[2] ? Number(m[2]) : null } : null;
+}
+/** One doc per job attempt: a legacy per-job doc is dropped when a per-attempt doc for the same attempt exists. */
+export function dedupeAttempts(docs: { doc: CostsDoc; legacy: boolean }[]): CostsDoc[] {
+  const have = new Set(docs.filter((x) => !x.legacy).map((x) => `${x.doc.jobId}:${x.doc.attempt}`));
+  return docs.filter((x) => !x.legacy || !have.has(`${x.doc.jobId}:${x.doc.attempt}`)).map((x) => x.doc);
+}
+
 export const OVERRUN_PCT = 20;
 export type RoomRollup = {
   roomId: string; title: string; label: 'backfilled' | 'live' | 'backfilled + live';
@@ -78,7 +92,7 @@ export type RoomRollup = {
   overrun_pct: number | null; flagged: boolean;
   byStage: Partial<Record<CostStage, { credits: number; usd: number; wall_s: number }>> | null;
   per_finished_min: number | null; finished_minutes: number | null;
-  jobs: { jobId: string; fixId: string | null; usd: number; counted: boolean; started_at: string }[];
+  jobs: { jobId: string; attempt: number; fixId: string | null; usd: number; counted: boolean; started_at: string }[];
 };
 export type Rollup = { rooms: RoomRollup[]; mvp: { backfilled_usd: number; live_usd: number; total_usd: number }; backfill_through: string };
 
@@ -119,7 +133,7 @@ export function rollup(k: RoomKpis, live: CostsDoc[]): Rollup {
       actual: { credits: bCredits + liveCredits, usd: total, backfilled_usd: bUsd, live_usd: liveUsd },
       overrun_pct: overrun, flagged: overrun !== null && overrun > OVERRUN_PCT, byStage: stages,
       per_finished_min: fin && fin > 0 ? Math.round((total / fin) * 1000) / 1000 : null, finished_minutes: fin,
-      jobs: docs.map((c) => ({ jobId: c.jobId, fixId: c.fixId, usd: c.totals.usd, counted: counted.includes(c), started_at: c.started_at })),
+      jobs: docs.map((c) => ({ jobId: c.jobId, attempt: c.attempt, fixId: c.fixId, usd: c.totals.usd, counted: counted.includes(c), started_at: c.started_at })),
     };
   });
   const liveAll = r2(rooms.reduce((s, r) => s + r.actual.live_usd, 0));

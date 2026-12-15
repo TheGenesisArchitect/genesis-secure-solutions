@@ -67,7 +67,7 @@ export const WORD_FIELDS = ['text', 'spoken', 'words', 'read_as', 'script', 'lin
 export function validateMark(body: Record<string, unknown>, line: ScriptLine | null): { mark: MarkKind; cue?: Cue } | string {
   for (const k of WORD_FIELDS) if (k in body) return `"${k}" is not accepted: the writer's words are never edited here (cue tags only)`;
   if (!line) return 'no such line in this room';
-  if (line.kind !== 'line') return 'only spoken lines take marks';
+  if (line.kind !== 'line' && line.kind !== 'direction') return 'only voiced lines (dialogue or narration) take marks';
   const mark = body.mark;
   if (mark !== 'keep' && mark !== 'redo' && mark !== 'cue') return 'mark must be keep, redo or cue';
   if (mark !== 'cue') return body.cue !== undefined ? 'a cue is only sent with mark "cue"' : { mark };
@@ -129,6 +129,9 @@ export function readEar(v: unknown): EarReport | null {
 
 // ---------------------------------------------------------------- the queue
 export type EarSource = 'reviewer' | 'open_engine' | 'retake';
+/** fail = a check failed (the reviewer's re-render list); listen = open-engine line or retake (a human must hear it);
+ *  warn = warnings only (folded by default: the reviewer did not ask for a re-render) */
+export type EarLevel = 'fail' | 'listen' | 'warn';
 export type EarItem = {
   line: number; scene: number; who: string[]; text: string; start: number; end: number;
   sources: EarSource[];
@@ -137,6 +140,7 @@ export type EarItem = {
   mark: Mark | null;
   resolved: boolean;
   why: string;
+  level: EarLevel;
 };
 export type SceneDrop = { scene: number; title: string; start: number; end: number; lines: number };
 type ReviewDoc = { checks?: { id?: string; evidence?: { status?: string; what?: string; line?: number | null }[] }[] } | null;
@@ -175,7 +179,8 @@ export function buildEarQueue(x: { lines: ScriptLine[]; review: ReviewDoc; ear: 
     const retake = f ? { ok: f.ok, wer: f.wer, fixId: x.ear?.fixId ?? null } : null;
     const mark = x.marks.marks[String(i)] ?? null;
     const why = a.sources.has('reviewer') ? 'reviewer flag' : a.sources.has('open_engine') ? 'open-engine line' : 'retake';
-    items.push({ line: i, scene: l.scene, who: l.who, text: l.text, start: l.start, end: l.end, sources: [...a.sources], checks: a.checks, retake, mark,
+    const level: EarLevel = a.checks.some((c) => c.status === 'fail') ? 'fail' : a.sources.has('open_engine') || a.sources.has('retake') ? 'listen' : 'warn';
+    items.push({ line: i, scene: l.scene, who: l.who, text: l.text, start: l.start, end: l.end, sources: [...a.sources], checks: a.checks, retake, mark, level,
       // a passing retake with no reviewer/open-engine flag of its own still wants a listen, but it is not an open flag
       resolved: lineResolved(mark, retake) || (a.sources.size === 1 && a.sources.has('retake') && !!retake?.ok && !mark), why });
   }
@@ -189,8 +194,11 @@ export function buildEarQueue(x: { lines: ScriptLine[]; review: ReviewDoc; ear: 
 }
 
 /** The per-line flags the guarded release checks (one per line in the queue that is not a passing retake alone). */
+/** Shown by default: fails, must-listen lines, and anything already marked; warnings-only lines fold away. */
+export const earShown = (it: Pick<EarItem, 'level' | 'mark'>) => it.level !== 'warn' || !!it.mark;
+
 export const releaseLines = (items: EarItem[]) => items.filter((it) => it.sources.some((s) => s !== 'retake') || (it.retake && !it.retake.ok))
-  .map((it) => ({ line: it.line, why: it.why, resolved: it.resolved }));
+  .map((it) => ({ line: it.line, why: it.why, resolved: it.resolved, level: it.level }));
 
 // ---------------------------------------------------------------- the fix plan + its estimate
 export const CREDITS_PER_1K = 5;

@@ -578,6 +578,8 @@ body:has(.fg) .helix-fab, body:has(.fg) .helix-pill, body:has(.fg) .helix-nudge,
 .wr-qhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.wr-qhead span{font-size:12px;color:var(--muted)}
 .wr-src{font:550 10px var(--mono,ui-monospace);letter-spacing:.08em;text-transform:uppercase;border:1px solid #47535c;border-radius:3px;padding:2px 6px;color:var(--text)!important}
 .wr-src[data-s=reviewer]{border-color:#c69060}.wr-src[data-s=open_engine]{border-color:var(--warning)}.wr-src[data-s=retake]{border-color:#8CB7CF}
+.wr-lvl[data-s=fail]{border-color:var(--failure);color:var(--failure)!important}.wr-lvl[data-s=listen]{border-color:var(--warning)}.wr-lvl[data-s=warn]{border-color:#47535c;opacity:.8}
+.wr-fold{justify-content:space-between;gap:12px;padding:6px 14px}
 .wr-words{margin:0;padding:8px 12px;border-left:2px solid #5a666e;background:#0d151b;font-size:14px;color:var(--text);user-select:text}
 .wr-checks{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:12px;color:var(--muted)}
 .wr-checks li[data-s=fail]{color:var(--failure)}.wr-checks li[data-s=warn]{color:var(--warning)}.wr-checks li[data-s=pass]{color:var(--healthy)}

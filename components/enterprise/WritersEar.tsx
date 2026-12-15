@@ -5,6 +5,8 @@
 // page. Each line plays its slice of the full read through the staff media route (private Blob, proxied; never a public
 // URL). Marks: Keep / Redo / Change cue (delivery tags only; the writer's words are never editable here, and the server
 // refuses any attempt). Run fixes shows the plan's estimate first and needs a confirm; nothing spends until a pod runs it.
+// v2.2 (operator 2026-12-15): the queue opens on what needs a decision (fails, open-engine lines, retakes, marked lines);
+// warnings-only lines fold behind a toggle. Play all walks the visible list; resume is stored as a line number.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 export type EarMark = { mark: 'keep' | 'redo' | 'cue'; cue?: { lead: string[]; inserts: { after: string; tag: string }[] }; by: string; at: string; fixId?: string | null };
@@ -12,11 +14,12 @@ export type EarItemView = {
   line: number; scene: number; who: string[]; text: string; start: number; end: number;
   sources: ('reviewer' | 'open_engine' | 'retake')[]; checks: { what: string; status: string }[];
   retake: { ok: boolean; wer: number | null; fixId: string | null } | null; mark: EarMark | null; resolved: boolean; why: string;
+  level: 'fail' | 'listen' | 'warn';
 };
 export type EarView = {
   staged: boolean; full: string | null; chapters: { scene: number; path: string; title: string }[];
   items: EarItemView[]; drops: { scene: number; title: string; start: number; end: number; lines: number }[];
-  releaseLines: { line: number; why: string; resolved: boolean }[];
+  releaseLines: { line: number; why: string; resolved: boolean; level: 'fail' | 'listen' | 'warn' }[];
   fixRequest: { fixId: string; status: string; by: string; at: string; rows: number; estimate: { generations_worst: number; credits_worst: number; usd_worst: number } } | null;
   ear: { fixId: string | null; at: string } | null;
 };
@@ -25,6 +28,7 @@ type Estimate = { rows: number; generations: number; generations_worst: number; 
 const TAGS = ['whispers', 'softly', 'quietly', 'hushed', 'warm', 'tender', 'firm', 'serious', 'dry', 'deadpan', 'sarcastic', 'playful', 'teasing', 'excited', 'cheerful',
   'nervous', 'hesitant', 'tense', 'angry', 'frustrated', 'shouting', 'pleading', 'sad', 'tearful', 'tired', 'laughs', 'chuckles', 'sighs', 'gasps', 'pause', 'long pause', 'slowly', 'rushed'];
 const SRC: Record<string, string> = { reviewer: 'Reviewer', open_engine: 'Open engine', retake: 'Retake' };
+const LEVEL: Record<string, string> = { fail: 'Fails a check', listen: 'Listen', warn: 'Warning only' };
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const media = (roomId: string, path: string) => `/api/writers/media?r=${encodeURIComponent(roomId)}&f=${encodeURIComponent(path)}`;
 
@@ -45,9 +49,14 @@ export function WritersEar({ roomId, jobId, ear, onChanged }: { roomId: string; 
   const [cue, setCue] = useState<{ lead: string[]; after: string; tag: string }>({ lead: [], after: '', tag: '' });
   const [plan, setPlan] = useState<{ estimate: Estimate; rows: number[]; queueable: boolean; local: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showWarn, setShowWarn] = useState(false);
   const key = `wr_resume_${roomId}`;
-  const items = ear.items;
-  const resumeAt = useMemo(() => { try { const v = Number(localStorage.getItem(key)); return Number.isInteger(v) && v > 0 && v < items.length ? v : 0; } catch { return 0; } }, [key, items.length]);
+  const all = ear.items;
+  // the default view: what needs a decision; warnings-only lines fold away (a marked line always shows)
+  const items = useMemo(() => (showWarn ? all : all.filter((x) => x.level !== 'warn' || !!x.mark)), [all, showWarn]);
+  const folded = all.length - items.length;
+  // resume is stored as a LINE number, so folding or unfolding never resumes on the wrong line
+  const resumeAt = useMemo(() => { try { const ln = Number(localStorage.getItem(key)); const i = items.findIndex((x) => x.line === ln); return i > 0 ? i : 0; } catch { return 0; } }, [key, items]);
   const autoRef = useRef(auto); autoRef.current = auto;
   const nowRef = useRef(now); nowRef.current = now;
 
@@ -61,7 +70,7 @@ export function WritersEar({ roomId, jobId, ear, onChanged }: { roomId: string; 
     const go = () => { a.currentTime = start; void a.play().catch(() => setMsg('Press play: the browser blocked autoplay.')); };
     if (a.readyState >= 1) go(); else a.addEventListener('loadedmetadata', go, { once: true });
     setNow(i);
-    try { localStorage.setItem(key, String(i)); } catch { /* private mode */ }
+    try { localStorage.setItem(key, String(it.line)); } catch { /* private mode */ }
     document.getElementById(`wr-ear-${it.line}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }, [items, ear.full, roomId, key]);
 
@@ -106,10 +115,16 @@ export function WritersEar({ roomId, jobId, ear, onChanged }: { roomId: string; 
   }
 
   const open = items.filter((x) => !x.resolved).length;
-  const fixable = items.some((x) => x.mark && x.mark.mark !== 'keep' && !x.mark.fixId);
+  const fails = all.filter((x) => x.level === 'fail' && !x.resolved).length;
+  const warnOpen = all.filter((x) => x.level === 'warn' && !x.resolved).length;
+  const fixable = all.some((x) => x.mark && x.mark.mark !== 'keep' && !x.mark.fixId);
   return (
     <section className="fg-instrument wr-ear">
-      <header><span className="fg-label">Needs your ear</span><span className="fg-label">{open} open · {items.length} line{items.length === 1 ? '' : 's'}{ear.staged ? ' · staged revision' : ''}</span></header>
+      <header><span className="fg-label">Needs your ear</span><span className="fg-label">{fails} to decide · {open} open here{folded ? ` · ${folded} warning${folded === 1 ? '' : 's'} folded` : ''}{ear.staged ? ' · staged revision' : ''}</span></header>
+      {folded || showWarn ? (
+        <div className="fg-line wr-fold"><span className="dcr-hint">{showWarn ? 'Showing every flagged line, warnings included.' : `${folded} line${folded === 1 ? '' : 's'} with warnings only (no re-render suggested) are folded.`}{warnOpen ? ` ${warnOpen} still count as open for the release guard.` : ''}</span>
+          <button type="button" className="fg-btn sm ghost" aria-pressed={showWarn} onClick={() => { setShowWarn((v) => !v); setNow(null); }}>{showWarn ? 'Fold warnings' : `Show ${folded} warning${folded === 1 ? '' : 's'}`}</button></div>
+      ) : null}
       <div className="wr-player" role="region" aria-label="Review player">
         <button type="button" className="fg-btn primary" disabled={!items.length || !ear.full} onClick={() => (playing ? audio.current?.pause() : play(now ?? resumeAt))}>
           {playing ? '❚❚ Pause' : now !== null ? '▶ Play' : resumeAt > 0 ? `▶ Resume at line ${items[resumeAt]?.line}` : '▶ Play all'}
@@ -127,10 +142,11 @@ export function WritersEar({ roomId, jobId, ear, onChanged }: { roomId: string; 
       {items.length ? (
         <ol className="wr-queue">
           {items.map((it, i) => (
-            <li key={it.line} id={`wr-ear-${it.line}`} className={`${now === i ? 'now' : ''} ${it.resolved ? 'done' : ''}`}>
+            <li key={it.line} id={`wr-ear-${it.line}`} data-level={it.level} className={`${now === i ? 'now' : ''} ${it.resolved ? 'done' : ''}`}>
               <div className="wr-qhead">
                 <button type="button" className="fg-btn sm" onClick={() => play(i)} aria-label={`Play line ${it.line}`}>▶</button>
                 <b>Line {it.line}</b><span>scene {it.scene} · {it.who.join(', ') || 'narrator'} · {fmt(it.start)}</span>
+                <span className="wr-src wr-lvl" data-s={it.level}>{LEVEL[it.level]}</span>
                 {it.sources.map((s) => <span key={s} className="wr-src" data-s={s}>{SRC[s]}</span>)}
                 <span className="fg-lamp sm" data-s={it.resolved ? 'operational' : it.mark ? 'building' : 'validating'}><i aria-hidden />{it.resolved ? 'settled' : it.mark ? (it.mark.fixId ? 'fix queued' : `marked ${it.mark.mark}`) : 'open'}</span>
               </div>
@@ -162,7 +178,7 @@ export function WritersEar({ roomId, jobId, ear, onChanged }: { roomId: string; 
             </li>
           ))}
         </ol>
-      ) : <p className="fg-pad">Nothing flagged for a listen. Reviewer flags, open-engine lines and retakes land here.</p>}
+      ) : <p className="fg-pad">{folded ? 'Nothing here needs a decision; only warnings are left (folded above).' : 'Nothing flagged for a listen. Reviewer flags, open-engine lines and retakes land here.'}</p>}
       <div className="fg-line wr-actions">
         {ear.fixRequest && ear.fixRequest.status !== 'done' ? <span className="fg-lamp" data-s="building"><i aria-hidden />Fix {ear.fixRequest.status} · {ear.fixRequest.rows} row(s) · up to {ear.fixRequest.estimate.credits_worst} credits · {ear.fixRequest.by}</span> : null}
         {!plan ? <button type="button" className="fg-btn" disabled={busy || !fixable} onClick={review}>Run fixes…</button> : (

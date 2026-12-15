@@ -7,9 +7,9 @@ import type { ScriptLine } from '../lib/writers-core.ts';
 import type { Viewer } from '../lib/session.ts';
 import type { Job } from '../lib/writers-accounts.ts';
 import { openFlags, releaseGuard, fixPlanKey } from '../lib/writers-accounts.ts';
-import { applyCue, buildEarQueue, buildFixPlan, emptyMarks, fixSeed, lineCredits, lineResolved, readEar, readMarks, releaseLines, setMark, staffName, stampFix, validateMark, wordsOf, CUE_TAGS, type MarkDoc } from '../lib/writers-ear.ts';
+import { applyCue, buildEarQueue, earShown, buildFixPlan, emptyMarks, fixSeed, lineCredits, lineResolved, readEar, readMarks, releaseLines, setMark, staffName, stampFix, validateMark, wordsOf, CUE_TAGS, type MarkDoc } from '../lib/writers-ear.ts';
 import { earPOST, type EarDeps } from '../lib/writers-ear-handlers.ts';
-import { validateCosts, rollup, type CostsDoc } from '../lib/writers-costs.ts';
+import { validateCosts, rollup, costsKey, parseCostsKey, dedupeAttempts, type CostsDoc } from '../lib/writers-costs.ts';
 import type { RoomKpis } from '../lib/writers-kpis-core.ts';
 
 let ok = true, n = 0;
@@ -166,6 +166,33 @@ check(iew.byStage!.voice!.credits === 130 && iew.per_finished_min === Math.round
 check(R.mvp.backfilled_usd === 71.35 && R.mvp.live_usd === 1.9 && R.mvp.total_usd === 73.25, 'ROLLUP: MVP = backfilled history + live');
 check(!EMAIL.test(JSON.stringify(R)), 'PRIVACY: the rollup carries no email');
 
+
+// ---------------------------------------------------------------- v2.2 (operator 2026-12-15): fold warnings, narrator marks, per-attempt costs
+{
+  const nar = L(7, 'Tori moves a few feet away - tone change.', 3, [], 'direction');
+  check(typeof validateMark({ mark: 'keep' }, nar) === 'object' && typeof validateMark({ mark: 'redo' }, nar) === 'object', 'v2.2: narrator (direction) lines take Keep / Redo (521 and 225 are narration)');
+  check(typeof validateMark({ mark: 'keep' }, lines.find((x) => x.i === 3)!) === 'string', 'v2.2: scene headings still take no marks');
+  const ql = [L(1, 'A.'), L(2, 'B.'), L(4, 'C.', 2, ['leah']), L(5, 'D.', 2)];
+  const qr = { checks: [{ id: 'spoken_fidelity', evidence: [{ status: 'fail', what: 'x', line: 1 }, { status: 'warn', what: 'y', line: 2 }] }, { id: 'completeness', evidence: [{ status: 'warn', what: 'z', line: 5 }] }] };
+  const qe = readEar({ schema: 'writers.ear/1', jobId: 'jobaaaaaaaaaaaaa', fixId: null, at: '', open_engine: [4], fix_check: [] });
+  const qq = buildEarQueue({ lines: ql, review: qr, ear: qe, marks: setMark(emptyMarks(), 5, { mark: 'keep' }, 'staff:a@b.io', NOW), preview: null, scenes: [] });
+  const lev = Object.fromEntries(qq.items.map((x) => [x.line, x.level]));
+  check(lev[1] === 'fail' && lev[2] === 'warn' && lev[4] === 'listen' && lev[5] === 'warn', 'v2.2: levels: a failed check = fail, open-engine = listen, warnings only = warn');
+  check(qq.items.filter(earShown).map((x) => x.line).join(',') === '1,4,5', 'v2.2: the default view shows fails, must-listen lines and marked lines; unmarked warnings fold');
+  const rls = releaseLines(qq.items);
+  check(rls.length === 4 && rls.some((x) => x.line === 2 && x.level === 'warn' && !x.resolved), 'v2.2: folding changes the view only: a folded warning still counts for the release guard');
+  check(costsKey('jobaaaaaaaaaaaaa', 12) === 'writers/costs/jobaaaaaaaaaaaaa-a12.json' && costsKey('jobaaaaaaaaaaaaa', 0) === 'writers/costs/jobaaaaaaaaaaaaa.json', 'v2.2: one costs doc per attempt (attempt 0 keeps the legacy key)');
+  check(JSON.stringify(parseCostsKey('writers/costs/jobaaaaaaaaaaaaa-a3.json')) === '{"jobId":"jobaaaaaaaaaaaaa","attempt":3}' && parseCostsKey('writers/costs/jobaaaaaaaaaaaaa.json')!.attempt === null && parseCostsKey('writers/costs/../x.json') === null, 'v2.2: stored keys parse (per-attempt and legacy), nothing else');
+  const at1 = validateCosts(doc({ attempt: 1 }), 'jobaaaaaaaaaaaaa') as CostsDoc, at2 = validateCosts(doc({ attempt: 2, started_at: '2026-12-15T03:10:00Z' }), 'jobaaaaaaaaaaaaa') as CostsDoc;
+  const ded = dedupeAttempts([{ doc: at1, legacy: false }, { doc: at2, legacy: false }, { doc: at2, legacy: true }]);
+  check(ded.length === 2, 'v2.2: a legacy doc of an attempt that also has its own doc is dropped (no double count)');
+  const rw = rollup(K, ded).rooms.find((r) => r.roomId === 'roomaaaaaa01')!;
+  check(rw.actual.live_usd === 3.8 && rw.jobs.length === 2 && rw.jobs.map((j) => j.attempt).join(',') === '1,2', 'v2.2: two attempts of one job are both counted (a re-run never erases the earlier spend)');
+  const rerun = validateCosts(doc({ attempt: 3, estimate: null, stages: { retakes: { generations: 18, credits: 19 } } }), 'jobaaaaaaaaaaaaa') as CostsDoc;
+  const rr = rollup(K, [rerun]).rooms.find((r) => r.roomId === 'roomaaaaaa01')!;
+  check(rr.overrun_pct === null && rr.budget.credits === null && !rr.flagged, 'v2.2: a re-run with no estimate of its own claims no budget (no -99.5% against a full-room estimate)');
+}
+
 // ---------------------------------------------------------------- wiring (static)
 const api = readFileSync(new URL('../app/api/console/writers/ear/route.ts', import.meta.url), 'utf8');
 check(/earPOST/.test(api) && /export const dynamic = 'force-dynamic'/.test(api), 'API: the ear route is the staff handler');
@@ -178,7 +205,7 @@ check(/record: publicRecord\(/.test(rs) && /releasedBy: staffName\(/.test(rs) &&
 const es = readFileSync(new URL('../lib/writers-ear-server.ts', import.meta.url), 'utf8');
 check(/by: staffName\(it\.mark\.by\)/.test(es) && /by: staffName\(job\.fixRequest\.by\)/.test(es), 'PRIVACY: marks and fix requests are shown by first name');
 const ui = readFileSync(new URL('../components/enterprise/WritersEar.tsx', import.meta.url), 'utf8');
-check(!/<(input|textarea)[^>]*value=\{it\.text/.test(ui) && ui.includes('className="wr-words">{it.text}') && ui.includes('wr_resume_${roomId}') && (ui.match(/<audio\s+ref=/g) ?? []).length === 1 && !ui.includes('new Audio('),
+check(!/<(input|textarea)[^>]*value=\{it\.text/.test(ui) && ui.includes('className="wr-words">{it.text}') && ui.includes('wr_resume_${roomId}') && ui.includes('localStorage.setItem(key, String(it.line))') && (ui.match(/<audio\s+ref=/g) ?? []).length === 1 && !ui.includes('new Audio('),
   "player: the writer's words are read-only text (never an input); one audio element; resume is per room");
 console.log(ok ? `\nALL ${n} PASS` : '\nFAILURES');
 process.exit(ok ? 0 : 1);

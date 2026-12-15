@@ -36,7 +36,7 @@
 import { createHash } from 'node:crypto';
 import { fixPlanKey } from './writers-accounts.ts';
 import { readEar } from './writers-ear.ts';
-import { COSTS_MAX_BYTES, validateCosts } from './writers-costs.ts';
+import { COSTS_MAX_BYTES, costsKey, validateCosts } from './writers-costs.ts';
 import { JOB_ID, STEP_IDS, randomId, reviewerAuthorized, stepsFor, type Account, type Job, type JobEvent, type StepId } from './writers-accounts.ts';
 import { mutate, mutateDoc, readJsonBody, type AccountDeps, type Stored } from './writers-account-handlers.ts';
 import { ROOM_ID, SOURCE_TYPES } from './writers-core.ts';
@@ -376,16 +376,18 @@ export async function workerPOST(req: Request, d: WorkerDeps): Promise<Response>
     if (!d.putDoc) return ERR(503, 'reports are not configured');
     if (JSON.stringify(b.doc ?? null).length > COSTS_MAX_BYTES) return ERR(413, 'report too large');
     let doc: unknown;
+    let key = `writers/${b.action}/${jobId}.json`;
     if (b.action === 'costs') {
       const c = validateCosts(b.doc, jobId);
       if (typeof c === 'string') return ERR(400, c);
       doc = { ...c, roomId: j0.roomId ?? null };
+      key = costsKey(jobId, c.attempt);              // one doc per attempt: a re-run never overwrites earlier spend
     } else {
       const e = readEar(b.doc);
       if (!e || e.jobId !== jobId) return ERR(400, 'ear: writers.ear/1 for this job');
       doc = e;
     }
-    await d.putDoc(`writers/${b.action}/${jobId}.json`, doc);
+    await d.putDoc(key, doc);
     return J({ ok: true });
   }
 

@@ -5,8 +5,8 @@ import 'server-only';
 import type { RoomKpis } from './writers-kpis-core';
 
 export const ROOM_KPIS: RoomKpis = {
- "backfill_through": "2026-12-15T01:59:00Z",
- "as_of": "2026-12-14 20:59 ET",
+ "backfill_through": "2026-12-15T15:10:00Z",
+ "as_of": "2026-12-15 10:10 ET (IEW re-runs 12-14 23:31 to 12-15 10:08 ET hand-mapped from the pod logs: the per-job costs doc was overwritten by each attempt)",
  "source": "writers-room-pilot/console_v2/ROOM_KPIS_v0.1.json",
  "runway_credit_usd": 0.01,
  "method": [
@@ -175,21 +175,22 @@ export const ROOM_KPIS: RoomKpis = {
    "roomId": "rknuhkf4zl6nk2jeh7sg",
    "title": "I'm Every Woman",
    "writer": "Cas Sigers",
-   "state": "Review (unreleased)",
-   "recorded_usd": 16.66,
-   "with_estimate_usd": 27.66,
-   "gpu_usd": 5.71,
-   "runway_credits": 1058,
+   "state": "Released 12-14 20:48 ET (v0.3 live, v0.4 staged)",
+   "recorded_usd": 18.89,
+   "with_estimate_usd": 29.89,
+   "gpu_usd": 7.4,
+   "runway_credits": 1112,
    "runway_not_recorded": [
     "character pass about 1,009 rows (pods 1eshj7y8g47t6o / yr5r9gwzm5m19n)",
     "narrator audition 42 gens",
     "Kaiya test 8 gens"
    ],
+   "rerun_note": "after 12-14 20:59 ET: takes run4 35 cr + pod $0.52, Kaia persist pod $0.54, 3 aborted pods $0.04, takes v0.4 19 cr + pod $0.59 (= 54 cr, $1.69 GPU, $2.23); director LLM reused on re-runs, not re-billed (unverified)",
    "llm_usd": 0.37,
    "rows": 1781,
    "minutes": 147.9,
    "finished_minutes": 147.9,
-   "per_finished_min": 0.113,
+   "per_finished_min": 0.128,
    "per_finished_min_est": 0.187,
    "hours": {
     "own_engine_pass": 4.1,
@@ -355,8 +356,8 @@ export const ROOM_KPIS: RoomKpis = {
   "note": "Foley v0.2 offload, Qwen3 + fallback bake-offs, Voice Engine bake-off v0.2, Voice DNA A/B; Voice Engine v0.2 phase 1 not yet in the ledger"
  },
  "mvp": {
-  "recorded_usd": 71.35,
-  "with_estimate_usd": 82.35,
+  "recorded_usd": 73.58,
+  "with_estimate_usd": 84.58,
   "excluded": [
    "Writers landing film ($4.17 GPU + 34 credits, marketing)",
    "NI masterclass",

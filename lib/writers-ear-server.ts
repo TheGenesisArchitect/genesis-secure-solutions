@@ -1,7 +1,8 @@
 // Review player + live costs, server half (Writers Console v2.1). Private Blob only; staff routes call it.
 //   writers/rooms/<roomId>/state/staff_marks.json   the marks (ETag writes; writer routes never touch this key)
 //   writers/ear/<jobId>.json                        the worker's ear report (open-engine rows, retake re-checks)
-//   writers/costs/<jobId>.json                      the worker's COSTS.json (writers.costs/1, validated on the way in)
+//   writers/costs/<jobId>-a<attempt>.json           the worker's COSTS.json per attempt (writers.costs/1, validated on the way in;
+//                                                   the legacy per-job writers/costs/<jobId>.json is still read)
 //   writers/fixes/<jobId>/<fixId>.json              queued fix plans (create-only)
 import 'server-only';
 import { list } from '@vercel/blob';
@@ -10,7 +11,7 @@ import { loadManifest, mediaKey, parseScript, stateKey, type RoomManifest, type 
 import { readJson, writeJson, workerDeps } from '@/lib/writers-accounts-deps';
 import { roomDocKey, NEXT_DOC } from '@/lib/writers-revisions';
 import { MARKS_KEY, buildEarQueue, readEar, readMarks, releaseLines, staffName, type MarkDoc } from '@/lib/writers-ear';
-import { rollup, validateCosts, type CostsDoc } from '@/lib/writers-costs';
+import { dedupeAttempts, parseCostsKey, rollup, validateCosts, type CostsDoc } from '@/lib/writers-costs';
 import { ROOM_KPIS } from '@/lib/writers-kpis';
 import type { EarDeps } from '@/lib/writers-ear-handlers';
 import type { Job } from '@/lib/writers-accounts';
@@ -69,22 +70,22 @@ export async function loadEarView(roomId: string, job: Job | null, review: unkno
 
 /** every stored COSTS.json, validated again on the way out */
 export async function loadLiveCosts(): Promise<CostsDoc[]> {
-  const out: CostsDoc[] = [];
+  const out: { doc: CostsDoc; legacy: boolean }[] = [];
   let cursor: string | undefined;
   try {
     do {
       const page = await list({ prefix: 'writers/costs/', cursor, limit: 1000 });
       for (const b of page.blobs) {
-        const id = /^writers\/costs\/([a-z0-9]{16})\.json$/.exec(b.pathname)?.[1];
-        if (!id) continue;
+        const k = parseCostsKey(b.pathname);
+        if (!k) continue;
         const r = await readJson(b.pathname).catch(() => null);
-        const c = r ? validateCosts(r.json, id) : null;
-        if (c && typeof c === 'object') out.push(c);
+        const c = r ? validateCosts(r.json, k.jobId) : null;
+        if (c && typeof c === 'object' && (k.attempt === null || k.attempt === c.attempt)) out.push({ doc: c, legacy: k.attempt === null });
       }
       cursor = page.hasMore ? page.cursor : undefined;
     } while (cursor);
   } catch { /* no costs yet, or the listing failed: the backfill still shows */ }
-  return out;
+  return dedupeAttempts(out);
 }
 
 export async function costsRollup() {

@@ -5,7 +5,7 @@ export type RoomKpi = {
   roomId: string; title: string; writer: string; state: string;
   /** the pre-run credit estimate, where one was recorded (backfill) */
   budget_credits?: number | null; budget_note?: string;
-  recorded_usd: number; with_estimate_usd: number; gpu_usd: number; runway_credits: number; runway_not_recorded: string[]; llm_usd: number | null;
+  recorded_usd: number; with_estimate_usd: number; gpu_usd: number; runway_credits: number; runway_not_recorded: string[]; /** spend after the first backfill cut-off, hand-mapped from pod logs */ rerun_note?: string; llm_usd: number | null;
   rows: number; minutes: number; finished_minutes: number; per_finished_min: number | null; per_finished_min_est: number | null;
   hours: Record<string, number | string>; refused: Record<string, unknown>; retakes: Record<string, unknown>;
   reviewer: string; human_review_time: string; challenges: string[]; improve: string[]; actions: KpiAction[];

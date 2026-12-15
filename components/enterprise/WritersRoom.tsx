@@ -240,6 +240,7 @@ function Release({ d, onDone }: { d: RoomDetail; onDone: () => void }) {
   const partial = !!f.preview && !(f.preview.scenes_total > 0 && f.preview.scenes_ready >= f.preview.scenes_total);
   const hold = f.verdict === 'hold';
   const missing = d.release.open.filter((x) => (notes[x] ?? '').trim().length < 3);
+  const warnOnly = (d.ear?.releaseLines ?? []).filter((l) => !l.resolved && l.level === 'warn').length;
   if (r.released || d.release.record) {
     const rec = d.release.record;
     return (
@@ -264,6 +265,7 @@ function Release({ d, onDone }: { d: RoomDetail; onDone: () => void }) {
         <li><span className="fg-lamp sm" data-s={hold ? 'blocked' : f.verdict ? 'operational' : 'validating'}><i aria-hidden />{hold ? 'Verdict is hold: fix and re-review first' : f.verdict ? `Verdict ${f.verdict} (not hold)` : 'No reviewer verdict on record: waiver needed'}</span></li>
         <li><span className="fg-lamp sm" data-s={partial ? 'blocked' : 'operational'}><i aria-hidden />{partial ? `Partial scene preview (${f.preview!.scenes_ready} of ${f.preview!.scenes_total}): never released` : 'Full room, not a scene preview'}</span></li>
         <li><span className="fg-lamp sm" data-s={d.release.open.length ? 'validating' : 'operational'}><i aria-hidden />{d.release.open.length ? `${d.release.open.length} open flag${d.release.open.length === 1 ? '' : 's'}: a recorded waiver each` : 'No open flags'}</span></li>
+        {warnOnly ? <li><span className="fg-lamp sm" data-s="validating"><i aria-hidden />{warnOnly} of the open line flags are warnings only (folded in the player): each still needs a Keep or a waiver</span></li> : null}
       </ul>
       {d.release.open.length && !hold && !partial ? (
         <div className="wr-waivers">
@@ -291,7 +293,7 @@ function Budget({ c }: { c: Rollup }) {
       <div className="wr-scroll"><table className="fg-table">
         <thead><tr><th>Room</th><th>Source</th><th>Budget</th><th>Actual</th><th>Overrun</th><th>Cost by stage (live)</th><th>$ / finished min</th></tr></thead>
         <tbody>{c.rooms.map((r) => (
-          <tr key={r.roomId}><td><b>{r.title}</b><span>{r.jobs.length ? `${r.jobs.filter((j) => j.counted).length} live job(s)${r.jobs.some((j) => !j.counted) ? `, ${r.jobs.filter((j) => !j.counted).length} already in the backfill` : ''}` : 'no live jobs yet'}</span></td>
+          <tr key={r.roomId}><td><b>{r.title}</b><span>{r.jobs.length ? `${r.jobs.filter((j) => j.counted).length} live run(s)${r.jobs.some((j) => !j.counted) ? `, ${r.jobs.filter((j) => !j.counted).length} already in the backfill` : ''}` : 'no live runs yet'}</span></td>
             <td><span className="wr-src" data-s={r.label === 'live' ? 'retake' : 'reviewer'}>{r.label}</span></td>
             <td className="num">{r.budget.credits === null ? <span>{r.budget.source}</span> : <>{r.budget.credits.toLocaleString()} cr<span>{r.budget.source}</span></>}</td>
             <td className="num">{r.actual.credits.toLocaleString()} cr · ${r.actual.usd.toFixed(2)}<span>backfilled ${r.actual.backfilled_usd.toFixed(2)} · live ${r.actual.live_usd.toFixed(2)}</span></td>
