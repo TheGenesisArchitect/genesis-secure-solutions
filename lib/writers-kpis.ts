@@ -5,6 +5,7 @@ import 'server-only';
 import type { RoomKpis } from './writers-kpis-core';
 
 export const ROOM_KPIS: RoomKpis = {
+ "backfill_through": "2026-12-15T01:59:00Z",
  "as_of": "2026-12-14 20:59 ET",
  "source": "writers-room-pilot/console_v2/ROOM_KPIS_v0.1.json",
  "runway_credit_usd": 0.01,
@@ -18,6 +19,8 @@ export const ROOM_KPIS: RoomKpis = {
   {
    "roomId": "9kwoxi0nj0emv0g6",
    "title": "Pass the Matzo",
+   "budget_credits": 450,
+   "budget_note": "pre-run estimate (old per-character model); recalibrated 2026-12-13 to per-line billing",
    "writer": "Rain Pryor",
    "state": "Released to 1 reviewer",
    "recorded_usd": 11.84,
@@ -93,6 +96,8 @@ export const ROOM_KPIS: RoomKpis = {
   {
    "roomId": "lxccsik12x5zckmiteyi",
    "title": "The Bag Lady",
+   "budget_credits": 490,
+   "budget_note": "pre-run estimate; 32 voice designs (1,000+ credits) and the fix rounds were not in it",
    "writer": "Cas Sigers",
    "state": "Released",
    "recorded_usd": 35.43,
