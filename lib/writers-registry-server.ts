@@ -9,6 +9,13 @@ import { REVIEW_REF, jobKey, openFlags, type Account, type Job, type ReleaseFact
 import { buildRegistry, findRoom, type JobFacts, type ManifestFacts, type Registry, type StateFacts } from '@/lib/writers-registry';
 import { revisionsOf } from '@/lib/writers-revisions';
 import { ROOM_KPIS } from '@/lib/writers-kpis';
+import { costsRollup, loadEarView } from '@/lib/writers-ear-server';
+import { staffName } from '@/lib/writers-ear';
+import type { ReleaseRecord } from '@/lib/writers-accounts';
+
+/** a release record for the console: who by first name only, never the address */
+const publicRecord = (r: ReleaseRecord | null) => (r ? { ...r, releasedBy: staffName(r.releasedBy), decidedBy: r.decidedBy ? staffName(r.decidedBy) : undefined,
+  waivers: r.waivers?.map((w) => ({ ...w, by: staffName(w.by) })) } : null);
 
 type Preview = { scenes_ready: number; scenes_total: number } | null;
 const previewOf = (m: RoomManifest | null): Preview => {
@@ -91,7 +98,8 @@ export async function loadRoomDetail(key: string) {
   if (!room) return null;
   const m = room.roomId ? manifests[room.roomId] ?? null : null;
   const job = room.jobId ? jobs[room.jobId] ?? null : null;
-  const ref = job?.reviewRef && REVIEW_REF.test(job.reviewRef) ? job.reviewRef : null;
+  // access-list rooms have no job: their REVIEW.json (if any) sits next to the manifest
+  const ref = job?.reviewRef && REVIEW_REF.test(job.reviewRef) ? job.reviewRef : room.roomId ? `writers/rooms/${room.roomId}/REVIEW.json` : null;
   const rev = ref ? ((await readJson(ref))?.json as { verdict?: unknown; reasons?: unknown; checks?: unknown; rerender_count?: unknown; reviewed_at?: unknown } | undefined) ?? null : null;
   const reasons = Array.isArray(rev?.reasons) ? rev!.reasons.filter((x): x is string => typeof x === 'string').slice(0, 40) : [];
   const checks = Array.isArray(rev?.checks) ? (rev!.checks as { id?: unknown; status?: unknown }[]).filter((c) => typeof c?.id === 'string').map((c) => ({ id: String(c.id), status: String(c.status ?? '') })) : [];
@@ -100,7 +108,9 @@ export async function loadRoomDetail(key: string) {
     room.roomId ? loadBibleStaff(room.roomId).catch(() => null) : null,
     loadShares().catch(() => null),
   ]);
-  const facts: ReleaseFacts = { verdict: job?.verdict ?? null, reasons, preview: previewOf(m) };
+  const ear = room.roomId ? await loadEarView(room.roomId, job, rev).catch(() => null) : null;
+  const facts: ReleaseFacts = { verdict: job?.verdict ?? null, reasons, preview: previewOf(m), lines: ear?.releaseLines ?? [] };
+  const costs = await costsRollup().catch(() => null);
   const account = room.accountId ? (await accountDeps.readAccount(room.accountId).catch(() => null))?.value ?? null : null;
   const project = account?.projects.find((p) => p.projectId === room.projectId) ?? null;
   const share = room.roomId ? shares?.rooms[room.roomId] : undefined;
@@ -119,8 +129,11 @@ export async function loadRoomDetail(key: string) {
       direct: job.direct ? { model: job.direct.model, usd_est: job.direct.usd_est } : null,
     } : null,
     review: rev ? { verdict: typeof rev.verdict === 'string' ? rev.verdict : null, reasons, checks, rerender: Number(rev.rerender_count) || 0, at: typeof rev.reviewed_at === 'string' ? rev.reviewed_at : null } : null,
-    release: { facts, open: openFlags(facts), record: project?.release ?? null, releasable: !!room.accountId && !!room.projectId && !!room.roomId && !room.released },
-    state: st ? { notes: st.notes.slice(-50).reverse(), requests: Object.entries(st.requests).map(([item, r]) => ({ item, at: r.at ?? null })) } : null,
+    release: { facts, open: openFlags(facts), record: publicRecord(project?.release ?? null), releasable: !!room.accountId && !!room.projectId && !!room.roomId && !room.released },
+    ear,
+    cost: costs?.rooms.find((r) => r.roomId === room.roomId) ?? null,
+    // notes without their author id (the writer's or a reviewer's address never leaves the server)
+    state: st ? { notes: st.notes.slice(-50).reverse().map((x) => ({ id: x.id, text: x.text, scene: x.scene, at: x.at })), requests: Object.entries(st.requests).map(([item, r]) => ({ item, at: r.at ?? null })) } : null,
     sharing: share ? { people: share.people.length, invites: share.invites.length, downloads: share.downloads, log: share.log.slice(-20).reverse().map((l) => ({ at: l.at, what: l.action })) } : null,
     bible: bible ? { versions: bible.head.versions.length, building: !!bible.head.build, builds: bible.usage?.builds?.length ?? 0, usd: Math.round((bible.usage?.builds ?? []).reduce((s, b) => s + (b.usd_est || 0), 0) * 100) / 100 } : null,
     revisions: project ? (() => { const r = revisionsOf(project); return { live: r.live, staged: r.staged ? r.staged.version : null, history: r.history.length }; })() : null,

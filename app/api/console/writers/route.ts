@@ -7,6 +7,7 @@
 import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/session';
 import { kpisAll, loadRegistry, loadRoomDetail, loadWriterDetail } from '@/lib/writers-registry-server';
+import { costsRollup } from '@/lib/writers-ear-server';
 
 export const dynamic = 'force-dynamic';
 const H = { 'cache-control': 'no-store' };
@@ -28,6 +29,6 @@ export async function GET(req: Request) {
     const d = await loadWriterDetail(writer);
     return d ? NextResponse.json(d, { headers: H }) : NextResponse.json({ error: 'not found' }, { status: 404, headers: H });
   }
-  const { registry } = await loadRegistry();
-  return NextResponse.json({ generated_at: new Date().toISOString(), registry, kpis: kpisAll() }, { headers: H });
+  const [{ registry }, costs] = await Promise.all([loadRegistry(), costsRollup()]);
+  return NextResponse.json({ generated_at: new Date().toISOString(), registry, kpis: kpisAll(), costs }, { headers: H });
 }

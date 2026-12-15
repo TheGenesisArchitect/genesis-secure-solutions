@@ -99,12 +99,14 @@ export const accountDeps: AccountDeps = {
     const job = p.jobId ? ((await readJson(jobKey(p.jobId)))?.json as Job | undefined) : undefined;
     const verdict = job && typeof job.verdict === 'string' && job.verdict ? job.verdict : null;
     const ref = job && typeof job.reviewRef === 'string' && REVIEW_REF.test(job.reviewRef) ? job.reviewRef : null;
-    const rev = ref ? ((await readJson(ref))?.json as { reasons?: unknown } | undefined) : undefined;
+    const rev = ref ? ((await readJson(ref))?.json as { reasons?: unknown; checks?: unknown } | undefined) : undefined;
     const reasons = Array.isArray(rev?.reasons) ? rev!.reasons.filter((x): x is string => typeof x === 'string').slice(0, 40) : [];
     const m = (await readJson(manifestKey(roomId)))?.json as { preview?: { scenes_ready?: unknown; scenes_total?: unknown } } | undefined;
     const pv = m?.preview;
     const preview = pv && typeof pv === 'object' ? { scenes_ready: Number(pv.scenes_ready) || 0, scenes_total: Number(pv.scenes_total) || 0 } : null;
-    return { verdict, reasons, preview };
+    // v2.1: every flagged line in the "Needs your ear" queue must be Keep, fixed (re-checked) or waived
+    const ev = await (await import('@/lib/writers-ear-server')).loadEarView(roomId, job ?? null, rev ?? null).catch(() => null);
+    return { verdict, reasons, preview, lines: ev?.releaseLines ?? [] };
   },
   // WRITERS_REVIEWER_TOKEN: the Reviewer Agent's shared secret (>= 24 chars). Unset by default = no agent releases.
   reviewerToken: () => process.env.WRITERS_REVIEWER_TOKEN || undefined,
