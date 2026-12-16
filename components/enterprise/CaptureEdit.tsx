@@ -80,25 +80,33 @@ function Field({ label, value, set, save, dirty, busy, placeholder, extra }: { l
 
 /** Quick add: a deadline on the calendar, a new readiness item, or something finished for the log. */
 export function QuickAdd({ edit, busy, today }: { edit: Edit; busy: boolean; today: string }) {
-  const [kind, setKind] = useState<'date' | 'item' | 'log'>('date');
+  const [kind, setKind] = useState<'date' | 'bid' | 'item' | 'log'>('date');
+  const [buyer, setBuyer] = useState('');
+  const [link, setLink] = useState('');
   const [text, setText] = useState('');
   const [date, setDate] = useState('');
   const [end, setEnd] = useState('');
   const [mk, setMk] = useState<'deadline' | 'target' | 'event'>('deadline');
-  const ready = text.trim() && (kind === 'log' || (kind === 'date' ? date : end));
+  const ready = text.trim() && (kind === 'log' || (kind === 'date' || kind === 'bid' ? date : end));
   const go = async () => {
-    const args = kind === 'date' ? { action: 'add_date', text, date, kind: mk } : kind === 'item' ? { action: 'add_item', text, start: date || today, end, status: 'next' } : { action: 'log', text, ...(date ? { date } : {}) };
+    const args = kind === 'bid' ? { action: 'add_bid', text, date, buyer, ...(link ? { link } : {}) } : kind === 'date' ? { action: 'add_date', text, date, kind: mk } : kind === 'item' ? { action: 'add_item', text, start: date || today, end, status: 'next' } : { action: 'log', text, ...(date ? { date } : {}) };
     const r = await edit(args);
-    if (r.ok) { setText(''); setDate(''); setEnd(''); }
+    if (r.ok) { setText(''); setDate(''); setEnd(''); setBuyer(''); setLink(''); }
   };
   return (
     <form className="ce-quick" onSubmit={(e) => { e.preventDefault(); if (ready) void go(); }} data-helix-item="Capture · quick add">
       <div className="ce-seg" role="tablist" aria-label="What to add">
-        {([['date', 'Deadline'], ['item', 'Readiness item'], ['log', 'Log done']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>{l}</button>)}
+        {([['date', 'Deadline'], ['bid', 'Open bid'], ['item', 'Readiness item'], ['log', 'Log done']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>{l}</button>)}
       </div>
       <input className="ce-q-text" value={text} onChange={(e) => setText(e.target.value)} maxLength={200} aria-label="Title"
-        placeholder={kind === 'date' ? 'e.g. Schools vendor form due' : kind === 'item' ? 'e.g. Georgia annual registration' : 'e.g. Called SBA about VetCert'} />
-      {kind === 'date' ? (
+        placeholder={kind === 'bid' ? 'Solicitation title, e.g. County website redesign RFP' : kind === 'date' ? 'e.g. Schools vendor form due' : kind === 'item' ? 'e.g. Georgia annual registration' : 'e.g. Called SBA about VetCert'} />
+      {kind === 'bid' ? (
+        <>
+          <input value={buyer} onChange={(e) => setBuyer(e.target.value)} maxLength={120} aria-label="Buyer" placeholder="Buyer" style={{ flex: '0 1 180px' }} />
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Responses due" title="Responses due" />
+          <input value={link} onChange={(e) => setLink(e.target.value)} maxLength={400} aria-label="Link" placeholder="https://… (optional)" style={{ flex: '0 1 200px' }} />
+        </>
+      ) : kind === 'date' ? (
         <>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" />
           <select value={mk} onChange={(e) => setMk(e.target.value as typeof mk)} aria-label="Kind"><option value="deadline">Deadline</option><option value="target">Target</option><option value="event">Event</option></select>
@@ -110,7 +118,7 @@ export function QuickAdd({ edit, busy, today }: { edit: Edit; busy: boolean; tod
         </>
       ) : <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Done on" title="Done on (today if empty)" />}
       <button className="fg-btn sm primary" disabled={busy || !ready}>Add</button>
-      <span className="ce-hint">or tell Helix: “mark the SAM letter upload done”, “add a deadline Jan 10 for the schools form”</span>
+      <span className="ce-hint">or tell Helix: “mark the SAM letter upload done”, “add a deadline Jan 10 for the schools form”, “pass on the Asthma calculator”, “we’re bidding the county website RFP”</span>
     </form>
   );
 }

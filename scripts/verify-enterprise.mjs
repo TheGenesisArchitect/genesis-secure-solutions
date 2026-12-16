@@ -253,7 +253,7 @@ check((await fetch(`${ORIGIN}/api/console/datacenter`)).status === 401, 'signed-
 // Capture room (2026-12-15): GSS readiness, the capture Gantt over real USAspending re-competes, bid feed status
 await go('/console/enterprise/capture');
 check(await waitFor(`document.querySelectorAll('.cap-card').length >= 9`), `Capture room: readiness cards render (${await ev(`document.querySelectorAll('.cap-card').length`)})`);
-check(await ev(`document.querySelectorAll('.cg-group').length === 5 && document.querySelectorAll('.cg-barr').length >= 8 && !!document.querySelector('.cg-now')`), 'Capture calendar: five item groups, bars and the today line render');
+check(await ev(`document.querySelectorAll('.cg-group').length === 6 && !!document.querySelector('.cg-group[data-group="bids"]') && document.querySelectorAll('.cg-barr').length >= 8 && !!document.querySelector('.cg-now')`), 'Capture calendar: six item groups (Open bids included), bars and the today line render');
 for (const [v, re, min] of [['Day', /day/i, 1], ['Week', /week/i, 7], ['Month', /month/i, 28], ['Quarter', /quarter/i, 12], ['Year', /year/i, 12]]) {
   await ev(`[...document.querySelectorAll('.cg-views button')].find((b) => b.textContent === '${v}')?.click()`); await sleep(250);
   await ev(`document.querySelector('.cg')?.scrollIntoView()`); await sleep(150); await shot(`fg-capture-${v.toLowerCase()}`, 1100);
@@ -303,7 +303,38 @@ if (SCRATCH) {
   check(await waitFor(`/Verify deadline/.test(document.querySelector('.cg')?.innerText || '')`), `Capture edit: a quick-add deadline appears on the calendar (${await ev(`document.querySelector('.ce-flash')?.innerText`)})`);
   await ev(`[...document.querySelectorAll('.ce-flash button')].find((b) => b.textContent === 'Undo')?.click()`);
   check(await waitFor(`!/Verify deadline/.test(document.querySelector('.cg')?.innerText || '')`), 'Capture edit: undoing it removes it');
+  // Bid / Team / Watch / Pass on a feed award from the room, then Pass hides it and Undo brings it back
+  await ev(`document.querySelector('.cg-group[data-group="feed"] .cg-name')?.click()`); await sleep(300);
+  const oppName = await ev(`document.querySelector('.cap-detail h2')?.textContent`);
+  check(await ev(`document.querySelectorAll('.cap-detail .ce-dec button').length === 4 && !!document.querySelector('.cap-detail .ce-kit li')`), `Bids: an award shows Bid / Team / Watch / Pass and what a bid needs (${oppName})`);
+  await ev(`document.querySelector('.cap-detail .ce-dec button[data-d="bid"]').click()`);
+  check(await waitFor(`document.querySelector('.cap-detail .ce-dec button[data-d="bid"]')?.getAttribute('aria-pressed') === 'true' && /Bid/.test(document.querySelector('.ce-flash')?.innerText || '')`), 'Bids: marking Bid records the call');
+  await ev(`[...document.querySelectorAll('.ce-flash button')].find((b) => b.textContent === 'Undo')?.click()`);
+  check(await waitFor(`/Undone/.test(document.querySelector('.ce-flash')?.innerText || '') && document.querySelector('.cap-detail .ce-dec button[data-d="bid"]')?.getAttribute('aria-pressed') === 'false'`), 'Bids: Undo clears the call');
+  const hd = await post('/api/helix/mc', { tool: 'mc_capture', args: { action: 'add_bid', text: 'Verify county website RFP', buyer: 'Verify County', date: 'in 9 days' } });
+  check(hd?.ok && hd.needs_yes && /Verify county website RFP/.test(hd.summary), `Helix: "add an open bid" puts a Yes card up (${hd?.summary ?? hd?.error})`);
+  const hy = await post('/api/helix/mc', { tool: 'mc_confirm', args: { token: hd.token } });
+  await ev(`window.dispatchEvent(new CustomEvent('genovus:capture-changed'))`);
+  check(hy?.ok && await waitFor(`/Verify county website RFP/.test(document.querySelector('.cg-group[data-group="bids"]')?.innerText || '')`), 'Bids: a bid added by Helix shows in Open bids with its due date');
+  const hp = await post('/api/helix/mc', { tool: 'mc_capture', args: { action: 'decide', opp: 'verify county website', decision: 'pass', note: 'verify run' } });
+  check(hp?.ok && /^Pass: Verify county website RFP/.test(hp.summary), `Helix: "pass on it" resolves the bid (${hp?.summary ?? hp?.error})`);
+  const hpy = await post('/api/helix/mc', { tool: 'mc_confirm', args: { token: hp.token } });
+  await ev(`window.dispatchEvent(new CustomEvent('genovus:capture-changed'))`);
+  check(hpy?.ok && await waitFor(`!/Verify county website RFP/.test(document.querySelector('.cg-group[data-group="bids"]')?.innerText || '')`), 'Bids: a passed bid leaves the calendar (Show passed brings it back)');
+  await shot('fg-capture-bids', 1300);
+  await post('/api/helix/mc', { tool: 'mc_undo', args: { token: hpy.undo } });
+  await post('/api/helix/mc', { tool: 'mc_undo', args: { token: hy.undo } });
 } else console.log('  (Capture edit writes skipped: set CAPTURE_BLOB_KEY=capture/govcon-dev.json to test them on a scratch copy)');
+const briefInfo = await ev(`JSON.stringify({ n: document.querySelectorAll('.ce-brief').length, path: location.pathname, head: document.querySelector('.ce-brief header')?.textContent })`);
+check(await ev(`!!document.querySelector('.ce-brief') && /due|waiting|blocked|nothing/i.test(document.querySelector('.ce-brief')?.textContent || '')`), `Capture brief: today's brief heads the room (${briefInfo})`);
+const icsUrl = await ev(`fetch('/api/console/capture').then((r) => r.json()).then((j) => j.ics)`);
+if (icsUrl) {
+  const icsRes = await fetch(icsUrl.replace(/^https?:\/\/[^/]+/, ORIGIN));
+  const icsBody = await icsRes.text();
+  check(icsRes.ok && /text\/calendar/.test(icsRes.headers.get('content-type') || '') && /BEGIN:VCALENDAR[\s\S]*BEGIN:VEVENT/.test(icsBody), `Calendar feed: the subscribe link serves iCalendar (${(icsBody.match(/BEGIN:VEVENT/g) || []).length} events)`);
+} else check(false, 'Calendar feed: the API returns a subscribe link');
+check((await fetch(`${ORIGIN}/api/capture/calendar.ics?k=wrong-token-wrong-token-wrong-tok`)).status === 404, 'Calendar feed: a wrong token is a 404');
+check((await fetch(`${ORIGIN}/api/cron/capture-brief`)).status === 401, 'Brief cron refuses callers without the cron secret');
 check((await fetch(`${ORIGIN}/api/console/capture/edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"args":{"action":"log","text":"x"}}' })).status === 401, 'signed-out Capture edit API returns 401');
 check((await fetch(`${ORIGIN}/api/cron/capture`)).status === 401, 'Capture cron refuses callers without the cron secret');
 check((await fetch(`${ORIGIN}/api/console/capture`)).status === 401, 'signed-out Capture API returns 401');

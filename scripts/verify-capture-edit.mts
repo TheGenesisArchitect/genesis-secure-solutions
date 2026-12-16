@@ -66,5 +66,38 @@ const ua = E.undoCapture(ra, 'c5', who);
 check('undoing a new item removes it', !('error' in ua) && !ua.rec.readiness.some((x) => x.title === 'State annual registration'));
 check('the input record is never changed in place', base.readiness[0].steps![1].done === undefined && base.log.length === 1);
 
+console.log('bids and decisions');
+const opps = [
+  { id: 'u-A1', title: 'Multimedia Production Services', buyer: 'Department Of The Army · Forces Command', incumbent: 'X', award: 'A1', usaspending: '', start: '2029-01-01', end: '2030-09-01', amount: 500000, naics: '512110', vehicle: 'Open market', needs: [], fit: 90, next: '', lane: 'feed', why: ['video and media'] },
+  { id: 'u-A2', title: 'Case Management System Modernization', buyer: 'National Science Foundation', incumbent: 'Y', award: 'A2', usaspending: '', start: '2029-01-01', end: '2030-10-01', amount: 1900000, naics: '541511', vehicle: 'Open market', needs: [], fit: 76, next: '', lane: 'feed', why: ['software development'] },
+] as never as Parameters<typeof E.planCapture>[3];
+const pb = ok(E.planCapture({ action: 'decide', opp: 'multimedia', decision: 'pursue' }, r, T, opps));
+check('"pursue the multimedia one" = Bid on that award', pb?.op.decision === 'bid' && pb.op.opp === 'u-A1' && pb.op.tags?.join() === 'video and media,Department Of The Army', pb);
+r = E.applyCapture(r, pb!.op, who, 'd1', pb!.summary, T).rec;
+check('the decision is stored with who and the learning tags', r.decisions?.['u-A1']?.d === 'bid' && r.decisions['u-A1'].by === 'Operator');
+check('deciding the same again says so', (() => { const p = E.planCapture({ action: 'decide', opp: 'u-A1', decision: 'bid' }, r, T, opps); return !p.ok && /already/.test(p.error); })());
+const pp = ok(E.planCapture({ action: 'decide', opp: 'multimedia', decision: 'pass', note: 'needs a cleared crew' }, r, T, opps))!;
+const rp = E.applyCapture(r, pp.op, who, 'd2', pp.summary, T).rec;
+check('changing the call names the old one', /was Bid/.test(pp.summary) && rp.decisions?.['u-A1']?.d === 'pass');
+const ud = E.undoCapture(rp, 'd2', who);
+check('undo puts the earlier call back', !('error' in ud) && ud.rec.decisions?.['u-A1']?.d === 'bid');
+const ab = ok(E.planCapture({ action: 'add_bid', text: 'County website redesign RFP', buyer: 'Sample County', date: 'Mar 30', link: 'https://example.gov/rfp/12', amount: '$80k' }, r, T))!;
+check('an open bid is planned with its due date', ab?.op.date === '2030-03-30' && ab.op.amount === 80000, ab);
+const rb = E.applyCapture(r, ab.op, who, 'b1', ab.summary, T).rec;
+const bid = rb.bids?.[0];
+check('the bid lands on the board as kind bid, due date set', bid?.kind === 'bid' && bid.due === '2030-03-30' && bid.link === 'https://example.gov/rfp/12');
+const pbd = ok(E.planCapture({ action: 'decide', opp: 'county website', decision: 'bid' }, rb, T, opps))!;
+const rbd = E.applyCapture(rb, pbd.op, who, 'b2', pbd.summary, T).rec;
+check('a hand-added bid can be decided on', rbd.decisions?.[bid!.id]?.d === 'bid');
+check('undoing the bid is refused while a decision on it stands', 'error' in E.undoCapture(rbd, 'b1', who));
+check('a past due date is refused', !E.planCapture({ action: 'add_bid', text: 'Old', date: '2030-03-01' }, r, T).ok);
+
+console.log('learning from calls');
+const more = [{ ...(opps as never as object[])[0], id: 'u-A3', title: 'Training Video Series', why: ['video and media'], fit: 70 }, { ...(opps as never as object[])[1], id: 'u-A4', title: 'Grants Portal', buyer: 'National Science Foundation', why: ['web or portal'], fit: 70 }] as never as Parameters<typeof E.learnFit>[0];
+const lf = E.learnFit(more, { 'u-A1': { d: 'bid', at: '', by: 'x', tags: ['video and media', 'Department Of The Army'] }, 'u-A2': { d: 'pass', at: '', by: 'x', tags: ['software development', 'National Science Foundation'] } });
+check('a lane you bid on leans similar rows up, with the reason', lf[0].fit === 82 && lf[0].fitBase === 70 && /pursued similar/.test(lf[0].why!.at(-1)!), lf[0]);
+check('an agency you passed on leans its rows down', lf[1].fit === 64 && /passed on similar/.test(lf[1].why!.at(-1)!), lf[1]);
+check('no calls, no change', E.learnFit(more, {})[0].fit === 70);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

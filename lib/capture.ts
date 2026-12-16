@@ -18,13 +18,25 @@ export type Opportunity = {
   start: string; end: string; amount: number; naics: string; vehicle: string; needs: string[]; fit: number; next: string;
   /** feed rows only: why it scored, and the raw description from the award */
   why?: string[]; description?: string;
+  /** 'bid' = an open solicitation with a response deadline (SAM.gov, or added by hand / Helix); absent = an award */
+  kind?: 'award' | 'bid'; due?: string; posted?: string; link?: string; source?: 'sam' | 'manual' | 'email'; setAside?: string; notice?: string;
+  /** the incumbent's size and socio-economic flags from the award record (USAspending), when known */
+  incumbentTags?: string[];
+  /** fit before the operator's own Bid / Team / Watch / Pass history adjusted it */
+  fitBase?: number;
 };
+export type DecisionKind = 'bid' | 'team' | 'watch' | 'pass';
+export type Decision = { d: DecisionKind; at: string; by: string; note?: string; title?: string; tags?: string[] };
 export type Milestone = { date: string; title: string; kind: 'deadline' | 'target' | 'event' };
 export type LogEntry = { date: string; what: string };
 export type FeedSource = { source: string; state: 'live' | 'email' | 'needs-key' | 'planned'; note: string };
 export type Capture = {
   updated: string; entity: { name: string; address: string; ga_control: string; ga_formed: string; ga_supplier: string; email: string };
   readiness: Readiness[]; milestones: Milestone[]; lanes: Lane[]; opportunities: Opportunity[]; log: LogEntry[]; feed: FeedSource[];
+  /** the operator's call on each opportunity (by its id): Bid, Team, Watch or Pass */
+  decisions?: Record<string, Decision>;
+  /** open bids added by hand or by Helix (SAM.gov bids come from the daily feed) */
+  bids?: Opportunity[];
 };
 export type Feed = {
   generated_at: string; source: 'usaspending'; query: { naics: string[]; state: string; window: [string, string]; amounts: [number, number] };
@@ -34,6 +46,7 @@ export type Feed = {
 // CAPTURE_BLOB_KEY lets a local run edit a scratch copy (verify-enterprise uses capture/govcon-dev.json), never the live board
 export const CURATED_KEY = process.env.CAPTURE_BLOB_KEY || 'capture/govcon.json';
 export const FEED_KEY = 'capture/usaspending.json';
+export const SAM_KEY = 'capture/sam.json';
 
 /** Contract vehicle from a USAspending generated award id (CONT_AWD_<piid>_<agency>_<parent idv>_<parent agency>). */
 export function vehicleOf(gid: string): string {
@@ -75,6 +88,11 @@ export async function writeCaptureIf(data: unknown, etag: string) {
 /** The operator's calendar date (America/New_York), YYYY-MM-DD: "today" for every edit, whatever the server clock says. */
 export const opToday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 export const loadFeed = () => readJson<Feed>(FEED_KEY);
+export type BidFeed = { generated_at: string; source: 'sam'; state: 'live' | 'needs-key' | 'error'; note: string; scanned: number; kept: number; rows: Opportunity[] };
+export const loadSam = () => readJson<BidFeed>(SAM_KEY);
+export async function saveSam(feed: BidFeed) {
+  await put(SAM_KEY, JSON.stringify(feed), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 0 });
+}
 export async function saveFeed(feed: Feed) {
   await put(FEED_KEY, JSON.stringify(feed), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 0 });
 }

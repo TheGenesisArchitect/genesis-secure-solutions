@@ -5,17 +5,20 @@
 // The board is edited here (CaptureEdit: steps, status, dates, blockers, deadlines, log) or by telling Helix; both use
 // the same engine, every change can be undone for ten minutes, and Helix's changes refresh the room at once.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Capture, Readiness, Opportunity, ReadyState } from '@/lib/capture';
-import { CaptureGantt } from '@/components/enterprise/CaptureGantt';
+import type { Capture, Decision, DecisionKind, Readiness, Opportunity, ReadyState } from '@/lib/capture';
+import { CaptureGantt, DEC } from '@/components/enterprise/CaptureGantt';
+import type { Brief } from '@/lib/capture-brief';
 import { QuickAdd, ReadinessEditor, newEditId, type EditResult } from '@/components/enterprise/CaptureEdit';
 
 const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.slice(0, 4) === '2026' ? undefined : 'numeric', timeZone: 'UTC' });
 const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.round(n / 1e3)}K`);
 const LABEL: Record<ReadyState, string> = { done: 'Done', submitted: 'Submitted', active: 'In progress', blocked: 'Blocked', next: 'Next', later: 'Later', dropped: 'Dropped' };
+const NEED_ITEM: Record<string, string> = { sam: 'sam', vet: 'vet', cmmc: 'cmmc', gsa: 'gsa', cap: 'cap', pp: 'pp', team: 'team' };
+const DEC_HELP: Record<DecisionKind, string> = { bid: 'We pursue it as prime', team: 'We go as a sub to a prime', watch: 'Keep it on the radar', pass: 'Not for us; hides it' };
 const NEED: Record<string, string> = { sam: 'SAM', vet: 'VetCert', cmmc: 'CMMC L1', gsa: 'GSA MAS', cap: 'Capability statement', pp: 'Past performance', team: 'Teaming partner' };
 
 type Change = { id: string; at: string; by: { name: string }; summary: string; undone?: string };
-type Snap = Capture & { live: Opportunity[]; live_at: string | null; rev?: number; history?: Change[] };
+type Snap = Capture & { live: Opportunity[]; live_at: string | null; rev?: number; history?: Change[]; bids: Opportunity[]; decisions: Record<string, Decision>; ics: string | null; brief?: Brief };
 type Sel = { kind: 'r'; item: Readiness } | { kind: 'o'; item: Opportunity } | null;
 type Flash = { ok: boolean; text: string; change?: string; until: number; choices?: string[] } | null;
 const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
@@ -80,6 +83,9 @@ export function CaptureRoom({ present }: { present: boolean }) {
   const sam = R.find((r) => r.id === 'sam');
   const upcoming = c.milestones.filter((m) => m.date >= today).sort((a, b) => a.date.localeCompare(b.date));
   const tracked = [...c.opportunities, ...c.live];
+  const openBids = c.bids ?? [];
+  const decided = Object.values(c.decisions ?? {});
+  const readyFor = (n: string) => R.find((r) => r.id === NEED_ITEM[n]);
   const ladder = tracked.filter((o) => o.end >= today).sort((a, b) => a.end.localeCompare(b.end));
   const history = c.history ?? [];
 
@@ -91,6 +97,14 @@ export function CaptureRoom({ present }: { present: boolean }) {
           {flash.ok && flash.change ? <button type="button" className="fg-btn sm" disabled={busy} onClick={() => undo(flash.change!)}>Undo</button> : null}
           <button type="button" className="ce-x" aria-label="Dismiss" onClick={() => setFlash(null)}>×</button>
         </div>
+      ) : null}
+      {c.brief ? (
+        <section className="fg-instrument ce-brief" data-helix-item="Capture · today's brief" data-helix-facts={`${c.brief.headline}. ${c.brief.sections.filter((x) => x.items.length).map((x) => `${x.title}: ${x.items.join('; ')}`).join('. ')}`}>
+          <header><span className="fg-label">Today · {fmt(c.brief.date)}</span><span className="fg-label">{c.brief.headline}</span></header>
+          <div className="ce-brief-grid">{c.brief.sections.filter((x) => x.items.length).map((x) => (
+            <div key={x.id} data-id={x.id}><span className="fg-label">{x.title}</span><ul>{x.items.slice(0, 5).map((i) => <li key={i}>{i}</li>)}</ul>{x.items.length > 5 ? <small>+{x.items.length - 5} more</small> : null}</div>
+          ))}</div>
+        </section>
       ) : null}
       <div className="dcr-tiles">
         <div className="dcr-tile" data-helix-item="Capture · readiness" data-helix-facts={`${count(['done', 'submitted'])} of ${R.filter((r) => r.state !== 'dropped').length} readiness steps done or submitted; blocked: ${blocked.map((b) => `${b.title} (${b.blocker})`).join('; ') || 'none'}`}>
@@ -108,6 +122,10 @@ export function CaptureRoom({ present }: { present: boolean }) {
         <div className="dcr-tile">
           <span className="fg-label">Re-competes tracked</span><b className="num">{tracked.length}</b>
           <span className="dcr-hint">{c.opportunities.length} curated · {c.live.length} from the daily feed. Next ends {ladder[0] ? `${fmt(ladder[0].end)}: ${ladder[0].title}` : 'n/a'}</span>
+        </div>
+        <div className="dcr-tile" data-helix-item="Capture · open bids" data-helix-facts={`${openBids.length} open bids; decisions: ${decided.filter((d) => d.d === 'bid').length} bid, ${decided.filter((d) => d.d === 'team').length} team, ${decided.filter((d) => d.d === 'watch').length} watch, ${decided.filter((d) => d.d === 'pass').length} pass`}>
+          <span className="fg-label">Open bids</span><b className="num">{openBids.length}</b>
+          <span className="dcr-hint">{decided.filter((d) => d.d === 'bid' || d.d === 'team').length} you&apos;re pursuing · {decided.filter((d) => d.d === 'watch').length} watching · {decided.filter((d) => d.d === 'pass').length} passed{openBids.length ? '' : ' · SAM.gov bids start with the API key'}</span>
         </div>
         <div className="dcr-tile">
           <span className="fg-label">Bid feed</span><b className="num">{c.feed.filter((f) => f.state === 'live' || f.state === 'email').length} of {c.feed.length} on</b>
@@ -131,12 +149,12 @@ export function CaptureRoom({ present }: { present: boolean }) {
 
       <QuickAdd edit={edit} busy={busy} today={today} />
 
-      <CaptureGantt readiness={R} milestones={c.milestones} curated={c.opportunities} live={c.live}
+      <CaptureGantt readiness={R} milestones={c.milestones} curated={c.opportunities} live={c.live} bids={openBids} decisions={c.decisions ?? {}}
         sel={sel ? { kind: sel.kind, id: sel.item.id } : null} onSelect={(x) => setSel(x)} />
 
       {sel ? (
         <section className="fg-instrument cap-detail" aria-live="polite">
-          <header><span className="fg-label">{sel.kind === 'r' ? `Readiness · ${LABEL[sel.item.state]}` : `Re-compete · ${sel.item.why ? 'USAspending feed · ' : ''}${sel.item.lane === 'sub' ? 'team with prime' : 'watch'} · fit ${sel.item.fit}`}</span><button type="button" className="fg-btn sm" onClick={() => setSel(null)}>Close</button></header>
+          <header><span className="fg-label">{sel.kind === 'r' ? `Readiness · ${LABEL[sel.item.state]}` : sel.item.kind === 'bid' ? `Open bid · ${sel.item.source === 'sam' ? 'SAM.gov' : 'added by hand'} · fit ${sel.item.fit}` : `Re-compete · ${sel.item.why ? 'USAspending feed · ' : ''}${sel.item.lane === 'sub' ? 'team with prime' : 'watch'} · fit ${sel.item.fit}`}</span><button type="button" className="fg-btn sm" onClick={() => setSel(null)}>Close</button></header>
           <div className="cap-body">
             {sel.kind === 'r' ? (
               <>
@@ -149,13 +167,28 @@ export function CaptureRoom({ present }: { present: boolean }) {
             ) : (
               <>
                 <h2>{sel.item.title}</h2>
-                <p>{sel.item.buyer} · incumbent {sel.item.incumbent} · {money(sel.item.amount)} · NAICS {sel.item.naics}</p>
-                <p>Current period {fmt(sel.item.start)} to {fmt(sel.item.end)}. {sel.item.vehicle}.</p>
-                <p><b>Needs:</b> {sel.item.needs.map((n) => NEED[n] ?? n).join(' · ')}</p>
+                {(() => { const o = sel.item; const cur = c.decisions?.[o.id]; return (
+                  <div className="ce-dec" role="group" aria-label="Your call">
+                    {(['bid', 'team', 'watch', 'pass'] as DecisionKind[]).map((d) => (
+                      <button key={d} type="button" className={`fg-btn sm ${cur?.d === d ? 'on' : ''}`} data-d={d} aria-pressed={cur?.d === d} disabled={busy || cur?.d === d} title={DEC_HELP[d]}
+                        onClick={() => edit({ action: 'decide', opp: o.id, decision: d })}>{DEC[d]}</button>
+                    ))}
+                    <span className="ce-sub">{cur ? `${DEC[cur.d]} · ${cur.by}, ${new Date(cur.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}${cur.note ? ` · “${cur.note}”` : ''}` : 'Your call: nothing is bid or submitted from here'}</span>
+                  </div>); })()}
+                {sel.item.kind === 'bid' ? (
+                  <p>{sel.item.buyer}{sel.item.notice ? ` · ${sel.item.notice}` : ''}{sel.item.amount ? ` · ${money(sel.item.amount)}` : ''}{sel.item.naics ? ` · NAICS ${sel.item.naics}` : ''}. <b>Responses due {fmt(sel.item.due ?? sel.item.end)}</b> ({Math.max(0, Math.round((Date.parse(`${sel.item.due ?? sel.item.end}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 864e5))} days). {sel.item.vehicle}{sel.item.setAside ? ` · ${sel.item.setAside}` : ''}.</p>
+                ) : (<>
+                <p>{sel.item.buyer} · incumbent {sel.item.incumbent}{sel.item.incumbentTags?.length ? ` (${sel.item.incumbentTags.join(', ')})` : ''} · {money(sel.item.amount)} · NAICS {sel.item.naics}</p>
+                <p>Current period {fmt(sel.item.start)} to {fmt(sel.item.end)}. {sel.item.vehicle}.</p></>)}
+                <div className="ce-kit" data-helix-item={`Bid readiness · ${sel.item.title}`} data-helix-facts={sel.item.needs.map((n) => `${NEED[n] ?? n}: ${readyFor(n) ? LABEL[readyFor(n)!.state] : 'not tracked'}`).join('; ')}>
+                  <span className="fg-label">What a bid needs, and where it stands</span>
+                  <ul>{sel.item.needs.map((n) => { const r = readyFor(n); const ok = r && (r.state === 'done' || r.state === 'submitted'); return (
+                    <li key={n} data-ok={ok ? '1' : r?.state === 'blocked' ? 'x' : '0'}><span aria-hidden>{ok ? '✓' : r?.state === 'blocked' ? '!' : '○'}</span><b>{NEED[n] ?? n}</b><small>{r ? `${LABEL[r.state]}${r.state === 'blocked' && r.blocker ? `: ${r.blocker.slice(0, 80)}` : ok ? '' : ` · by ${fmt(r.end)}`}` : 'not on the readiness board'}</small></li>); })}</ul>
+                </div>
                 {sel.item.why?.length ? <p><b>Why it scored:</b> {sel.item.why.join(' · ')}</p> : null}
                 {sel.item.description && sel.item.description.toUpperCase() !== sel.item.title.toUpperCase() ? <p className="cap-desc">“{sel.item.description}”</p> : null}
                 <p><b>Play:</b> {sel.item.next}</p>
-                <div className="fg-row"><a className="fg-btn" href={sel.item.usaspending} target="_blank" rel="noreferrer">Award {sel.item.award} on USAspending ↗</a></div>
+                <div className="fg-row">{sel.item.kind === 'bid' ? (sel.item.link ? <a className="fg-btn" href={sel.item.link} target="_blank" rel="noreferrer">Open the solicitation ↗</a> : null) : <a className="fg-btn" href={sel.item.usaspending} target="_blank" rel="noreferrer">Award {sel.item.award} on USAspending ↗</a>}</div>
               </>
             )}
           </div>
@@ -165,6 +198,7 @@ export function CaptureRoom({ present }: { present: boolean }) {
       <div className="cap-split ce-three">
         <section className="fg-instrument">
           <header><span className="fg-label">Bid feed</span><span className="fg-label">nothing is bid or submitted without you</span></header>
+          {c.ics ? <div className="ce-ics"><span>Phone calendar: deadlines, finish dates and the bids you&apos;re pursuing.</span><button type="button" className="fg-btn sm" onClick={async () => { await navigator.clipboard.writeText(c.ics!).catch(() => {}); setFlash({ ok: true, text: 'Calendar link copied. On iPhone: Settings → Calendar → Accounts → Add Subscribed Calendar. Google Calendar: Other calendars → From URL.', until: Date.now() + 12000 }); }}>Copy subscribe link</button></div> : null}
           <ul className="cap-feed">{c.feed.map((f) => <li key={f.source} data-s={f.state}><b>{f.source}</b><span className="cap-st" data-s={f.state === 'email' || f.state === 'live' ? 'done' : f.state === 'needs-key' ? 'blocked' : 'next'}>{f.state === 'email' ? 'Email alerts' : f.state === 'needs-key' ? 'Needs API key' : f.state === 'live' ? 'Live' : 'Next build'}</span><p>{f.note}</p></li>)}</ul>
         </section>
         <section className="fg-instrument">

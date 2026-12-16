@@ -17,12 +17,12 @@ type Row = {
 };
 
 // Products, not services we deliver: scored 0 and dropped.
-const RESALE = /\b(LICEN[CS]E|SUBSCRIPTION|RENEWAL|UPS\b|BATTER|HARDWARE|EQUIPMENT|DELL\b|CISCO|HP\b|SERVERS?\b|BRAND NAME|STORAGE ARRAY|LAPTOP|COMPUTERS?\b|MONITORS?\b|PRINTER|CAMERAS?\b|TRANSPORTATION OF|INSTALLATION OF|CABLING|RADIOS?\b|PHONES?\b|TONER|WARRANTY|APPLIANCE|ORACLE|MICROSOFT UNIFIED|SALESFORCE LICENSE|MONETARY COMMITMENT|COMMITMENT\b|LOAD BALANCER|BIG-?IP|FIREWALL|STORAGE\b|CHAT ?GPT|SEAT\b|SEATS\b)/;
+export const RESALE = /\b(LICEN[CS]E|SUBSCRIPTION|RENEWAL|UPS\b|BATTER|HARDWARE|EQUIPMENT|DELL\b|CISCO|HP\b|SERVERS?\b|BRAND NAME|STORAGE ARRAY|LAPTOP|COMPUTERS?\b|MONITORS?\b|PRINTER|CAMERAS?\b|TRANSPORTATION OF|INSTALLATION OF|CABLING|RADIOS?\b|PHONES?\b|TONER|WARRANTY|APPLIANCE|ORACLE|MICROSOFT UNIFIED|SALESFORCE LICENSE|MONETARY COMMITMENT|COMMITMENT\b|LOAD BALANCER|BIG-?IP|FIREWALL|STORAGE\b|CHAT ?GPT|SEAT\b|SEATS\b)/;
 // SBIR Phase III is sole-source to the firm that developed the technology: not competed, so not a capture target.
-const SOLE = /\b(SBIR|STTR|SOLE SOURCE|SOLE-SOURCE|BRAND-NAME)/;
+export const SOLE = /\b(SBIR|STTR|SOLE SOURCE|SOLE-SOURCE|BRAND-NAME)/;
 // Staff augmentation for single scientific/medical roles: not our lane.
-const STAFFING = /\b(TECHNICIAN|SCIENTIST|EPIDEMIOLOG|MEDICAL CODING|NURSE|LABORATORY|BIOINFORMATIC|STATISTICIAN|FELLOW\b)/;
-const SERVICES: { re: RegExp; pts: number; tag: string }[] = [
+export const STAFFING = /\b(TECHNICIAN|SCIENTIST|EPIDEMIOLOG|MEDICAL CODING|NURSE|LABORATORY|BIOINFORMATIC|STATISTICIAN|FELLOW\b)/;
+export const SERVICES: { re: RegExp; pts: number; tag: string }[] = [
   { re: /\b(WEB ?SITE|WEB ?PAGE|PORTAL|WEB APPLICATION|WEB-BASED|ONLINE TOOL|DIGITAL SERVICE)/, pts: 40, tag: 'web or portal' },
   { re: /\b(VIDEO|MULTIMEDIA|AUDIO ?VISUAL|PRODUCTION SERVICES|ANIMATION|GRAPHIC|PHOTOGRAPH|BROADCAST|E-?LEARNING|TRAINING CONTENT)/, pts: 40, tag: 'video and media' },
   { re: /\b(ARTIFICIAL INTELLIGENCE|\bAI\b|MACHINE LEARNING|CHATBOT|AUTOMATION|NATURAL LANGUAGE)/, pts: 38, tag: 'AI and automation' },
@@ -37,8 +37,8 @@ const SERVICES: { re: RegExp; pts: number; tag: string }[] = [
 
 const monthsBetween = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / (30.44 * 86_400_000);
 const iso = (d: Date) => d.toISOString().slice(0, 10);
-const title = (s: string) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(It|Ai|Va|Dhs|Cdc|Epa|Gsa|Ga|Us|Usa|Dod|Hhs|Irs|Fbi|Faa|Nasa|Edr|Ecm|Eit|Cms|Visn)\b/g, (m) => m.toUpperCase());
-const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+export const title = (s: string) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(It|Ai|Va|Dhs|Cdc|Epa|Gsa|Ga|Us|Usa|Dod|Hhs|Irs|Fbi|Faa|Nasa|Edr|Ecm|Eit|Cms|Visn)\b/g, (m) => m.toUpperCase());
+export const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 export function scoreAward(r: Row, today: string): Opportunity | null {
   const d = (r.Description ?? '').toUpperCase();
@@ -93,9 +93,40 @@ export async function buildUsaspendingFeed(now = new Date(), keep = 40): Promise
   const seen = new Set<string>();
   const scored = inWindow.map((r) => scoreAward(r, today)).filter((o): o is Opportunity => !!o && !seen.has(o.award) && !!seen.add(o.award));
   scored.sort((a, b) => b.fit - a.fit || a.end.localeCompare(b.end));
+  // who holds it now: a small or veteran-owned incumbent usually means the re-compete is set aside for firms like GSS
+  await enrichIncumbents(scored.slice(0, keep), rows);
+  scored.sort((a, b) => b.fit - a.fit || a.end.localeCompare(b.end));
   return {
     generated_at: now.toISOString(), source: 'usaspending',
     query: { naics: FEED_NAICS, state: 'GA', window: [today, until], amounts: AMOUNTS },
     scanned: rows.length, in_window: inWindow.length, kept: Math.min(keep, scored.length), rows: scored.slice(0, keep),
   };
+}
+
+const CAT: [string, string][] = [['service_disabled_veteran_owned_business', 'SDVOSB'], ['veteran_owned_business', 'veteran-owned'], ['8a_program_participant', '8(a)'],
+  ['woman_owned_business', 'woman-owned'], ['historically_underutilized_business_firm', 'HUBZone'], ['small_business', 'small'], ['other_than_small_business', 'large']];
+/** Incumbent flags from each award record; small / SDVOSB / 8(a) incumbents add fit (set-aside likely), large ones note full and open. */
+async function enrichIncumbents(opps: Opportunity[], rows: Row[]) {
+  const gid = new Map(rows.map((r) => [r['Award ID'], r.generated_internal_id]));
+  let i = 0;
+  const work = async () => {
+    while (i < opps.length) {
+      const o = opps[i++];
+      const id = gid.get(o.award); if (!id) continue;
+      try {
+        const res = await fetch(`https://api.usaspending.gov/api/v2/awards/${encodeURIComponent(id)}/`, { signal: AbortSignal.timeout(15_000) });
+        if (!res.ok) continue;
+        const j = (await res.json()) as { recipient?: { business_categories?: string[] } };
+        const cats = j.recipient?.business_categories ?? [];
+        const tags = CAT.filter(([k]) => cats.includes(k)).map(([, v]) => v);
+        if (!tags.length) continue;
+        o.incumbentTags = tags;
+        const small = tags.some((t) => ['small', 'SDVOSB', '8(a)', 'HUBZone', 'woman-owned'].includes(t));
+        if (tags.includes('SDVOSB')) { o.fit = Math.min(100, o.fit + 10); o.why = [...(o.why ?? []), 'SDVOSB incumbent: SDVOSB set-aside likely'] ; }
+        else if (small) { o.fit = Math.min(100, o.fit + 6); o.why = [...(o.why ?? []), `small incumbent (${tags.join(', ')}): set-aside likely`]; }
+        else if (tags.includes('large')) o.why = [...(o.why ?? []), 'large incumbent: likely full and open'];
+      } catch { /* enrichment is best effort */ }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, work));
 }

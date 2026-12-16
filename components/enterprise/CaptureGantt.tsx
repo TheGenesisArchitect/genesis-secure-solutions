@@ -1,10 +1,10 @@
 'use client';
 // Capture Gantt as a calendar: Day / Week / Month / Quarter / Year views with previous / today / next, a two-tier time
 // scale sized to the view (days, weeks or months), weekend shading at day scale and a today line. The item column is
-// sticky and grouped (Dates & deadlines, Readiness, Re-compete watch, Team with primes, USAspending feed); each group
+// sticky and grouped (Dates & deadlines, Open bids, Readiness, Re-compete watch, Team with primes, USAspending feed); each group
 // collapses, shows what is in view, and each item carries a status dot, a title and one line of detail.
 import { useEffect, useMemo, useState } from 'react';
-import type { Milestone, Opportunity, Readiness, ReadyState } from '@/lib/capture';
+import type { Decision, DecisionKind, Milestone, Opportunity, Readiness, ReadyState } from '@/lib/capture';
 
 export type View = 'day' | 'week' | 'month' | 'quarter' | 'year';
 const VIEWS: { id: View; label: string; key: string }[] = [
@@ -22,6 +22,8 @@ const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.
 const STATE: Record<ReadyState, string> = { done: 'Done', submitted: 'Submitted', active: 'In progress', blocked: 'Blocked', next: 'Next', later: 'Later', dropped: 'Dropped' };
 const ORDER: ReadyState[] = ['blocked', 'active', 'next', 'submitted', 'done', 'later', 'dropped'];
 const KIND: Record<Milestone['kind'], string> = { deadline: 'Deadline', target: 'Target', event: 'Done' };
+export const DEC: Record<DecisionKind, string> = { bid: 'Bid', team: 'Team', watch: 'Watch', pass: 'Pass' };
+const DEC_RANK: Record<string, number> = { bid: 0, team: 1, watch: 2, none: 3, pass: 4 };
 
 /** The calendar period containing `anchor` for a view: [start, end) in UTC ms. */
 export function period(view: View, anchor: number): [number, number] {
@@ -69,10 +71,10 @@ type Row =
 type Group = { id: string; name: string; note: string; rows: Row[]; more?: { shown: number; total: number } };
 
 const span = (row: Row): [number, number] =>
-  row.k === 'ms' ? [ms(row.m.date), ms(row.m.date) + DAY] : row.k === 'r' ? [ms(row.r.start), ms(row.r.end) + DAY] : [ms(row.o.start), ms(row.o.end) + DAY];
+  row.k === 'ms' ? [ms(row.m.date), ms(row.m.date) + DAY] : row.k === 'r' ? [ms(row.r.start), ms(row.r.end) + DAY] : [ms(row.o.posted ?? row.o.start), ms(row.o.due ?? row.o.end) + DAY];
 
-export function CaptureGantt({ readiness, milestones, curated, live, sel, onSelect }: {
-  readiness: Readiness[]; milestones: Milestone[]; curated: Opportunity[]; live: Opportunity[];
+export function CaptureGantt({ readiness, milestones, curated, live, bids = [], decisions = {}, sel, onSelect }: {
+  readiness: Readiness[]; milestones: Milestone[]; curated: Opportunity[]; live: Opportunity[]; bids?: Opportunity[]; decisions?: Record<string, Decision>;
   sel: { kind: 'r' | 'o'; id: string } | null; onSelect: (row: { kind: 'r'; item: Readiness } | { kind: 'o'; item: Opportunity }) => void;
 }) {
   const today = useMemo(() => { const n = new Date(); return utc(n.getFullYear(), n.getMonth(), n.getDate()); }, []);
@@ -81,6 +83,7 @@ export function CaptureGantt({ readiness, milestones, curated, live, sel, onSele
   const [inViewOnly, setInViewOnly] = useState(true);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [allFeed, setAllFeed] = useState(false);
+  const [showPassed, setShowPassed] = useState(false);
 
   useEffect(() => {   // remember the operator's view between visits
     const v = localStorage.getItem('capture.view') as View | null;
@@ -96,13 +99,19 @@ export function CaptureGantt({ readiness, milestones, curated, live, sel, onSele
   const at = (t: number) => Math.min(100, Math.max(0, ((t - S) / (E - S)) * 100));
   const inWin = (row: Row) => { const [s, e] = span(row); return s < E && e > S; };
 
-  const feedRows = [...live].sort((a, b) => b.fit - a.fit);
+  const dk = (o: Opportunity) => decisions[o.id]?.d ?? 'none';
+  const keep = (o: Opportunity) => showPassed || dk(o) !== 'pass';
+  // decided Bid / Team first, then Watch, then undecided by fit; passed ones only on request
+  const byCall = (a: Opportunity, b: Opportunity) => DEC_RANK[dk(a)] - DEC_RANK[dk(b)];
+  const passed = [...curated, ...live, ...bids].filter((o) => dk(o) === 'pass').length;
+  const feedRows = live.filter(keep).sort((a, b) => byCall(a, b) || b.fit - a.fit);
   const feedShown = allFeed ? feedRows : feedRows.slice(0, 12);
   const groups: Group[] = [
     { id: 'dates', name: 'Dates & deadlines', note: 'Filing deadlines, targets and finished events', rows: [...milestones].sort((a, b) => a.date.localeCompare(b.date)).map((m) => ({ k: 'ms', id: `ms-${m.date}-${m.title}`, m })) },
+    { id: 'bids', name: 'Open bids', note: bids.length ? 'Open solicitations, by your call then fit; ◆ marks the response due date' : 'SAM.gov bids arrive daily once the API key is added; add one by hand or tell Helix', rows: bids.filter(keep).sort((a, b) => byCall(a, b) || b.fit - a.fit || (a.due ?? '').localeCompare(b.due ?? '')).map((o) => ({ k: 'o', id: o.id, o })) },
     { id: 'ready', name: 'Readiness', note: 'Registrations and certifications, most urgent first', rows: readiness.filter((r) => r.state !== 'dropped').sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.start.localeCompare(b.start)).map((r) => ({ k: 'r', id: r.id, r })) },
-    { id: 'real', name: 'Re-compete watch', note: 'Real awards sized for GSS, by end date', rows: curated.filter((o) => o.lane === 'real').sort((a, b) => a.end.localeCompare(b.end)).map((o) => ({ k: 'o', id: o.id, o })) },
-    { id: 'sub', name: 'Team with primes', note: 'Large awards: subcontract with the incumbent or challenger', rows: curated.filter((o) => o.lane === 'sub').sort((a, b) => a.end.localeCompare(b.end)).map((o) => ({ k: 'o', id: o.id, o })) },
+    { id: 'real', name: 'Re-compete watch', note: 'Real awards sized for GSS, by end date', rows: curated.filter((o) => o.lane === 'real' && keep(o)).sort((a, b) => byCall(a, b) || a.end.localeCompare(b.end)).map((o) => ({ k: 'o', id: o.id, o })) },
+    { id: 'sub', name: 'Team with primes', note: 'Large awards: subcontract with the incumbent or challenger', rows: curated.filter((o) => o.lane === 'sub' && keep(o)).sort((a, b) => byCall(a, b) || a.end.localeCompare(b.end)).map((o) => ({ k: 'o', id: o.id, o })) },
     { id: 'feed', name: 'USAspending feed', note: 'Daily scan of Georgia IT awards, best fit first', rows: feedShown.map((o) => ({ k: 'o', id: o.id, o })), more: { shown: feedShown.length, total: feedRows.length } },
   ];
 
@@ -130,6 +139,7 @@ export function CaptureGantt({ readiness, milestones, curated, live, sel, onSele
           <h3 className="cg-title" aria-live="polite">{title(view, win)}</h3>
         </div>
         <label className="cg-toggle"><input type="checkbox" checked={inViewOnly} onChange={(e) => setInViewOnly(e.target.checked)} /> Only items in this {view}</label>
+        {passed ? <label className="cg-toggle"><input type="checkbox" checked={showPassed} onChange={(e) => setShowPassed(e.target.checked)} /> Show {passed} passed</label> : null}
       </header>
 
       <div className="cg-scroll fg-well" role="table" aria-label={`Capture calendar, ${title(view, win)}`} data-view={view}>
@@ -162,7 +172,7 @@ export function CaptureGantt({ readiness, milestones, curated, live, sel, onSele
                   </div>
                   <div className="cg-time" role="cell">{g.more && g.more.total > 12 && open ? <button type="button" className="fg-btn sm cg-more" onClick={() => setAllFeed((x) => !x)}>{allFeed ? 'Top 12' : `All ${g.more.total}`}</button> : null}</div>
                 </div>
-                {open ? (visible.length ? visible.map((row) => <GRow key={row.id} row={row} at={at} S={S} E={E} view={view} sel={sel} onSelect={onSelect} />)
+                {open ? (visible.length ? visible.map((row) => <GRow key={row.id} row={row} at={at} S={S} E={E} view={view} sel={sel} onSelect={onSelect} call={row.k === 'o' ? decisions[row.o.id]?.d : undefined} />)
                   : <div className="cg-row cg-empty" role="row"><div className="cg-item" role="cell">Nothing in this {view}.</div><div className="cg-time" role="cell" /></div>) : null}
               </div>
             );
@@ -170,7 +180,7 @@ export function CaptureGantt({ readiness, milestones, curated, live, sel, onSele
         </div>
       </div>
       <footer className="cg-legend" aria-label="Legend">
-        <span><i data-s="blocked" />Blocked</span><span><i data-s="active" />In progress</span><span><i data-s="next" />Next</span><span><i data-s="done" />Done / submitted</span><span><i data-s="later" />Later</span><span><i data-s="award" />Current award period</span>
+        <span><i data-s="blocked" />Blocked</span><span><i data-s="active" />In progress</span><span><i data-s="next" />Next</span><span><i data-s="done" />Done / submitted</span><span><i data-s="later" />Later</span><span><i data-s="award" />Current award period</span><span><i data-s="bid" />Open bid</span><span><i data-s="call-bid" />Your call: Bid / Team</span>
         <span><em className="cg-dia" data-k="deadline" />Deadline</span><span><em className="cg-dia" data-k="target" />Target</span><span><em className="cg-dia" data-k="recompete" />Re-compete</span>
         <span className="cg-keys">Keys: D W M Q Y views · ← → move · T today</span>
       </footer>
@@ -178,23 +188,26 @@ export function CaptureGantt({ readiness, milestones, curated, live, sel, onSele
   );
 }
 
-function GRow({ row, at, S, E, view, sel, onSelect }: {
-  row: Row; at: (t: number) => number; S: number; E: number; view: View;
+function GRow({ row, at, S, E, view, sel, onSelect, call }: {
+  row: Row; at: (t: number) => number; S: number; E: number; view: View; call?: DecisionKind;
   sel: { kind: 'r' | 'o'; id: string } | null; onSelect: (row: { kind: 'r'; item: Readiness } | { kind: 'o'; item: Opportunity }) => void;
 }) {
   const [s, e] = span(row);
   const before = e <= S, after = s >= E;
   const click = row.k === 'r' ? () => onSelect({ kind: 'r', item: row.r }) : row.k === 'o' ? () => onSelect({ kind: 'o', item: row.o }) : undefined;
   const selected = !!sel && ((row.k === 'r' && sel.kind === 'r' && sel.id === row.r.id) || (row.k === 'o' && sel.kind === 'o' && sel.id === row.o.id));
-  const state = row.k === 'r' ? row.r.state : row.k === 'o' ? 'award' : row.m.kind;
+  const bid = row.k === 'o' && row.o.kind === 'bid';
+  const state = row.k === 'r' ? row.r.state : row.k === 'o' ? (call ? `call-${call}` : bid ? 'bid' : 'award') : row.m.kind;
+  const end = row.k === 'o' ? (row.o.due ?? row.o.end) : '';
   const name = row.k === 'r' ? row.r.title : row.k === 'o' ? row.o.title : row.m.title;
   const meta = row.k === 'r'
     ? [STATE[row.r.state], row.r.needsSam ? 'needs SAM' : '', row.r.done ? `done ${short(row.r.done)}` : `${short(row.r.start)} → ${short(row.r.end)}`, row.r.steps?.some((x) => !x.done && x.who === 'operator') ? 'action for you' : ''].filter(Boolean).join(' · ')
-    : row.k === 'o' ? `${row.o.buyer} · ${money(row.o.amount)} · fit ${row.o.fit} · ends ${short(row.o.end)}`
+    : row.k === 'o' ? [call ? DEC[call] : '', row.o.buyer.split(' · ')[0], row.o.amount ? money(row.o.amount) : '', `fit ${row.o.fit}`, bid ? `due ${short(end)}` : `ends ${short(row.o.end)}`, row.o.setAside ?? ''].filter(Boolean).join(' · ')
     : `${KIND[row.m.kind]} · ${short(row.m.date)}`;
-  const facts = row.k === 'r' ? `${row.r.title}: ${meta}${row.r.blocker ? `; blocker: ${row.r.blocker}` : ''}` : row.k === 'o' ? `${row.o.title}: ${row.o.buyer}, incumbent ${row.o.incumbent}, ${money(row.o.amount)}, fit ${row.o.fit}, period ends ${row.o.end}; ${row.o.vehicle}` : `${row.m.title}: ${meta}`;
+  const facts = row.k === 'r' ? `${row.r.title}: ${meta}${row.r.blocker ? `; blocker: ${row.r.blocker}` : ''}` : row.k === 'o' ? (bid ? `Open bid ${row.o.title}: ${row.o.buyer}, responses due ${end}, fit ${row.o.fit}${row.o.setAside ? `, ${row.o.setAside}` : ''}; your call: ${call ? DEC[call] : 'undecided'}` : `${row.o.title}: ${row.o.buyer}, incumbent ${row.o.incumbent}${row.o.incumbentTags?.length ? ` (${row.o.incumbentTags.join(', ')})` : ''}, ${money(row.o.amount)}, fit ${row.o.fit}, period ends ${row.o.end}; ${row.o.vehicle}; your call: ${call ? DEC[call] : 'undecided'}`) : `${row.m.title}: ${meta}`;
   const L = at(s), R = at(e), W = Math.max(R - L, 0);
-  const label = row.k === 'ms' ? '' : view === 'day' ? (row.k === 'r' ? `${STATE[row.r.state]} · ${short(row.r.start)} → ${short(row.r.end)}` : `Award period ${short(row.o.start)} → ${short(row.o.end)}`) : W > 22 ? (s < S ? `→ ${short(row.k === 'r' ? row.r.end : row.o.end)}` : short(row.k === 'r' ? row.r.end : row.o.end)) : '';
+  const fin = row.k === 'r' ? row.r.end : end;
+  const label = row.k === 'ms' ? '' : view === 'day' ? (row.k === 'r' ? `${STATE[row.r.state]} · ${short(row.r.start)} → ${short(row.r.end)}` : bid ? `Open · responses due ${short(end)}` : `Award period ${short(row.o.start)} → ${short(row.o.end)}`) : W > 22 ? `${s < S ? '→ ' : ''}${bid ? 'due ' : ''}${short(fin)}` : '';
   return (
     <div className="cg-row" role="row" aria-selected={click ? selected : undefined} data-click={click ? '1' : undefined} onClick={click}
       data-helix-item={`Capture · ${name}`} data-helix-facts={facts}>
@@ -210,8 +223,8 @@ function GRow({ row, at, S, E, view, sel, onSelect }: {
           : after ? <span className="cg-off right">{row.k === 'ms' ? short(row.m.date) : `starts ${short(row.k === 'r' ? row.r.start : row.o.start)}`} →</span>
           : row.k === 'ms' ? <em className="cg-dia" data-k={row.m.kind} style={{ left: `${view === 'day' ? 50 : at(s + DAY / 2)}%` }} title={`${KIND[row.m.kind]}: ${short(row.m.date)}`} />
           : <>
-              <span className="cg-barr" data-s={state} data-cut={`${s < S ? 'l' : ''}${e > E ? 'r' : ''}`} style={{ left: `${L}%`, width: `${Math.max(W, 0.6)}%` }} title={`${short(row.k === 'r' ? row.r.start : row.o.start)} → ${short(row.k === 'r' ? row.r.end : row.o.end)}`}>{label ? <span>{label}</span> : null}</span>
-              {row.k === 'o' && e > S && e <= E ? <em className="cg-dia" data-k="recompete" style={{ left: `${at(e - DAY / 2)}%` }} title={`Re-compete: period ends ${short(row.o.end)}`} /> : null}
+              <span className="cg-barr" data-s={state} data-cut={`${s < S ? 'l' : ''}${e > E ? 'r' : ''}`} style={{ left: `${L}%`, width: `${Math.max(W, 0.6)}%` }} title={`${short(row.k === 'r' ? row.r.start : row.o.posted ?? row.o.start)} → ${short(fin)}`}>{label ? <span>{label}</span> : null}</span>
+              {row.k === 'o' && e > S && e <= E ? <em className="cg-dia" data-k={bid ? 'deadline' : 'recompete'} style={{ left: `${at(e - DAY / 2)}%` }} title={bid ? `Responses due ${short(end)}` : `Re-compete: period ends ${short(row.o.end)}`} /> : null}
             </>}
       </div>
     </div>
