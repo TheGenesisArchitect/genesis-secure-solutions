@@ -85,7 +85,8 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
   const mc = async (tool: 'mc_confirm' | 'mc_undo', token: string) => {
     setDone((s) => new Set(s).add(token));
     const r = await fetch('/api/helix/mc', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool, args: { token } }) }).then((x) => x.json()).catch(() => ({ ok: false, error: 'Mission Control didn’t answer.' }));
-    toast(r.ok ? { ok: tool === 'mc_undo' ? 'Undone.' : 'Recorded for Mission Control.' } : { err: r.error ?? 'That didn’t work.' });
+    toast(r.ok ? { ok: tool === 'mc_undo' ? 'Undone.' : r.capture ? 'Capture board updated.' : 'Recorded for Mission Control.' } : { err: r.error ?? 'That didn’t work.' });
+    if (r.ok && r.capture) window.dispatchEvent(new CustomEvent('genovus:capture-changed'));
     setTurns((t) => [...t, { role: 'helix', page, text: r.ok ? (tool === 'mc_undo' ? r.done : `Done: ${r.done}`) : (r.error ?? 'That didn’t work.'), mcUndo: r.ok && r.undo ? { token: r.undo, until: r.undo_until } : undefined }]);
   };
   const keep = async (m: Memory) => { const r = await rememberEnterprise({ ...m, source: 'conversation' }); toast(r); if (r.ok) setKept((s) => new Set(s).add(m.text)); };
@@ -119,7 +120,7 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
             {t.mcAct && !done.has(t.mcAct.token) ? (
               <div className="helix-card draft"><span><b>Shall I?</b> <span className="muted" style={{ fontSize: 12 }}>Mission Control</span><br />{t.mcAct.summary}</span>
                 <span className="row" style={{ gap: 6 }}>
-                  <button className="btn small primary" type="button" disabled={busy} onClick={() => mc('mc_confirm', t.mcAct!.token)}>Yes, record it</button>
+                  <button className="btn small primary" type="button" disabled={busy} onClick={() => mc('mc_confirm', t.mcAct!.token)}>{t.mcAct!.token.startsWith('cap.') ? 'Yes, update the board' : 'Yes, record it'}</button>
                   <button className="btn small" type="button" onClick={() => setDone((s) => new Set(s).add(t.mcAct!.token))}>No</button>
                 </span>
               </div>

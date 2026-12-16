@@ -31,7 +31,8 @@ export type Feed = {
   scanned: number; in_window: number; kept: number; rows: Opportunity[];
 };
 
-export const CURATED_KEY = 'capture/govcon.json';
+// CAPTURE_BLOB_KEY lets a local run edit a scratch copy (verify-enterprise uses capture/govcon-dev.json), never the live board
+export const CURATED_KEY = process.env.CAPTURE_BLOB_KEY || 'capture/govcon.json';
 export const FEED_KEY = 'capture/usaspending.json';
 
 /** Contract vehicle from a USAspending generated award id (CONT_AWD_<piid>_<agency>_<parent idv>_<parent agency>). */
@@ -58,6 +59,21 @@ async function readJson<T>(key: string): Promise<T | null> {
 }
 
 export const loadCapture = () => readJson<Capture>(CURATED_KEY);
+
+/** The curated record with its ETag, for edits written back with optimistic concurrency (ifMatch). */
+export async function readCaptureTagged<T = Capture>(): Promise<{ data: T; etag: string } | null> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return null;
+  const res = await get(CURATED_KEY, { access: 'private', useCache: false });
+  if (!res || res.statusCode !== 200 || !res.stream) return null;
+  // get() reports a weak ETag (W/"…"); conditional writes need the strong form
+  return { data: JSON.parse(await new Response(res.stream).text()) as T, etag: res.blob.etag.replace(/^W\//, "") };
+}
+export async function writeCaptureIf(data: unknown, etag: string) {
+  await put(CURATED_KEY, JSON.stringify(data), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 0, ifMatch: etag });
+}
+
+/** The operator's calendar date (America/New_York), YYYY-MM-DD: "today" for every edit, whatever the server clock says. */
+export const opToday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 export const loadFeed = () => readJson<Feed>(FEED_KEY);
 export async function saveFeed(feed: Feed) {
   await put(FEED_KEY, JSON.stringify(feed), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 0 });

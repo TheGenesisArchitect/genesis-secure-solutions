@@ -287,6 +287,7 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
         window.dispatchEvent(new CustomEvent('genovus:helix-dock', { detail: { state: 'open' } }));
       }
       if (r.ok && name === 'mc_confirm') thread.setTurns((t) => [...t.map((x) => (x.mcAct?.token === args.token ? { ...x, mcAct: undefined } : x)), { role: 'helix', text: `Done: ${r.done}`, page: pageRef.current, mcUndo: r.undo ? { token: r.undo, until: r.undo_until } : undefined }]);
+      if (r.ok && r.capture) window.dispatchEvent(new CustomEvent('genovus:capture-changed'));
       if (r.ok && name === 'mc_undo') thread.setTurns((t) => [...t.map((x) => (x.mcUndo?.token === args.token ? { ...x, mcUndo: undefined } : x)), { role: 'helix', text: r.done, page: pageRef.current }]);
       return r;
     }

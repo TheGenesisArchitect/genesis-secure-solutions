@@ -6,6 +6,8 @@ import { get, list, put } from '@vercel/blob';
 import { loadMission, missionConfigured, type MissionState } from '@/lib/mission';
 import { loadRegistry } from '@/lib/client-workspace-server';
 import { helixFiles } from '@/lib/asset-files';
+import { captureConfirm, capturePropose, captureRead, captureUndo } from '@/lib/capture-server';
+import { isCaptureToken } from '@/lib/helix-capture-tools';
 import { confirmWrite, draftOrderId, findProject, inboxPath, mcSigningReady, planWrite, signWrite, undoItem, type InboxItem, type McCtx } from '@/lib/helix-mc-tools';
 
 export type McWho = { id: string; name: string; role: string };
@@ -125,6 +127,10 @@ export async function mcUndo(token: string, who: McWho): Promise<McResult> {
 
 /** One entry point for the voice route and the typed loop. */
 export async function runMc(tool: string, args: Record<string, unknown>, who: McWho): Promise<McResult> {
+  // The Capture room (government contracting) rides the same Yes / Undo lane; its tokens start "cap."
+  if (tool === 'mc_capture_status') return captureRead(args);
+  if (tool === 'mc_capture') return capturePropose(args, who);
+  if ((tool === 'mc_confirm' || tool === 'mc_undo') && isCaptureToken(args.token)) return tool === 'mc_confirm' ? captureConfirm(String(args.token), who) : captureUndo(String(args.token), who);
   if (tool === 'mc_status' || tool === 'mc_waiting' || tool === 'mc_files') return mcRead(tool, args);
   if (tool === 'mc_confirm') return mcConfirm(String(args.token ?? ''), who);
   if (tool === 'mc_undo') return mcUndo(String(args.token ?? ''), who);

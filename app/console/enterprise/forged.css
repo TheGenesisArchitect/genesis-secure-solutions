@@ -621,6 +621,49 @@ b.cap-st{font-size:22px;letter-spacing:0;text-transform:none}
 .cap-split{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media (max-width:900px){.cap-split{grid-template-columns:1fr}}
 
+/* Capture editing: in-place controls, quick add, undo flash, change history */
+.cap-split.ce-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media (max-width:1200px){.cap-split.ce-three{grid-template-columns:1fr 1fr}.cap-split.ce-three>:first-child{grid-column:1/-1}}
+@media (max-width:900px){.cap-split.ce-three{grid-template-columns:1fr}}
+.ce input,.ce select,.ce-quick input,.ce-quick select{box-sizing:border-box;min-height:36px;padding:6px 9px;border:1px solid #4a565f;border-radius:4px;background:#0d1317;color:var(--text);font:13px var(--body,Inter,system-ui);min-width:0;color-scheme:dark}
+.ce input:focus,.ce select:focus,.ce-quick input:focus,.ce-quick select:focus{outline:2px solid #c6906080;border-color:#c69060}
+.ce{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--fline);padding-top:10px}
+.ce[data-busy="1"]{opacity:.75}
+.ce-h{display:flex;align-items:baseline;gap:10px}.ce-sub{font-size:12px;color:var(--muted)}
+.ce-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.ce-steps li{display:flex;align-items:center;gap:10px;font-size:13px;padding:4px 6px;border-radius:4px}
+.ce-steps li:hover{background:#ffffff08}
+.ce-steps li[data-done="1"] .ce-t{color:var(--muted);text-decoration:line-through;text-decoration-color:#a7b4bf66}
+.ce-tick{all:unset;box-sizing:border-box;flex:none;width:22px;height:22px;border:1.5px solid #75828a;border-radius:4px;display:grid;place-items:center;cursor:pointer;color:#0b1014;font:700 13px/1 var(--body,Inter,system-ui);background:#0d1317}
+.ce-tick:hover{border-color:var(--healthy)}.ce-tick[aria-pressed="true"]{background:var(--healthy);border-color:var(--healthy)}
+.ce-tick:focus-visible{outline:2px solid #c69060;outline-offset:2px}.ce-tick:disabled{cursor:progress}
+.ce-t em{font-style:normal;font:600 10px var(--mono,ui-monospace,monospace);color:var(--amber);border:1px solid var(--amber);border-radius:3px;padding:0 4px;margin-left:8px}
+.ce-steps small{margin-left:auto;color:var(--muted);font:11px var(--mono,ui-monospace,monospace)}
+.ce-add,.ce-field{display:flex;align-items:center;gap:8px}
+.ce-add input:not([type=checkbox]),.ce-field input{flex:1}
+.ce-chk{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}
+.ce-field .fg-label{width:86px;flex:none}
+.ce-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px;align-items:end}
+.ce-grid label{display:flex;flex-direction:column;gap:4px}
+@media (max-width:700px){.ce-grid{grid-template-columns:1fr 1fr}.ce-field{flex-wrap:wrap}.ce-field .fg-label{width:100%}}
+.ce-quick{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--fline);border-radius:6px;background:#10171c}
+.ce-q-text{flex:1 1 260px}
+.ce-seg{display:inline-flex;border:1px solid #4a565f;border-radius:4px;overflow:hidden}
+.ce-seg button{all:unset;cursor:pointer;padding:7px 11px;font-size:12px;color:var(--muted);border-right:1px solid #4a565f}
+.ce-seg button:last-child{border-right:0}.ce-seg button[aria-selected="true"]{background:#392b21;color:#ffe0bf}
+.ce-seg button:focus-visible{outline:2px solid #c69060;outline-offset:-2px}
+.ce-hint{flex-basis:100%;font-size:11.5px;color:var(--muted)}
+.ce-flash{position:sticky;top:8px;z-index:6;display:flex;align-items:center;gap:12px;padding:8px 10px 8px 14px;border:1px solid var(--healthy);border-left-width:3px;border-radius:6px;background:#0f1d18;color:var(--text);font-size:13px;box-shadow:0 6px 18px #0009}
+.ce-flash[data-ok="0"]{border-color:var(--failure);background:#21130f}
+.ce-flash span{flex:1;min-width:0}
+.ce-x{all:unset;cursor:pointer;color:var(--muted);font-size:18px;padding:0 4px}
+.ce-hist{list-style:none;margin:0;padding:0 8px 8px;display:flex;flex-direction:column;gap:8px}
+.ce-hist li{display:flex;flex-direction:column;gap:2px;font-size:13px}
+.ce-hist small{color:var(--muted);font:11px var(--mono,ui-monospace,monospace)}
+.ce-hist li[data-undone="1"]{color:var(--muted);text-decoration:line-through}
+.ce-hist em{font-style:normal;font-size:11px;color:var(--warning);text-decoration:none}
+.ce-empty{padding:0 12px 12px;font-size:12.5px;color:var(--muted)}
+
 /* Capture calendar (Day / Week / Month / Quarter / Year Gantt) */
 .cg{--item:316px;--s:var(--titanium)}
 .cg [data-s="done"],.cg [data-s="submitted"],.cg [data-s="event"]{--s:var(--healthy)}

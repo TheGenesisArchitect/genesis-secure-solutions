@@ -17,6 +17,7 @@ import { studioActRules } from '@/lib/helix-act-tools';
 import { studioAction } from '@/lib/helix-studio-act';
 import { deskNamed } from '@/lib/desk';
 import { MC_READS, MC_WRITES, mcRules } from '@/lib/helix-mc-tools';
+import { captureRules } from '@/lib/helix-capture-tools';
 import { runMc } from '@/lib/helix-mc';
 import { after } from 'next/server';
 
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
     const brief = await enterpriseBrief(supabase, { money: canSeeMoney(viewer.staff.role) });
     const pages = await helixPagesFor(viewer, 'enterprise');
     // Helix may look a prospect up first (at most two lookups), with the person's own session; results feed this answer only.
-    let ask = brief.text + textNavRules(pages) + noteRules('enterprise') + formRules(false) + prospectLookupRules(false) + storyLookupRules(false) + studioActRules(false) + mcRules(false) + onScreen(b.screen);
+    let ask = brief.text + textNavRules(pages) + noteRules('enterprise') + formRules(false) + prospectLookupRules(false) + storyLookupRules(false) + studioActRules(false) + mcRules(false) + captureRules(false) + onScreen(b.screen);
     let asked = await askHelix(ask, history, question, context, ENTERPRISE_SYSTEM);
     // A button Helix pressed in the Newsroom or UnEdit; a yes-lane one waits on a card the person taps.
     let studioAct: { summary: string; token: string } | undefined;
@@ -57,7 +58,7 @@ export async function POST(req: Request) {
         const r = await runMc(tool, asked.lookup.args, { id: viewer.userId, name: viewer.staff.name, role: viewer.staff.role });
         const { token, say: _say, ...rest } = r; void _say;
         if (r.needs_yes && token) mcAct = { summary: r.summary ?? '', token };
-        result = r.needs_yes ? { ...rest, say: `A Yes card is on screen: ${r.summary} Tell them to tap Yes to record it (nothing is recorded yet).` } : rest;
+        result = r.needs_yes ? { ...rest, say: `A Yes card is on screen: ${r.summary} Tell them to tap Yes to ${tool === 'mc_capture' ? 'make the change' : 'record it'} (nothing ${tool === 'mc_capture' ? 'has changed' : 'is recorded'} yet).` } : rest;
         ask += prospectLookupBlock(tool, asked.lookup.args, result);
         asked = await askHelix(ask, history, question, context, ENTERPRISE_SYSTEM);
         continue;

@@ -1,0 +1,70 @@
+// Verify the Capture room edit engine (lib/capture-edit.ts) on a SYNTHETIC record (the real one is private and never
+// enters this public repo): spoken phrases resolve to the right item and step or ask which one; dates read naturally;
+// a repeated yes applies once; undo puts back only what that change did (later log lines survive) and refuses when a
+// later change touched the same item; "today" is the date passed in, never the server's UTC date.
+// Run: node scripts/verify-capture-edit.mts
+const E = await import('../lib/capture-edit.ts');
+let pass = 0, fail = 0;
+const check = (name: string, ok: unknown, info?: unknown) => { if (ok) { pass++; console.log(`  ok  ${name}`); } else { fail++; console.log(`  FAIL ${name}`, JSON.stringify(info ?? '').slice(0, 400)); } };
+
+const base = {
+  updated: '2030-03-01', lanes: [], opportunities: [], feed: [],
+  readiness: [
+    { id: 'sam', title: 'SAM.gov registration: UEI and CAGE', state: 'blocked', needsSam: false, start: '2030-03-01', end: '2030-04-01', now: 'waiting', blocker: 'Bank letter', steps: [{ t: 'Fix the bank name' }, { t: 'Upload the bank letter' }, { t: 'Entity info', done: '2030-02-20' }] },
+    { id: 'local', title: 'City, county and school vendor portals', state: 'active', needsSam: false, start: '2030-03-01', end: '2030-04-15', now: '', steps: [{ t: 'School district: request the vendor form', done: '2030-03-01' }, { t: 'School district: return the form when it arrives' }, { t: 'City W-9' }] },
+    { id: 'pp', title: 'Past-performance references', state: 'next', needsSam: false, start: '2030-03-02', end: '2030-03-20', now: '' },
+    { id: 'vet', title: 'SBA VetCert as SDVOSB', state: 'later', needsSam: true, start: '2030-04-01', end: '2030-06-01', now: '' },
+  ],
+  milestones: [{ date: '2030-03-10', title: 'State registration opens', kind: 'event' }],
+  log: [{ date: '2030-02-28', what: 'Seed entry' }],
+} as never as Parameters<typeof E.planCapture>[1];
+const T = '2030-03-05', who = { id: 'u1', name: 'Operator' };
+const plan = (a: Record<string, unknown>, r = base) => E.planCapture(a, r, T);
+const ok = (p: ReturnType<typeof plan>) => (p.ok ? p : null);
+
+console.log('resolving what was said');
+const p1 = ok(plan({ action: 'step_done', step: 'bank letter' }));
+check('a step found by a few words, across items', p1?.op.item === 'sam' && p1.op.step === 1, p1);
+const p2 = ok(plan({ action: 'step_done', step: 'school form' }));
+check('finishing prefers the open step over a finished namesake', p2?.op.item === 'local' && p2.op.step === 1, p2);
+const p3 = plan({ action: 'step_done', item: 'local' });
+check('an item with several open steps asks which', !p3.ok && (p3.choices?.length ?? 0) === 2, p3);
+check('the "SAM" alias finds the SAM card', ok(plan({ action: 'clear_blocker', item: 'SAM' }))?.op.item === 'sam');
+check('an unknown item lists the choices', (() => { const p = plan({ action: 'set_status', item: 'zebra', status: 'done' }); return !p.ok && p.choices?.length === 4; })());
+check('"in progress" means active', ok(plan({ action: 'set_status', item: 'references', status: 'in progress' }))?.op.state === 'active');
+check('an already-done step says so', (() => { const p = plan({ action: 'step_done', item: 'sam', step: 'entity info' }); return !p.ok && /already done/.test(p.error); })());
+check('end before start is refused', !plan({ action: 'set_dates', item: 'pp', end: '2030-03-01' }).ok);
+
+console.log('dates');
+check('Jan 10 rolls to next year once past', E.parseDate('Jan 10', T) === '2031-01-10');
+check('3/20 stays this year', E.parseDate('3/20', T) === '2030-03-20');
+check('in 2 weeks', E.parseDate('in 2 weeks', T) === '2030-03-19');
+check('March 3rd (just past) stays this year', E.parseDate('March 3rd', T) === '2030-03-03');
+check('Feb 30 is unreadable', E.parseDate('Feb 30', T) === null);
+
+console.log('applying and undoing');
+let r = base as E.CaptureRecord;
+const a = E.applyCapture(r, p1!.op, who, 'c1', p1!.summary, T, new Date('2030-03-06T02:30:00Z')); r = a.rec;
+check('"today" is the operator date passed in, not UTC', r.readiness[0].steps![1].done === T && r.updated === T, r.readiness[0].steps![1]);
+check('finishing a step logs it', r.log[0].what.includes('Upload the bank letter'));
+check('a repeated yes applies once', E.applyCapture(r, p1!.op, who, 'c1', p1!.summary, T).already && r.rev === 1);
+const pl = ok(plan({ action: 'log', text: 'Called the SBA' }, r))!; r = E.applyCapture(r, pl.op, who, 'c2', pl.summary, T).rec;
+const pd = ok(plan({ action: 'add_date', text: 'Form due', date: 'Mar 12' }, r))!; r = E.applyCapture(r, pd.op, who, 'c3', pd.summary, T).rec;
+check('a new date sorts into place', r.milestones.map((m) => m.date).join() === '2030-03-10,2030-03-12');
+const u1 = E.undoCapture(r, 'c1', who);
+check('undo restores the step and keeps later log lines', !('error' in u1) && !u1.rec.readiness[0].steps![1].done && u1.rec.log.some((x) => x.what === 'Called the SBA') && !u1.rec.log.some((x) => x.what.includes('Upload the bank letter')), u1);
+const pc = ok(plan({ action: 'clear_blocker', item: 'sam' }, r))!; r = E.applyCapture(r, pc.op, who, 'c4', pc.summary, T).rec;
+const u2 = E.undoCapture(r, 'c1', who);
+check('undo is refused when a later change touched the same item', 'error' in u2 && /later change/.test(u2.error), u2);
+const u3 = E.undoCapture(r, 'c4', who);
+check('the newest change undoes cleanly', !('error' in u3) && u3.rec.readiness[0].state === 'blocked' && u3.rec.readiness[0].blocker === 'Bank letter');
+check('undo twice is refused', 'error' in E.undoCapture((u3 as { rec: E.CaptureRecord }).rec, 'c4', who));
+const pa = ok(plan({ action: 'add_item', text: 'State annual registration', start: 'Mar 10', end: 'Apr 1' }, r))!;
+const ra = E.applyCapture(r, pa.op, who, 'c5', pa.summary, T).rec;
+check('a new item gets an id and appears', ra.readiness.some((x) => x.title === 'State annual registration'));
+const ua = E.undoCapture(ra, 'c5', who);
+check('undoing a new item removes it', !('error' in ua) && !ua.rec.readiness.some((x) => x.title === 'State annual registration'));
+check('the input record is never changed in place', base.readiness[0].steps![1].done === undefined && base.log.length === 1);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

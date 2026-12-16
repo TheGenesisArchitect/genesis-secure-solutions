@@ -270,6 +270,41 @@ check(await ev(`/Blocked:/.test(document.querySelector('.cap-detail')?.innerText
 check(await ev(`[...document.querySelectorAll('.cap [data-helix-facts]')].length >= 20`), 'Capture room: cards carry facts Helix reads from the screen');
 check(await ev(`(document.querySelector('.cg-group[data-group="feed"] .cg-count')?.textContent || '').match(/\\d+$/)?.[0] >= 12`), 'Capture calendar: the daily USAspending feed group is populated');
 await sleep(500); await shot('fg-capture', 1500);
+// Editing the board (room controls and Helix). Writes only when CAPTURE_BLOB_KEY points the dev server at a scratch
+// copy of the record; against the live board only the read and the Yes card (no confirm) are checked.
+const SCRATCH = /-dev\.json$/.test(process.env.CAPTURE_BLOB_KEY || '');
+const post = (u, b) => ev(`fetch(${JSON.stringify(u)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify(b)}) }).then((r) => r.json())`);
+check(await ev(`!!document.querySelector('.cap-detail .ce-tick') && !!document.querySelector('.ce-quick')`), 'Capture edit: the open card shows step ticks and the quick-add bar is on the board');
+const st = await post('/api/helix/mc', { tool: 'mc_capture_status', args: { item: 'SAM' } });
+check(st?.ok && st.readiness?.length === 1 && Array.isArray(st.readiness[0].open_steps), 'Helix: mc_capture_status reads one item live', st?.error);
+const prop = await post('/api/helix/mc', { tool: 'mc_capture', args: { action: 'log', text: 'Verify run: Helix log line' } });
+check(prop?.ok && prop.needs_yes && String(prop.token).startsWith('cap.'), `Helix: mc_capture puts a Yes card up (${prop?.summary ?? prop?.error})`);
+const amb = await post('/api/helix/mc', { tool: 'mc_capture', args: { action: 'set_status', item: 'zzz-nothing', status: 'done' } });
+check(amb && !amb.ok && amb.choices?.length >= 5, 'Helix: an unknown item answers with the choices, not a guess');
+if (SCRATCH) {
+  const yes = await post('/api/helix/mc', { tool: 'mc_confirm', args: { token: prop.token } });
+  check(yes?.ok && yes.capture && String(yes.undo).startsWith('cap.'), `Helix: the yes applies it (${yes?.done ?? yes?.error})`);
+  const again = await post('/api/helix/mc', { tool: 'mc_confirm', args: { token: prop.token } });
+  check(again?.ok && /already/.test(again.done), 'Helix: a second yes on the same card applies once');
+  await ev(`window.dispatchEvent(new CustomEvent('genovus:capture-changed'))`);
+  check(await waitFor(`/Verify run: Helix log line/.test(document.querySelector('.cap-log')?.innerText || '') && /via Helix/.test(document.querySelector('.ce-hist')?.innerText || '')`), 'Capture room: a Helix change shows at once (log + Changes "via Helix")');
+  const un = await post('/api/helix/mc', { tool: 'mc_undo', args: { token: yes.undo } });
+  check(un?.ok, `Helix: undo takes it back (${un?.done ?? un?.error})`);
+  // room controls: tick the first open step of the open card, then Undo from the flash
+  const stepText = await ev(`[...document.querySelectorAll('.cap-detail .ce-steps li[data-done="0"] .ce-t')][0]?.firstChild?.textContent`);
+  await ev(`[...document.querySelectorAll('.cap-detail .ce-steps li[data-done="0"] .ce-tick')][0]?.click()`);
+  check(await waitFor(`document.querySelector('.ce-flash[data-ok="1"]') && [...document.querySelectorAll('.cap-detail .ce-steps li[data-done="1"] .ce-t')].some((x) => x.firstChild?.textContent === ${JSON.stringify(stepText)})`), `Capture edit: ticking a step marks it done in place (${stepText} · ${await ev(`document.querySelector('.ce-flash')?.innerText`)})`);
+  await shot('fg-capture-edit', 1300);
+  await ev(`[...document.querySelectorAll('.ce-flash button')].find((b) => b.textContent === 'Undo')?.click()`);
+  check(await waitFor(`/Undone/.test(document.querySelector('.ce-flash')?.innerText || '') && [...document.querySelectorAll('.cap-detail .ce-steps li[data-done="0"] .ce-t')].some((x) => x.firstChild?.textContent === ${JSON.stringify(stepText)})`), `Capture edit: Undo reopens the step (${await ev(`document.querySelector('.ce-flash')?.innerText`)})`);
+  // quick add: a deadline lands on the calendar
+  await ev(`(() => { const f = document.querySelector('.ce-quick'); const set = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); }; set(f.querySelector('.ce-q-text'), 'Verify deadline'); set(f.querySelector('input[type=date]'), new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10)); })()`);
+  await sleep(150); await ev(`document.querySelector('.ce-quick button.primary').click()`);
+  check(await waitFor(`/Verify deadline/.test(document.querySelector('.cg')?.innerText || '')`), `Capture edit: a quick-add deadline appears on the calendar (${await ev(`document.querySelector('.ce-flash')?.innerText`)})`);
+  await ev(`[...document.querySelectorAll('.ce-flash button')].find((b) => b.textContent === 'Undo')?.click()`);
+  check(await waitFor(`!/Verify deadline/.test(document.querySelector('.cg')?.innerText || '')`), 'Capture edit: undoing it removes it');
+} else console.log('  (Capture edit writes skipped: set CAPTURE_BLOB_KEY=capture/govcon-dev.json to test them on a scratch copy)');
+check((await fetch(`${ORIGIN}/api/console/capture/edit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"args":{"action":"log","text":"x"}}' })).status === 401, 'signed-out Capture edit API returns 401');
 check((await fetch(`${ORIGIN}/api/cron/capture`)).status === 401, 'Capture cron refuses callers without the cron secret');
 check((await fetch(`${ORIGIN}/api/console/capture`)).status === 401, 'signed-out Capture API returns 401');
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });

@@ -24,7 +24,7 @@ async function blobJson(key: string): Promise<{ data: unknown; etag: string } | 
   try {
     const res = await get(key, { access: 'private', useCache: false });
     if (!res || res.statusCode !== 200 || !res.stream) return null;
-    return { data: JSON.parse(await new Response(res.stream).text()), etag: res.blob.etag };
+    return { data: JSON.parse(await new Response(res.stream).text()), etag: res.blob.etag.replace(/^W\//, "") };   // get() gives a weak ETag; ifMatch needs the strong one
   } catch { return null; }
 }
 

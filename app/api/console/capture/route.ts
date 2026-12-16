@@ -4,13 +4,16 @@
 import { NextResponse } from 'next/server';
 import { getViewer } from '@/lib/session';
 import { loadCapture, loadFeed } from '@/lib/capture';
+import type { CaptureRecord } from '@/lib/capture-edit';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const v = await getViewer();
   if (!v?.staff) return NextResponse.json({ error: 'staff only' }, { status: 401 });
-  const [c, feed] = await Promise.all([loadCapture(), loadFeed()]);
+  const [c0, feed] = await Promise.all([loadCapture(), loadFeed()]);
+  // the room shows the latest few changes (who, what, when, undone); the full history stays in the record
+  const c = c0 ? { ...(c0 as CaptureRecord), history: ((c0 as CaptureRecord).history ?? []).slice(0, 8).map(({ before: _b, ...h }) => (void _b, h)) } : null;
   if (!c) return NextResponse.json({ error: 'No capture record published yet: run scripts/publish-capture.mjs' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const curated = new Set(c.opportunities.map((o) => o.award));
   const live = (feed?.rows ?? []).filter((o) => !curated.has(o.award));

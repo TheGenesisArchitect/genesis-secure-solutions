@@ -2,17 +2,23 @@
 // Capture room in the FORGED Enterprise console: GSS public-sector readiness (what is done, what is blocked and on whom),
 // the capture Gantt (readiness bars, deadlines, real re-compete windows from USAspending) and the bid feed status.
 // Every card carries data-helix-facts so Helix can answer "what is blocking SAM" or "what is due next" from the screen.
-import { useEffect, useMemo, useState } from 'react';
+// The board is edited here (CaptureEdit: steps, status, dates, blockers, deadlines, log) or by telling Helix; both use
+// the same engine, every change can be undone for ten minutes, and Helix's changes refresh the room at once.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Capture, Readiness, Opportunity, ReadyState } from '@/lib/capture';
 import { CaptureGantt } from '@/components/enterprise/CaptureGantt';
+import { QuickAdd, ReadinessEditor, newEditId, type EditResult } from '@/components/enterprise/CaptureEdit';
 
 const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.slice(0, 4) === '2026' ? undefined : 'numeric', timeZone: 'UTC' });
 const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.round(n / 1e3)}K`);
 const LABEL: Record<ReadyState, string> = { done: 'Done', submitted: 'Submitted', active: 'In progress', blocked: 'Blocked', next: 'Next', later: 'Later', dropped: 'Dropped' };
 const NEED: Record<string, string> = { sam: 'SAM', vet: 'VetCert', cmmc: 'CMMC L1', gsa: 'GSA MAS', cap: 'Capability statement', pp: 'Past performance', team: 'Teaming partner' };
 
-type Snap = Capture & { live: Opportunity[]; live_at: string | null };
+type Change = { id: string; at: string; by: { name: string }; summary: string; undone?: string };
+type Snap = Capture & { live: Opportunity[]; live_at: string | null; rev?: number; history?: Change[] };
 type Sel = { kind: 'r'; item: Readiness } | { kind: 'o'; item: Opportunity } | null;
+type Flash = { ok: boolean; text: string; change?: string; until: number; choices?: string[] } | null;
+const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
 
 export function CaptureRoom({ present }: { present: boolean }) {
   const [c, setC] = useState<Snap | null>(null);
@@ -20,14 +26,50 @@ export function CaptureRoom({ present }: { present: boolean }) {
   const [sel, setSel] = useState<Sel>(null);
   const today = useMemo(() => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; }, []);
 
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<Flash>(null);
+  const alive = useRef(true);
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch('/api/console/capture', { cache: 'no-store' });
+      const j = await r.json();
+      if (!alive.current) return;
+      if (!r.ok) { setErr(j.error ?? `HTTP ${r.status}`); return; }
+      setC(j);
+      // keep the open card open, showing its new state
+      setSel((s) => { if (!s) return s; const hit = s.kind === 'r' ? (j as Snap).readiness.find((x) => x.id === s.item.id) : null; return s.kind === 'r' ? (hit ? { kind: 'r', item: hit } : null) : s; });
+    } catch { if (alive.current) setErr('The Capture room is unreachable right now.'); }
+  }, []);
   useEffect(() => {
+    alive.current = true;
     if (present) return;
-    let alive = true;
-    fetch('/api/console/capture', { cache: 'no-store' })
-      .then(async (r) => { const j = await r.json(); if (!alive) return; if (!r.ok) setErr(j.error ?? `HTTP ${r.status}`); else setC(j); })
-      .catch(() => { if (alive) setErr('The Capture room is unreachable right now.'); });
-    return () => { alive = false; };
-  }, [present]);
+    void load();
+    // Helix changed the board (a Yes card or a spoken yes): show it now
+    const on = () => { void load(); };
+    window.addEventListener('genovus:capture-changed', on);
+    return () => { alive.current = false; window.removeEventListener('genovus:capture-changed', on); };
+  }, [present, load]);
+  useEffect(() => { if (!flash) return; const t = setTimeout(() => setFlash(null), Math.max(0, Math.min(flash.until - Date.now(), flash.ok && flash.change ? 600_000 : 8000))); return () => clearTimeout(t); }, [flash]);
+
+  const post = async (body: Record<string, unknown>): Promise<EditResult> => {
+    setBusy(true);
+    try {
+      const r = await fetch('/api/console/capture/edit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      return (await r.json().catch(() => ({ ok: false, error: `HTTP ${r.status}` }))) as EditResult;
+    } catch { return { ok: false, error: 'The Capture board didn’t answer. Nothing changed.' }; }
+    finally { setBusy(false); }
+  };
+  const edit = async (args: Record<string, unknown>): Promise<EditResult> => {
+    const r = await post({ args, id: newEditId() });
+    setFlash(r.ok ? { ok: true, text: r.done ?? 'Done.', change: r.change, until: Date.now() + 600_000 } : { ok: false, text: r.error ?? 'That didn’t work.', choices: r.choices, until: Date.now() + 8000 });
+    if (r.ok) await load();
+    return r;
+  };
+  const undo = async (change: string) => {
+    const r = await post({ undo: change });
+    setFlash({ ok: r.ok, text: r.ok ? (r.done ?? 'Undone.') : (r.error ?? 'Couldn’t undo.'), until: Date.now() + 8000 });
+    if (r.ok) await load();
+  };
 
   if (present) return <div className="fg-state">Capture holds company registration details and is not shown while presenting.</div>;
   if (!c) return <div className="fg-state">{err ?? 'Loading Capture…'}</div>;
@@ -39,9 +81,17 @@ export function CaptureRoom({ present }: { present: boolean }) {
   const upcoming = c.milestones.filter((m) => m.date >= today).sort((a, b) => a.date.localeCompare(b.date));
   const tracked = [...c.opportunities, ...c.live];
   const ladder = tracked.filter((o) => o.end >= today).sort((a, b) => a.end.localeCompare(b.end));
+  const history = c.history ?? [];
 
   return (
     <div className="cap">
+      {flash ? (
+        <div className="ce-flash" data-ok={flash.ok ? '1' : '0'} role="status" aria-live="polite">
+          <span>{flash.ok ? '✓ ' : ''}{flash.text}{flash.choices?.length ? ` ${flash.choices.slice(0, 4).join(' · ')}` : ''}</span>
+          {flash.ok && flash.change ? <button type="button" className="fg-btn sm" disabled={busy} onClick={() => undo(flash.change!)}>Undo</button> : null}
+          <button type="button" className="ce-x" aria-label="Dismiss" onClick={() => setFlash(null)}>×</button>
+        </div>
+      ) : null}
       <div className="dcr-tiles">
         <div className="dcr-tile" data-helix-item="Capture · readiness" data-helix-facts={`${count(['done', 'submitted'])} of ${R.filter((r) => r.state !== 'dropped').length} readiness steps done or submitted; blocked: ${blocked.map((b) => `${b.title} (${b.blocker})`).join('; ') || 'none'}`}>
           <span className="fg-label">Readiness</span><b className="num">{count(['done', 'submitted'])} / {R.filter((r) => r.state !== 'dropped').length}</b>
@@ -79,6 +129,8 @@ export function CaptureRoom({ present }: { present: boolean }) {
         </div>
       </section>
 
+      <QuickAdd edit={edit} busy={busy} today={today} />
+
       <CaptureGantt readiness={R} milestones={c.milestones} curated={c.opportunities} live={c.live}
         sel={sel ? { kind: sel.kind, id: sel.item.id } : null} onSelect={(x) => setSel(x)} />
 
@@ -92,9 +144,7 @@ export function CaptureRoom({ present }: { present: boolean }) {
                 <p>{sel.item.now}</p>
                 {sel.item.blocker ? <p className="cap-block"><b>Blocked:</b> {sel.item.blocker}</p> : null}
                 {sel.item.next ? <p><b>Next:</b> {sel.item.next}</p> : null}
-                {sel.item.steps?.length ? (
-                  <ul className="cap-steps">{sel.item.steps.map((s) => <li key={s.t} data-done={s.done ? '1' : '0'}><span aria-hidden>{s.done ? '✓' : '○'}</span>{s.t}{s.who === 'operator' ? <em>you</em> : null}{s.done ? <small>{fmt(s.done)}</small> : null}</li>)}</ul>
-                ) : null}
+                <ReadinessEditor key={`${sel.item.id}-${c.rev ?? 0}`} item={sel.item} edit={edit} busy={busy} />
               </>
             ) : (
               <>
@@ -112,10 +162,18 @@ export function CaptureRoom({ present }: { present: boolean }) {
         </section>
       ) : null}
 
-      <div className="cap-split">
+      <div className="cap-split ce-three">
         <section className="fg-instrument">
           <header><span className="fg-label">Bid feed</span><span className="fg-label">nothing is bid or submitted without you</span></header>
           <ul className="cap-feed">{c.feed.map((f) => <li key={f.source} data-s={f.state}><b>{f.source}</b><span className="cap-st" data-s={f.state === 'email' || f.state === 'live' ? 'done' : f.state === 'needs-key' ? 'blocked' : 'next'}>{f.state === 'email' ? 'Email alerts' : f.state === 'needs-key' ? 'Needs API key' : f.state === 'live' ? 'Live' : 'Next build'}</span><p>{f.note}</p></li>)}</ul>
+        </section>
+        <section className="fg-instrument">
+          <header><span className="fg-label">Changes</span><span className="fg-label">who changed the board</span></header>
+          {history.length ? (
+            <ul className="ce-hist" data-helix-item="Capture · recent changes" data-helix-facts={history.map((h) => `${h.at.slice(0, 10)} ${h.by.name}: ${h.summary}${h.undone ? ' (undone)' : ''}`).join('; ')}>
+              {history.map((h) => <li key={h.id} data-undone={h.undone ? '1' : '0'}><small>{ago(h.at)} · {h.by.name}{h.id.startsWith('hx-') ? ' via Helix' : ''}</small>{h.summary}{h.undone ? <em>undone</em> : null}</li>)}
+            </ul>
+          ) : <p className="ce-empty">No changes yet. Tick a step, set a status or tell Helix what got done; each change lands here.</p>}
         </section>
         <section className="fg-instrument">
           <header><span className="fg-label">Completed</span><span className="fg-label">{c.log.length} entries</span></header>

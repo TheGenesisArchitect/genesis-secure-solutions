@@ -24,6 +24,7 @@ import { PROGRAM_NAME } from '@/lib/programs';
 import { storyLookupRules, storyTools } from '@/lib/helix-stories';
 import { studioActRules, studioActTools } from '@/lib/helix-act-tools';
 import { mcRules, mcTools } from '@/lib/helix-mc-tools';
+import { captureRules, captureTools } from '@/lib/helix-capture-tools';
 import { wsRules, wsTools } from '@/lib/helix-workstation';
 import { presentVisRules, presentVisTools } from '@/lib/helix-present-tools';
 import { loadMission } from '@/lib/mission';
@@ -119,7 +120,7 @@ export async function POST(req: Request) {
     const brief = await enterpriseBrief(await userDb(), { money: canSeeMoney(viewer.staff.role) });
     tenantId = brief.houseId;
     pages = await helixPagesFor(viewer, 'enterprise');
-    setup = liveSetupWith(enterpriseVoice(brief.text, viewer.staff.name) + voiceNavRules(pages, false) + formRules(true) + prospectLookupRules(true) + storyLookupRules(true) + studioActRules(true) + mcRules(true) + wsRules(true) + (await seed('enterprise')), voiceTools([...navTools(pages, false), ...formTools(true), ...prospectTools, ...storyTools, ...studioActTools, ...mcTools, ...wsTools]), voice);
+    setup = liveSetupWith(enterpriseVoice(brief.text, viewer.staff.name) + voiceNavRules(pages, false) + formRules(true) + prospectLookupRules(true) + storyLookupRules(true) + studioActRules(true) + mcRules(true) + captureRules(true) + wsRules(true) + (await seed('enterprise')), voiceTools([...navTools(pages, false), ...formTools(true), ...prospectTools, ...storyTools, ...studioActTools, ...mcTools, ...captureTools, ...wsTools]), voice);
     }
   } else if (context === 'agency') {
     if (!viewer) return Response.json({ error: 'Sign in first.' }, { status: 401 });

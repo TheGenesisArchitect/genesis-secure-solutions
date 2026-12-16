@@ -12,8 +12,9 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { planUpload } from './asset-files.ts';
 import type { Registry } from './production-registry.ts';
 
-export const MC_READS = ['mc_status', 'mc_waiting', 'mc_files'] as const;
-export const MC_WRITES = ['mc_record', 'mc_draft_order', 'mc_approve_order', 'mc_decline_order', 'mc_verdict', 'mc_drive_upload'] as const;
+// mc_capture_status / mc_capture are the Capture room's (lib/helix-capture-tools.ts), routed in lib/helix-mc.ts
+export const MC_READS = ['mc_status', 'mc_waiting', 'mc_files', 'mc_capture_status'] as const;
+export const MC_WRITES = ['mc_capture', 'mc_record', 'mc_draft_order', 'mc_approve_order', 'mc_decline_order', 'mc_verdict', 'mc_drive_upload'] as const;
 export const MC_TOOL_NAMES = [...MC_READS, ...MC_WRITES, 'mc_confirm', 'mc_undo'] as const;
 export type McWrite = (typeof MC_WRITES)[number];
 export const isMcTool = (n: string) => (MC_TOOL_NAMES as readonly string[]).includes(n);
