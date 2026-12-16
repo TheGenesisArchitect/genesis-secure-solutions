@@ -688,8 +688,8 @@ b.cap-st{font-size:22px;letter-spacing:0;text-transform:none}
 .cg-nav{display:flex;align-items:center;gap:6px;flex:1;min-width:260px}
 .cg-title{margin:0 0 0 8px;white-space:nowrap;font-size:17px;font-weight:600;color:var(--text);letter-spacing:.01em}
 .cg-toggle{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);cursor:pointer}
-.cg-scroll{max-height:min(72vh,860px);overflow:auto;padding:0!important;position:relative}
-.cg-row{display:grid;grid-template-columns:var(--item) minmax(0,1fr);min-height:46px;border-top:1px solid #ffffff0b;position:relative}
+.cg-scroll{max-height:min(72vh,860px);overflow:auto;padding:0!important;position:relative;--track:100%;overscroll-behavior-x:contain;scrollbar-color:#4a565f #0c1216}
+.cg-row{display:grid;grid-template-columns:var(--item) var(--track);width:max-content;min-width:100%;min-height:46px;border-top:1px solid #ffffff0b;position:relative}
 .cg-row[data-click="1"]{cursor:pointer}
 .cg-row[data-click="1"]:hover>.cg-time,.cg-row[aria-selected="true"]>.cg-time{background:#ffffff07}
 .cg-row[aria-selected="true"]>.cg-item{box-shadow:inset 3px 0 var(--room,var(--amber))}
@@ -708,7 +708,7 @@ b.cap-st{font-size:22px;letter-spacing:0;text-transform:none}
 .cg-scroll[data-view="month"] .cg-tier.cells span,.cg-scroll[data-view="quarter"] .cg-tier.cells span{justify-content:center;padding-left:0}
 .cg-scroll[data-view="month"] .cg-tier.cells span{font-size:10.5px}
 .cg-body{position:relative}
-.cg-grid{position:absolute;top:0;bottom:0;left:var(--item);right:0;pointer-events:none;z-index:0}
+.cg-grid{position:absolute;top:0;bottom:0;left:var(--item);width:var(--track);pointer-events:none;z-index:0}
 .cg-grid i{position:absolute;top:0;bottom:0;border-left:1px solid #ffffff0a}
 .cg-grid i[data-weekend]{background:#ffffff05}
 .cg-now{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--focus);opacity:.85}
@@ -746,4 +746,4 @@ button.cg-name:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .cg-legend .cg-dia{position:static;margin:0 2px;width:9px;height:9px;box-shadow:none}
 .cg-keys{margin-left:auto;font-family:var(--mono,ui-monospace,monospace)}
 @media (max-width:1100px){.cg{--item:250px}}
-@media (max-width:900px){.cg-row{grid-template-columns:var(--item) minmax(520px,1fr)}.cg{--item:210px}.cg-note{display:none}.cg-keys{display:none}}
+@media (max-width:900px){.cg{--item:210px}.cg-note{display:none}.cg-keys{display:none}}

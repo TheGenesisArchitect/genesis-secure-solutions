@@ -260,11 +260,22 @@ for (const [v, re, min] of [['Day', /day/i, 1], ['Week', /week/i, 7], ['Month', 
   check(await ev(`document.querySelector('.cg-views button[aria-pressed="true"]')?.textContent === '${v}' && document.querySelectorAll('.cg-tier.cells span').length >= ${min}`), `Capture calendar: ${v} view (${await ev(`document.querySelectorAll('.cg-tier.cells span').length`)} columns · ${await ev(`document.querySelector('.cg-title')?.textContent`)})`);
 }
 const t0 = await ev(`document.querySelector('.cg-title')?.textContent`);
-await ev(`document.querySelector('.cg-nav button[aria-label^="Next"]').click()`); await sleep(200);
+await ev(`document.querySelector('.cg-nav button[aria-label^="Next"]').click()`); await sleep(900);
 const t1 = await ev(`document.querySelector('.cg-title')?.textContent`);
-await ev(`document.querySelector('.cg-nav button[title^="Today"]').click()`); await sleep(200);
+await ev(`document.querySelector('.cg-nav button[title^="Today"]').click()`); await sleep(900);
 check(t0 !== t1 && (await ev(`document.querySelector('.cg-title')?.textContent`)) === t0, `Capture calendar: next and Today move the window (${t0} → ${t1} → back)`);
 await ev(`[...document.querySelectorAll('.cg-views button')].find((b) => b.textContent === 'Quarter')?.click()`); await sleep(250);
+// the timeline scrolls into the future; re-competes sit in their re-compete window (2027), not across today
+check(await ev(`(() => { const b = document.querySelector('.cg-scroll'); return b.scrollWidth > b.clientWidth * 2; })()`), `Capture calendar: the timeline runs past the screen and scrolls sideways (${await ev(`document.querySelector('.cg-scroll').scrollWidth`)}px)`);
+const reNow = await ev(`document.querySelector('.cg-group[data-group="real"] .cg-count')?.textContent`);
+await ev(`document.querySelector('.cg-nav button[aria-label^="Next"]').click()`); await sleep(900);
+await ev(`document.querySelector('.cg-nav button[aria-label^="Next"]').click()`); await sleep(900);
+await ev(`document.querySelector('.cg-nav button[aria-label^="Next"]').click()`); await sleep(900);
+const reLater = await ev(`document.querySelector('.cg-group[data-group="real"] .cg-count')?.textContent`);
+const tLater = await ev(`document.querySelector('.cg-title')?.textContent`);
+check(/^0 of/.test(reNow || '') && /2027/.test(tLater || '') && !/^0 of/.test(reLater || ''), `Capture calendar: 2027 re-competes show in 2027 (${tLater}: ${reLater}), not in today's quarter (${reNow})`);
+await ev(`document.querySelector('.cg')?.scrollIntoView()`); await sleep(150); await shot('fg-capture-2027', 1100);
+await ev(`document.querySelector('.cg-nav button[title^="Today"]').click()`); await sleep(900);
 await ev(`document.querySelector('.cap-card[data-s="blocked"]')?.click()`); await sleep(300);
 check(await ev(`/Blocked:/.test(document.querySelector('.cap-detail')?.innerText || '')`), 'Capture room: a blocked card opens its blocker');
 check(await ev(`[...document.querySelectorAll('.cap [data-helix-facts]')].length >= 20`), 'Capture room: cards carry facts Helix reads from the screen');
