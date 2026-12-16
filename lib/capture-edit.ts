@@ -16,7 +16,9 @@ const STATE_LABEL: Record<ReadyState, string> = { done: 'done', submitted: 'subm
 
 export type CaptureOp = { action: CaptureAction; item?: string; step?: number; text?: string; state?: ReadyState; start?: string; end?: string; date?: string; kind?: Milestone['kind']; who?: 'operator' | 'claude'; needsSam?: boolean;
   /** decide: the opportunity, the call, and what the learning needs to remember about it */
-  opp?: string; decision?: DecisionKind; tags?: string[]; buyer?: string; link?: string; amount?: number };
+  opp?: string; decision?: DecisionKind; tags?: string[]; buyer?: string; link?: string; amount?: number;
+  /** add_item: a commercial lead and its market */
+  lane?: 'commercial'; market?: string };
 export type CaptureChange = { id: string; at: string; by: { id: string; name: string }; summary: string; op: CaptureOp; before: { item?: Readiness | null; itemId?: string; milestones?: Milestone[]; logAdded?: Capture['log']; decision?: { opp: string; prev: Decision | null }; bidId?: string }; undone?: string };
 export type CaptureRecord = Capture & { rev?: number; history?: CaptureChange[] };
 export type CapturePlan = { ok: true; op: CaptureOp; summary: string } | { ok: false; error: string; choices?: string[] };
@@ -117,8 +119,14 @@ export function planCapture(args: Record<string, unknown>, rec: CaptureRecord, t
     const start = args.start ? parseDate(args.start, today) : today, end = args.end ? parseDate(args.end, today) : null;
     if (!start) return { ok: false, error: 'Say the start date like Jan 10.' };
     if (!end) return { ok: false, error: 'When should it be finished? Say a date like Feb 1.' };
+    const lead = /^(commercial|private|lead|business)/i.test(s(args.lane, 20)) || !!s(args.market, 60);
     if (end < start) return { ok: false, error: 'The finish date is before the start.' };
     const state = STATE_WORDS[norm(s(args.status, 20))] ?? 'next';
+    if (lead) {
+      const market = s(args.market, 60) || 'Commercial', buyer = s(args.buyer, 120) || undefined;
+      const link = /^https:\/\/[^\s]+$/.test(s(args.link, 400)) ? s(args.link, 400) : undefined;
+      return { ok: true, op: { action, text: title, start, end, state, lane: 'commercial', market, buyer, link }, summary: `Add commercial lead “${title}” (${market}${buyer ? `, ${buyer}` : ''}; ${STATE_LABEL[state]}, ${pretty(start)} → ${pretty(end)}).` };
+    }
     return { ok: true, op: { action, text: title, start, end, state, needsSam: /^(true|yes|1)$/i.test(s(args.needs_sam, 5)) }, summary: `Add readiness item “${title}” (${STATE_LABEL[state]}, ${pretty(start)} → ${pretty(end)}).` };
   }
 
@@ -210,7 +218,7 @@ export function applyCapture(rec: CaptureRecord, op: CaptureOp, by: { id: string
       const base = norm(op.text!).split(' ').slice(0, 3).join('-') || 'item';
       let nid = base, n = 2; while (r.readiness.some((x) => x.id === nid)) nid = `${base}-${n++}`;
       op = { ...op, item: nid }; before.itemId = nid;
-      r.readiness.push({ id: nid, title: op.text!, state: op.state ?? 'next', needsSam: !!op.needsSam, start: op.start!, end: op.end!, now: '' });
+      r.readiness.push({ id: nid, title: op.text!, state: op.state ?? 'next', needsSam: !!op.needsSam, start: op.start!, end: op.end!, now: '', ...(op.lane ? { lane: op.lane, market: op.market, ...(op.buyer ? { buyer: op.buyer } : {}), ...(op.link ? { link: op.link } : {}) } : {}) });
       break;
     }
     case 'add_date': before.milestones = clone(r.milestones); r.milestones.push({ date: op.date!, title: op.text!, kind: op.kind ?? 'deadline' }); r.milestones.sort((a, b) => a.date.localeCompare(b.date)); break;

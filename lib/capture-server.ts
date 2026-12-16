@@ -72,7 +72,7 @@ export async function captureRead(args: Record<string, unknown>): Promise<CapRes
   const brief = want ? undefined : buildBrief(rec, feed?.rows ?? [], sam?.rows ?? [], today);
   return {
     ok: true, today, updated: rec.updated, brief,
-    readiness: items.map((r) => ({ title: r.title, status: STATE[r.state] ?? r.state, window: `${r.start} → ${r.end}`, done: r.done, blocker: r.blocker, now: r.now || undefined, next: r.next, needs_sam: r.needsSam || undefined,
+    readiness: items.map((r) => ({ title: r.title, status: STATE[r.state] ?? r.state, window: `${r.start} → ${r.end}`, done: r.done, blocker: r.blocker, now: r.now || undefined, next: r.next, needs_sam: r.needsSam || undefined, commercial: r.lane === 'commercial' ? { market: r.market, buyer: r.buyer, link: r.link } : undefined,
       open_steps: (r.steps ?? []).filter((s) => !s.done).map((s) => (s.who === 'operator' ? `${s.t} (yours)` : s.t)), finished_steps: want ? (r.steps ?? []).filter((s) => s.done).map((s) => `${s.t} (${s.done})`) : undefined })),
     upcoming_dates: rec.milestones.filter((m) => m.date >= today).slice(0, 8),
     open_bids: await (async () => {

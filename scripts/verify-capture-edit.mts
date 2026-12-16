@@ -64,6 +64,10 @@ const ra = E.applyCapture(r, pa.op, who, 'c5', pa.summary, T).rec;
 check('a new item gets an id and appears', ra.readiness.some((x) => x.title === 'State annual registration'));
 const ua = E.undoCapture(ra, 'c5', who);
 check('undoing a new item removes it', !('error' in ua) && !ua.rec.readiness.some((x) => x.title === 'State annual registration'));
+const pLead = ok(plan({ action: 'add_item', text: 'Screen graphics for productions', end: 'Apr 15', lane: 'commercial', market: 'Film & TV', buyer: 'Trilith Studios', link: 'https://www.trilithstudios.com/trilith-plus' }, r))!;
+const rl = E.applyCapture(r, pLead.op, who, 'c6', pLead.summary, T).rec.readiness.find((x) => x.title === 'Screen graphics for productions');
+check('a commercial lead keeps its lane, market, buyer and link', rl?.lane === 'commercial' && rl.market === 'Film & TV' && rl.buyer === 'Trilith Studios' && /^https:/.test(rl.link ?? '') && /commercial lead/.test(pLead.summary), { rl, s: pLead.summary });
+check('a lead link must be https', !ok(plan({ action: 'add_item', text: 'X lead', end: 'Apr 15', lane: 'commercial', link: 'javascript:alert(1)' }, r))!.op.link);
 check('the input record is never changed in place', base.readiness[0].steps![1].done === undefined && base.log.length === 1);
 
 console.log('bids and decisions');

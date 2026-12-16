@@ -11,7 +11,10 @@ export type Readiness = {
   id: string; title: string; state: ReadyState; needsSam: boolean;
   start: string; end: string; done?: string;
   now: string; blocker?: string; next?: string; who?: string; steps?: Step[];
-};
+  /** 'commercial' = a private-sector lead (film and TV, corporate supplier programs, small business, nonprofits): no SAM
+   *  needed, tracked with the same steps, status and dates but kept out of the government readiness counts */
+  lane?: 'commercial'; market?: string; buyer?: string; link?: string;
+};
 export type Lane = { id: string; name: string; note: string };
 export type Opportunity = {
   id: string; lane: 'real' | 'sub' | 'feed'; title: string; buyer: string; incumbent: string; award: string; usaspending: string;

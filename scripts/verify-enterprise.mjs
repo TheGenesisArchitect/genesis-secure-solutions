@@ -253,7 +253,14 @@ check((await fetch(`${ORIGIN}/api/console/datacenter`)).status === 401, 'signed-
 // Capture room (2026-12-15): GSS readiness, the capture Gantt over real USAspending re-competes, bid feed status
 await go('/console/enterprise/capture');
 check(await waitFor(`document.querySelectorAll('.cap-card').length >= 9`), `Capture room: readiness cards render (${await ev(`document.querySelectorAll('.cap-card').length`)})`);
-check(await ev(`document.querySelectorAll('.cg-group').length === 6 && !!document.querySelector('.cg-group[data-group="bids"]') && document.querySelectorAll('.cg-barr').length >= 8 && !!document.querySelector('.cg-now')`), 'Capture calendar: six item groups (Open bids included), bars and the today line render');
+check(await ev(`document.querySelectorAll('.cg-group').length === 7 && !!document.querySelector('.cg-group[data-group="bids"]') && !!document.querySelector('.cg-group[data-group="commercial"]') && document.querySelectorAll('.cg-barr').length >= 8 && !!document.querySelector('.cg-now')`), 'Capture calendar: seven item groups (Open bids and Commercial leads included), bars and the today line render');
+{ // the Commercial leads group carries every lead the tile counts, and a lead opens as a Commercial lead with its calls
+  const lc = await ev(`(() => { const t = [...document.querySelectorAll('.dcr-tile')].find((x) => /Commercial leads/i.test(x.textContent)); const n = t ? Number(t.querySelector('b').textContent) : -1; const g = document.querySelector('.cg-group[data-group="commercial"] .cg-count'); const m = g ? Number((g.textContent.match(/(\\d+)$/) || [])[1]) : -2; const row = document.querySelector('.cg-group[data-group="commercial"] .cg-row:not(.cg-ghead) .cg-name'); row?.click(); return { n, m, hasRow: !!row }; })()`);
+  await sleep(600);
+  const det = await ev(`(() => { const h = document.querySelector('.cap-detail header .fg-label')?.textContent ?? ''; const calls = [...document.querySelectorAll('.cap-detail .ce-dec button')].map((b) => b.textContent).join('/'); return { h, calls }; })()`);
+  check(lc.n === lc.m && (lc.n === 0 || (lc.hasRow && /^Commercial lead/.test(det.h) && /Pursue\/Watch\/Pass\/Won/.test(det.calls))), `Commercial lane: tile and calendar agree (${lc.n} leads) and a lead opens with Pursue / Watch / Pass / Won (${det.h})`, { lc, det });
+  await ev(`document.querySelector('.cap-detail header button')?.click()`);
+}
 for (const [v, re, min] of [['Day', /day/i, 1], ['Week', /week/i, 7], ['Month', /month/i, 28], ['Quarter', /quarter/i, 12], ['Year', /year/i, 12]]) {
   await ev(`[...document.querySelectorAll('.cg-views button')].find((b) => b.textContent === '${v}')?.click()`); await sleep(250);
   await ev(`document.querySelector('.cg')?.scrollIntoView()`); await sleep(150); await shot(`fg-capture-${v.toLowerCase()}`, 1100);

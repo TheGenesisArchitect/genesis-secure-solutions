@@ -151,7 +151,8 @@ export function CaptureGantt({ readiness, milestones, curated, live, bids = [], 
   const groups: Group[] = [
     { id: 'dates', name: 'Dates & deadlines', note: 'Filing deadlines, targets and finished events', rows: [...milestones].sort((a, b) => a.date.localeCompare(b.date)).map((m) => ({ k: 'ms', id: `ms-${m.date}-${m.title}`, m })) },
     { id: 'bids', name: 'Open bids', note: bids.length ? 'Open solicitations, by your call then fit; ◆ marks the response due date' : 'SAM.gov bids arrive daily once the API key is added; add one by hand or tell Helix', rows: bids.filter(keep).sort((a, b) => byCall(a, b) || b.fit - a.fit || (a.due ?? '').localeCompare(b.due ?? '')).map((o) => ({ k: 'o', id: o.id, o })) },
-    { id: 'ready', name: 'Readiness', note: 'Registrations and certifications, most urgent first', rows: readiness.filter((r) => r.state !== 'dropped').sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.start.localeCompare(b.start)).map((r) => ({ k: 'r', id: r.id, r })) },
+    { id: 'ready', name: 'Readiness', note: 'Registrations and certifications, most urgent first', rows: readiness.filter((r) => r.state !== 'dropped' && r.lane !== 'commercial').sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.start.localeCompare(b.start)).map((r) => ({ k: 'r', id: r.id, r })) },
+    { id: 'commercial', name: 'Commercial leads', note: 'Private buyers (film and TV, corporate supplier programs, small business): no SAM needed', rows: readiness.filter((r) => r.lane === 'commercial' && r.state !== 'dropped').sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.end.localeCompare(b.end)).map((r) => ({ k: 'r', id: r.id, r })) },
     { id: 'real', name: 'Re-compete watch', note: 'Real awards sized for GSS, by end date', rows: curated.filter((o) => o.lane === 'real' && keep(o)).sort((a, b) => byCall(a, b) || a.end.localeCompare(b.end)).map((o) => ({ k: 'o', id: o.id, o })) },
     { id: 'sub', name: 'Team with primes', note: 'Large awards: subcontract with the incumbent or challenger', rows: curated.filter((o) => o.lane === 'sub' && keep(o)).sort((a, b) => byCall(a, b) || a.end.localeCompare(b.end)).map((o) => ({ k: 'o', id: o.id, o })) },
     { id: 'feed', name: 'USAspending feed', note: 'Daily scan of Georgia IT awards, best fit first', rows: feedShown.map((o) => ({ k: 'o', id: o.id, o })), more: { shown: feedShown.length, total: feedRows.length } },
@@ -238,6 +239,9 @@ export function CaptureGantt({ readiness, milestones, curated, live, bids = [], 
   );
 }
 
+/** A commercial lead's status in sales words */
+export const LEAD: Partial<Record<ReadyState, string>> = { active: 'Pursuing', next: 'Up next', later: 'Watching', done: 'Won', submitted: 'Proposal sent', blocked: 'Blocked', dropped: 'Passed' };
+
 function GRow({ row, at, S, E, trackPx, sel, onSelect, call }: {
   row: Row; at: (t: number) => number; S: number; E: number; trackPx: number; call?: DecisionKind;
   sel: { kind: 'r' | 'o'; id: string } | null; onSelect: (row: { kind: 'r'; item: Readiness } | { kind: 'o'; item: Opportunity }) => void;
@@ -251,7 +255,7 @@ function GRow({ row, at, S, E, trackPx, sel, onSelect, call }: {
   const end = row.k === 'o' ? (row.o.due ?? row.o.end) : '';
   const name = row.k === 'r' ? row.r.title : row.k === 'o' ? row.o.title : row.m.title;
   const meta = row.k === 'r'
-    ? [STATE[row.r.state], row.r.needsSam ? 'needs SAM' : '', row.r.done ? `done ${short(row.r.done)}` : `${short(row.r.start)} → ${short(row.r.end)}`, row.r.steps?.some((x) => !x.done && x.who === 'operator') ? 'action for you' : ''].filter(Boolean).join(' · ')
+    ? [row.r.lane === 'commercial' ? LEAD[row.r.state] ?? STATE[row.r.state] : STATE[row.r.state], row.r.market ?? '', row.r.needsSam ? 'needs SAM' : '', row.r.done ? `done ${short(row.r.done)}` : `${short(row.r.start)} → ${short(row.r.end)}`, row.r.steps?.some((x) => !x.done && x.who === 'operator') ? 'action for you' : ''].filter(Boolean).join(' · ')
     : row.k === 'o' ? [call ? DEC[call] : '', row.o.buyer.split(' · ')[0], row.o.amount ? money(row.o.amount) : '', `fit ${row.o.fit}`, bid ? `due ${short(end)}` : `ends ${short(row.o.end)}`, row.o.setAside ?? ''].filter(Boolean).join(' · ')
     : `${KIND[row.m.kind]} · ${short(row.m.date)}`;
   const facts = row.k === 'r' ? `${row.r.title}: ${meta}${row.r.blocker ? `; blocker: ${row.r.blocker}` : ''}` : row.k === 'o' ? (bid ? `Open bid ${row.o.title}: ${row.o.buyer}, responses due ${end}, fit ${row.o.fit}${row.o.setAside ? `, ${row.o.setAside}` : ''}; your call: ${call ? DEC[call] : 'undecided'}` : `${row.o.title}: ${row.o.buyer}, incumbent ${row.o.incumbent}${row.o.incumbentTags?.length ? ` (${row.o.incumbentTags.join(', ')})` : ''}, ${money(row.o.amount)}, fit ${row.o.fit}, period ends ${row.o.end}; ${row.o.vehicle}; your call: ${call ? DEC[call] : 'undecided'}`) : `${row.m.title}: ${meta}`;

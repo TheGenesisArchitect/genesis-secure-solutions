@@ -6,7 +6,7 @@
 // the same engine, every change can be undone for ten minutes, and Helix's changes refresh the room at once.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Capture, Decision, DecisionKind, Readiness, Opportunity, ReadyState } from '@/lib/capture';
-import { CaptureGantt, DEC } from '@/components/enterprise/CaptureGantt';
+import { CaptureGantt, DEC, LEAD } from '@/components/enterprise/CaptureGantt';
 import type { Brief } from '@/lib/capture-brief';
 import { QuickAdd, ReadinessEditor, newEditId, type EditResult } from '@/components/enterprise/CaptureEdit';
 
@@ -77,7 +77,10 @@ export function CaptureRoom({ present }: { present: boolean }) {
   if (present) return <div className="fg-state">Capture holds company registration details and is not shown while presenting.</div>;
   if (!c) return <div className="fg-state">{err ?? 'Loading Capture…'}</div>;
 
-  const R = c.readiness;
+  const R = c.readiness.filter((r) => r.lane !== 'commercial');
+  const leads = c.readiness.filter((r) => r.lane === 'commercial');
+  const leadN = (s: ReadyState[]) => leads.filter((r) => s.includes(r.state)).length;
+  const leadYou = leads.filter((r) => !['dropped', 'done'].includes(r.state)).flatMap((r) => (r.steps ?? []).filter((s) => !s.done && s.who === 'operator')).length;
   const count = (s: ReadyState[]) => R.filter((r) => s.includes(r.state)).length;
   const blocked = R.filter((r) => r.state === 'blocked');
   const sam = R.find((r) => r.id === 'sam');
@@ -127,6 +130,10 @@ export function CaptureRoom({ present }: { present: boolean }) {
           <span className="fg-label">Open bids</span><b className="num">{openBids.length}</b>
           <span className="dcr-hint">{decided.filter((d) => d.d === 'bid' || d.d === 'team').length} you&apos;re pursuing · {decided.filter((d) => d.d === 'watch').length} watching · {decided.filter((d) => d.d === 'pass').length} passed{openBids.length ? '' : ' · SAM.gov bids start with the API key'}</span>
         </div>
+        <div className="dcr-tile" data-helix-item="Capture · commercial leads" data-helix-facts={`${leads.length} commercial leads: ${leadN(['active'])} pursuing, ${leadN(['next'])} up next, ${leadN(['later'])} watching, ${leadN(['done'])} won, ${leadN(['dropped'])} passed; ${leadYou} open steps for the operator; ${leads.filter((r) => r.state !== 'dropped').map((r) => `${r.title} (${LEAD[r.state]})`).join('; ')}`}>
+          <span className="fg-label">Commercial leads</span><b className="num">{leads.filter((r) => r.state !== 'dropped').length}</b>
+          <span className="dcr-hint">{leadN(['active'])} pursuing · {leadN(['next'])} up next · {leadN(['later'])} watching{leadN(['done']) ? ` · ${leadN(['done'])} won` : ''} · {leadYou} steps for you · no SAM needed</span>
+        </div>
         <div className="dcr-tile">
           <span className="fg-label">Bid feed</span><b className="num">{c.feed.filter((f) => f.state === 'live' || f.state === 'email').length} of {c.feed.length} on</b>
           <span className="dcr-hint">{c.feed.map((f) => `${f.source.split(' (')[0]}: ${f.state === 'email' ? 'email' : f.state === 'needs-key' ? 'needs key' : f.state}`).join(' · ')}</span>
@@ -149,20 +156,29 @@ export function CaptureRoom({ present }: { present: boolean }) {
 
       <QuickAdd edit={edit} busy={busy} today={today} />
 
-      <CaptureGantt readiness={R} milestones={c.milestones} curated={c.opportunities} live={c.live} bids={openBids} decisions={c.decisions ?? {}}
+      <CaptureGantt readiness={c.readiness} milestones={c.milestones} curated={c.opportunities} live={c.live} bids={openBids} decisions={c.decisions ?? {}}
         sel={sel ? { kind: sel.kind, id: sel.item.id } : null} onSelect={(x) => setSel(x)} />
 
       {sel ? (
         <section className="fg-instrument cap-detail" aria-live="polite">
-          <header><span className="fg-label">{sel.kind === 'r' ? `Readiness · ${LABEL[sel.item.state]}` : sel.item.kind === 'bid' ? `Open bid · ${sel.item.source === 'sam' ? 'SAM.gov' : 'added by hand'} · fit ${sel.item.fit}` : `Re-compete · ${sel.item.why ? 'USAspending feed · ' : ''}${sel.item.lane === 'sub' ? 'team with prime' : 'watch'} · fit ${sel.item.fit}`}</span><button type="button" className="fg-btn sm" onClick={() => setSel(null)}>Close</button></header>
+          <header><span className="fg-label">{sel.kind === 'r' ? (sel.item.lane === 'commercial' ? `Commercial lead · ${sel.item.market ?? 'Commercial'} · ${LEAD[sel.item.state] ?? LABEL[sel.item.state]}` : `Readiness · ${LABEL[sel.item.state]}`) : sel.item.kind === 'bid' ? `Open bid · ${sel.item.source === 'sam' ? 'SAM.gov' : 'added by hand'} · fit ${sel.item.fit}` : `Re-compete · ${sel.item.why ? 'USAspending feed · ' : ''}${sel.item.lane === 'sub' ? 'team with prime' : 'watch'} · fit ${sel.item.fit}`}</span><button type="button" className="fg-btn sm" onClick={() => setSel(null)}>Close</button></header>
           <div className="cap-body">
             {sel.kind === 'r' ? (
               <>
                 <h2>{sel.item.title}</h2>
+                {sel.item.lane === 'commercial' ? (() => { const r = sel.item; return (
+                  <div className="ce-dec" role="group" aria-label="Your call on this lead">
+                    {([['active', 'Pursue'], ['later', 'Watch'], ['dropped', 'Pass'], ['done', 'Won']] as [ReadyState, string][]).map(([st, l]) => (
+                      <button key={st} type="button" className={`fg-btn sm ${r.state === st ? 'on' : ''}`} aria-pressed={r.state === st} disabled={busy || r.state === st}
+                        onClick={() => edit({ action: 'set_status', item: r.id, status: st === 'active' ? 'in progress' : st })}>{l}</button>
+                    ))}
+                    <span className="ce-sub">{r.buyer ? `${r.buyer} · ` : ''}private buyer: no SAM or VetCert needed</span>
+                  </div>); })() : null}
                 <p>{sel.item.now}</p>
                 {sel.item.blocker ? <p className="cap-block"><b>Blocked:</b> {sel.item.blocker}</p> : null}
                 {sel.item.next ? <p><b>Next:</b> {sel.item.next}</p> : null}
                 <ReadinessEditor key={`${sel.item.id}-${c.rev ?? 0}`} item={sel.item} edit={edit} busy={busy} />
+                {sel.item.link ? <div className="fg-row"><a className="fg-btn" href={sel.item.link} target="_blank" rel="noreferrer">Open {sel.item.buyer ?? 'the page'} ↗</a></div> : null}
               </>
             ) : (
               <>

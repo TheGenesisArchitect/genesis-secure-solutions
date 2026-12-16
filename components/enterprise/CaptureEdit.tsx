@@ -80,7 +80,8 @@ function Field({ label, value, set, save, dirty, busy, placeholder, extra }: { l
 
 /** Quick add: a deadline on the calendar, a new readiness item, or something finished for the log. */
 export function QuickAdd({ edit, busy, today }: { edit: Edit; busy: boolean; today: string }) {
-  const [kind, setKind] = useState<'date' | 'bid' | 'item' | 'log'>('date');
+  const [kind, setKind] = useState<'date' | 'bid' | 'item' | 'lead' | 'log'>('date');
+  const [market, setMarket] = useState('Film & TV');
   const [buyer, setBuyer] = useState('');
   const [link, setLink] = useState('');
   const [text, setText] = useState('');
@@ -88,18 +89,19 @@ export function QuickAdd({ edit, busy, today }: { edit: Edit; busy: boolean; tod
   const [end, setEnd] = useState('');
   const [mk, setMk] = useState<'deadline' | 'target' | 'event'>('deadline');
   const ready = text.trim() && (kind === 'log' || (kind === 'date' || kind === 'bid' ? date : end));
+  const MARKETS = ['Film & TV', 'Corporate supplier program', 'Small business', 'Nonprofit & private institutions'];
   const go = async () => {
-    const args = kind === 'bid' ? { action: 'add_bid', text, date, buyer, ...(link ? { link } : {}) } : kind === 'date' ? { action: 'add_date', text, date, kind: mk } : kind === 'item' ? { action: 'add_item', text, start: date || today, end, status: 'next' } : { action: 'log', text, ...(date ? { date } : {}) };
+    const args = kind === 'bid' ? { action: 'add_bid', text, date, buyer, ...(link ? { link } : {}) } : kind === 'date' ? { action: 'add_date', text, date, kind: mk } : kind === 'item' ? { action: 'add_item', text, start: date || today, end, status: 'next' } : kind === 'lead' ? { action: 'add_item', text, start: today, end, status: 'next', lane: 'commercial', market, ...(buyer ? { buyer } : {}), ...(link ? { link } : {}) } : { action: 'log', text, ...(date ? { date } : {}) };
     const r = await edit(args);
     if (r.ok) { setText(''); setDate(''); setEnd(''); setBuyer(''); setLink(''); }
   };
   return (
     <form className="ce-quick" onSubmit={(e) => { e.preventDefault(); if (ready) void go(); }} data-helix-item="Capture · quick add">
       <div className="ce-seg" role="tablist" aria-label="What to add">
-        {([['date', 'Deadline'], ['bid', 'Open bid'], ['item', 'Readiness item'], ['log', 'Log done']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>{l}</button>)}
+        {([['date', 'Deadline'], ['bid', 'Open bid'], ['item', 'Readiness item'], ['lead', 'Commercial lead'], ['log', 'Log done']] as const).map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)}>{l}</button>)}
       </div>
       <input className="ce-q-text" value={text} onChange={(e) => setText(e.target.value)} maxLength={200} aria-label="Title"
-        placeholder={kind === 'bid' ? 'Solicitation title, e.g. County website redesign RFP' : kind === 'date' ? 'e.g. Schools vendor form due' : kind === 'item' ? 'e.g. Georgia annual registration' : 'e.g. Called SBA about VetCert'} />
+        placeholder={kind === 'bid' ? 'Solicitation title, e.g. County website redesign RFP' : kind === 'date' ? 'e.g. Schools vendor form due' : kind === 'item' ? 'e.g. Georgia annual registration' : kind === 'lead' ? 'e.g. Training videos for a hospital system' : 'e.g. Called SBA about VetCert'} />
       {kind === 'bid' ? (
         <>
           <input value={buyer} onChange={(e) => setBuyer(e.target.value)} maxLength={120} aria-label="Buyer" placeholder="Buyer" style={{ flex: '0 1 180px' }} />
@@ -115,6 +117,13 @@ export function QuickAdd({ edit, busy, today }: { edit: Edit; busy: boolean; tod
         <>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Start" title="Start (today if empty)" />
           <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="Finish by" title="Finish by" />
+        </>
+      ) : kind === 'lead' ? (
+        <>
+          <select value={market} onChange={(e) => setMarket(e.target.value)} aria-label="Market">{MARKETS.map((m) => <option key={m}>{m}</option>)}</select>
+          <input value={buyer} onChange={(e) => setBuyer(e.target.value)} maxLength={120} aria-label="Buyer" placeholder="Company" style={{ flex: '0 1 160px' }} />
+          <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="Follow up by" title="Follow up by" />
+          <input value={link} onChange={(e) => setLink(e.target.value)} maxLength={400} aria-label="Link" placeholder="https://… (optional)" style={{ flex: '0 1 180px' }} />
         </>
       ) : <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Done on" title="Done on (today if empty)" />}
       <button className="fg-btn sm primary" disabled={busy || !ready}>Add</button>

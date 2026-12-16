@@ -23,7 +23,7 @@ export function buildIcs(c: Capture & { decisions?: Record<string, Decision>; bi
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const ev: { uid: string; date: string; title: string; note?: string; url?: string }[] = [];
   for (const m of c.milestones) ev.push({ uid: `ms-${m.date}-${m.title}`, date: m.date, title: `${m.kind === 'deadline' ? 'Due' : m.kind === 'target' ? 'Target' : 'Done'}: ${m.title}` });
-  for (const r of c.readiness) if (!['done', 'submitted', 'dropped'].includes(r.state)) ev.push({ uid: `r-${r.id}`, date: r.end, title: `Finish: ${r.title}`, note: r.next ?? r.now });
+  for (const r of c.readiness) if (!['done', 'submitted', 'dropped'].includes(r.state)) ev.push({ uid: `r-${r.id}`, date: r.end, title: `${r.lane === 'commercial' ? 'Follow up' : 'Finish'}: ${r.title}`, note: r.next ?? r.now });
   const dec = c.decisions ?? {};
   for (const b of [...(c.bids ?? []), ...extraBids]) if (b.due && dec[b.id]?.d !== 'pass') ev.push({ uid: `b-${b.id}`, date: b.due, title: `Bid due${dec[b.id] ? ` (${dec[b.id].d})` : ''}: ${b.title}`, note: `${b.buyer}${b.setAside ? ` · ${b.setAside}` : ''}`, url: b.link });
   for (const o of c.opportunities) if (dec[o.id] && dec[o.id].d !== 'pass') ev.push({ uid: `o-${o.id}`, date: o.end, title: `Re-compete (${dec[o.id].d}): ${o.title}`, note: `${o.buyer} · incumbent ${o.incumbent}` });

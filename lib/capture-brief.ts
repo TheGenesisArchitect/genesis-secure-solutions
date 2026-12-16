@@ -19,8 +19,8 @@ export function buildBrief(c: Capture & { decisions?: Record<string, Decision>; 
   const due: { d: string; t: string }[] = [
     ...c.milestones.filter((m) => m.kind !== 'event' && m.date >= today && m.date <= week).map((m) => ({ d: m.date, t: `${m.title}: ${when(today, m.date)}` })),
     ...bids.filter((b) => b.due! <= week && dec[b.id] && dec[b.id].d !== 'watch').map((b) => ({ d: b.due!, t: `Bid due (${dec[b.id].d}): ${b.title}, ${when(today, b.due!)}` })),
-    ...c.readiness.filter((r) => !['done', 'submitted', 'dropped', 'later'].includes(r.state) && r.end >= today && r.end <= week).map((r) => ({ d: r.end, t: `Finish ${r.title}: ${when(today, r.end)}` })),
-    ...c.readiness.filter((r) => !['done', 'submitted', 'dropped', 'later'].includes(r.state) && r.end < today).map((r) => ({ d: r.end, t: `Overdue: ${r.title} (was due ${nice(r.end)})` })),
+    ...c.readiness.filter((r) => !['done', 'submitted', 'dropped', 'later'].includes(r.state) && r.end >= today && r.end <= week).map((r) => ({ d: r.end, t: `${r.lane === 'commercial' ? 'Follow up' : 'Finish'} ${r.title}: ${when(today, r.end)}` })),
+    ...c.readiness.filter((r) => !['done', 'submitted', 'dropped', 'later'].includes(r.state) && r.end < today).map((r) => ({ d: r.end, t: `Overdue${r.lane === 'commercial' ? ' follow-up' : ''}: ${r.title} (was due ${nice(r.end)})` })),
   ].sort((a, b) => a.d.localeCompare(b.d));
   const you = c.readiness.filter((r) => r.state !== 'dropped' && r.state !== 'later').flatMap((r) => (r.steps ?? []).filter((s) => !s.done && s.who === 'operator').map((s) => `${s.t} (${r.title})`));
   const blocked = c.readiness.filter((r) => r.state === 'blocked').map((r) => `${r.title}: ${r.blocker ?? 'blocked'}`);
