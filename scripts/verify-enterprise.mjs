@@ -253,11 +253,22 @@ check((await fetch(`${ORIGIN}/api/console/datacenter`)).status === 401, 'signed-
 // Capture room (2026-12-15): GSS readiness, the capture Gantt over real USAspending re-competes, bid feed status
 await go('/console/enterprise/capture');
 check(await waitFor(`document.querySelectorAll('.cap-card').length >= 9`), `Capture room: readiness cards render (${await ev(`document.querySelectorAll('.cap-card').length`)})`);
-check(await ev(`document.querySelectorAll('.cap-gantt .cap-bar').length >= 18 && !!document.querySelector('.cap-gantt .cap-today')`), 'Capture room: Gantt bars and the today line render');
+check(await ev(`document.querySelectorAll('.cg-group').length === 5 && document.querySelectorAll('.cg-barr').length >= 8 && !!document.querySelector('.cg-now')`), 'Capture calendar: five item groups, bars and the today line render');
+for (const [v, re, min] of [['Day', /day/i, 1], ['Week', /week/i, 7], ['Month', /month/i, 28], ['Quarter', /quarter/i, 12], ['Year', /year/i, 12]]) {
+  await ev(`[...document.querySelectorAll('.cg-views button')].find((b) => b.textContent === '${v}')?.click()`); await sleep(250);
+  await ev(`document.querySelector('.cg')?.scrollIntoView()`); await sleep(150); await shot(`fg-capture-${v.toLowerCase()}`, 1100);
+  check(await ev(`document.querySelector('.cg-views button[aria-pressed="true"]')?.textContent === '${v}' && document.querySelectorAll('.cg-tier.cells span').length >= ${min}`), `Capture calendar: ${v} view (${await ev(`document.querySelectorAll('.cg-tier.cells span').length`)} columns · ${await ev(`document.querySelector('.cg-title')?.textContent`)})`);
+}
+const t0 = await ev(`document.querySelector('.cg-title')?.textContent`);
+await ev(`document.querySelector('.cg-nav button[aria-label^="Next"]').click()`); await sleep(200);
+const t1 = await ev(`document.querySelector('.cg-title')?.textContent`);
+await ev(`document.querySelector('.cg-nav button[title^="Today"]').click()`); await sleep(200);
+check(t0 !== t1 && (await ev(`document.querySelector('.cg-title')?.textContent`)) === t0, `Capture calendar: next and Today move the window (${t0} → ${t1} → back)`);
+await ev(`[...document.querySelectorAll('.cg-views button')].find((b) => b.textContent === 'Quarter')?.click()`); await sleep(250);
 await ev(`document.querySelector('.cap-card[data-s="blocked"]')?.click()`); await sleep(300);
 check(await ev(`/Blocked:/.test(document.querySelector('.cap-detail')?.innerText || '')`), 'Capture room: a blocked card opens its blocker');
 check(await ev(`[...document.querySelectorAll('.cap [data-helix-facts]')].length >= 20`), 'Capture room: cards carry facts Helix reads from the screen');
-check(await ev(`[...document.querySelectorAll('.cap-lanehead')].some((h) => /usaspending feed/i.test(h.innerText)) && document.querySelectorAll('.cap-gantt .cap-row').length >= 30`), 'Capture room: the daily USAspending feed lane renders');
+check(await ev(`(document.querySelector('.cg-group[data-group="feed"] .cg-count')?.textContent || '').match(/\\d+$/)?.[0] >= 12`), 'Capture calendar: the daily USAspending feed group is populated');
 await sleep(500); await shot('fg-capture', 1500);
 check((await fetch(`${ORIGIN}/api/cron/capture`)).status === 401, 'Capture cron refuses callers without the cron secret');
 check((await fetch(`${ORIGIN}/api/console/capture`)).status === 401, 'signed-out Capture API returns 401');
