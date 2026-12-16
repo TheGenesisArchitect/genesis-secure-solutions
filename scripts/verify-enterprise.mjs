@@ -57,7 +57,7 @@ await ev(`document.querySelector('.cat-card').click()`); await sleep(300);
 check(await ev(`!!document.querySelector('.cat-detail') && /milestones/i.test(document.querySelector('.cat-detail').innerText)`), 'clicking a catalog card opens its milestones and orders');
 check(await ev(`[...document.querySelectorAll('.cat-cover img')].every((i) => !/datacenter|enterprise/.test(i.src))`), 'internal platforms use the generated Genovus cover');
 await ev(`document.querySelector('.ws-acts button[aria-label="Close workstation"]').click()`);
-check(await ev(`document.querySelectorAll('.fg-rail .fg-nav').length`) === 15, 'world rail lists all 15 rooms');
+check(await ev(`document.querySelectorAll('.fg-rail .fg-nav').length`) === 17, 'world rail lists all 17 rooms');
 check(/Decision inbox/i.test(await ev('document.body.innerText')), 'decision inbox shows open operator decisions (staff)');
 await shotW('fg-mission-1440', 1440, 1100);
 await go('/console/enterprise/swis');
@@ -250,6 +250,17 @@ check(await waitFor(`!!document.querySelector('.dcr-hall .hall-canvas canvas')`)
 check(await ev(`location.pathname === '/console/enterprise/data' && ![...document.querySelectorAll('.fg-instrument > header')].some((h) => /^Room/.test(h.innerText))`), 'Data Center room stays in the Enterprise console (no link-out card)');
 await sleep(1500); await shot('fg-datacenter');
 check((await fetch(`${ORIGIN}/api/console/datacenter`)).status === 401, 'signed-out Data Center API returns 401');
+// Capture room (2026-12-15): GSS readiness, the capture Gantt over real USAspending re-competes, bid feed status
+await go('/console/enterprise/capture');
+check(await waitFor(`document.querySelectorAll('.cap-card').length >= 9`), `Capture room: readiness cards render (${await ev(`document.querySelectorAll('.cap-card').length`)})`);
+check(await ev(`document.querySelectorAll('.cap-gantt .cap-bar').length >= 18 && !!document.querySelector('.cap-gantt .cap-today')`), 'Capture room: Gantt bars and the today line render');
+await ev(`document.querySelector('.cap-card[data-s="blocked"]')?.click()`); await sleep(300);
+check(await ev(`/Blocked:/.test(document.querySelector('.cap-detail')?.innerText || '')`), 'Capture room: a blocked card opens its blocker');
+check(await ev(`[...document.querySelectorAll('.cap [data-helix-facts]')].length >= 20`), 'Capture room: cards carry facts Helix reads from the screen');
+check(await ev(`[...document.querySelectorAll('.cap-lanehead')].some((h) => /usaspending feed/i.test(h.innerText)) && document.querySelectorAll('.cap-gantt .cap-row').length >= 30`), 'Capture room: the daily USAspending feed lane renders');
+await sleep(500); await shot('fg-capture', 1500);
+check((await fetch(`${ORIGIN}/api/cron/capture`)).status === 401, 'Capture cron refuses callers without the cron secret');
+check((await fetch(`${ORIGIN}/api/console/capture`)).status === 401, 'signed-out Capture API returns 401');
 await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 await go('/console/enterprise/agents'); await sleep(1200);
 check(await ev(`document.getAnimations().filter((a) => a.playState === 'running').length`) === 0, 'reduced motion: no running animations');

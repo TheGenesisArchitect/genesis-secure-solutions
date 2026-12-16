@@ -1,5 +1,5 @@
 'use client';
-// Genovus Enterprise in the FORGED signature (GEN-FORGED-007): one machined chassis, fifteen rooms, a persistent Helix
+// Genovus Enterprise in the FORGED signature (GEN-FORGED-007): one machined chassis, seventeen rooms, a persistent Helix
 // dock. Everything shown is real: Mission Control and Agent Universe read the live mission snapshot, the Engineering
 // Chamber (SWIS) reads component states derived from evidence (orders, commits, production gate checks). Rooms that
 // are not built say so, with the reason. Presentation mode swaps to the separate allowlisted projections.
@@ -14,6 +14,7 @@ import { SonicForgeRoom, type SonicForgeData } from '@/components/enterprise/Son
 import { SonicWorkbench } from '@/components/enterprise/SonicWorkbench';
 import { SoundLab } from '@/components/enterprise/SoundLab';
 import { DataCenterRoom } from '@/components/enterprise/DataCenterRoom';
+import { CaptureRoom } from '@/components/enterprise/CaptureRoom';
 import { PresentationSets, PRESENT_SET_CHANGED } from '@/components/enterprise/PresentationSets';
 import { parseVisibility, type VisCmd } from '@/lib/present-command';
 import { presentShows } from '@/lib/present-sets';
@@ -348,6 +349,7 @@ export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: str
           {cur.id === 'sound' ? <SonicForgeRoom data={sonic.data} err={sonic.err} present={present} /> : null}
           {cur.id === 'editorial' ? <EditorialBridge present={present} /> : null}
           {cur.id === 'data' && known ? <DataCenterRoom present={present} /> : null}
+          {cur.id === 'capture' && known ? <CaptureRoom present={present} /> : null}
           {cur.id === 'client' && !present && swis.data?.links?.client ? <p className="pg-live"><a className="fg-btn" href={swis.data.links.client} target="_blank" rel="noreferrer">Live client rooms (access-code gated) ↗</a> <span className="fg-label">real client work stays in its own rooms until the Grid is mapped to them</span></p> : null}
           {cur.id === 'client' ? <ClientWorkspace present={present} /> : null}
           {cur.id === 'client' ? <h2 className="cw-gridhead fg-label">Project Grid · the GRID-016 model over synthetic data</h2> : null}

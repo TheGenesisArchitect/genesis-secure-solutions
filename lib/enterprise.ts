@@ -1,4 +1,4 @@
-// Genovus Enterprise (GEN-FORGED-007): one manufactured chassis, sixteen rooms. Each room id is stable and maps to an
+// Genovus Enterprise (GEN-FORGED-007): one manufactured chassis, seventeen rooms. Each room id is stable and maps to an
 // actual, permission-filtered destination in this application (or an approved external room), or to an explicit
 // "not built yet" state with the reason. Nothing here is a placeholder pretending to work.
 import { get } from '@vercel/blob';
@@ -27,6 +27,7 @@ export const ROOMS: Room[] = [
   { id: 'tools', name: 'Tool Room', group: 'Systems', character: 'Metrology and research lab', accent: '#D7C09A', glyph: '⊕', line: 'Test, refine and retain techniques.', kind: 'route', href: '/console/datacenter?tab=recipes', status: 'Recipe library (Data Center)', modules: ['Recipes', 'Evaluations'] },
   { id: 'memory', name: 'Memory Theater', group: 'Systems', character: 'Optical archival gallery', accent: '#A9ACDA', glyph: '◫', line: 'Understand what the enterprise has learned.', kind: 'route', href: '/console/helix/knows', status: 'Helix memory (what Helix knows)', modules: ['Working memory', 'Decision history'] },
   { id: 'commercial', name: 'Commercial', group: 'Systems', character: 'Executive commercial instrument', accent: '#A9C7B5', glyph: '◇', line: 'Translate capability into value.', kind: 'route', href: '/console/growth', status: 'Growth & financials (money roles only)', modules: ['Intake', 'Quotes'] },
+  { id: 'capture', name: 'Capture', group: 'Systems', character: 'Public-sector capture board', accent: '#C9A36A', glyph: '⌖', line: 'Get registered, see every deadline, choose what to bid.', kind: 'here', status: 'Live: GSS readiness + Gantt (real USAspending re-competes); bid feeds next', modules: ['Readiness', 'Capture Gantt', 'Bid feed'] },
   { id: 'governance', name: 'Governance', group: 'Systems', character: 'Secure verification vault', accent: '#D2B38F', glyph: '▧', line: 'Protect trust and creative authority.', kind: 'route', href: '/console/audit', status: 'Audit log', modules: ['Access policy', 'Approval history', 'Audit evidence'] },
 ];
 export const roomById = (id?: string) => ROOMS.find((r) => r.id === id);
