@@ -14,7 +14,8 @@ export type Readiness = {
   /** 'commercial' = a private-sector lead (film and TV, corporate supplier programs, small business, nonprofits): no SAM
    *  needed, tracked with the same steps, status and dates but kept out of the government readiness counts */
   lane?: 'commercial'; market?: string; buyer?: string; link?: string;
-};
+};
+
 export type Lane = { id: string; name: string; note: string };
 export type Opportunity = {
   id: string; lane: 'real' | 'sub' | 'feed'; title: string; buyer: string; incumbent: string; award: string; usaspending: string;
@@ -91,7 +92,9 @@ export async function writeCaptureIf(data: unknown, etag: string) {
 /** The operator's calendar date (America/New_York), YYYY-MM-DD: "today" for every edit, whatever the server clock says. */
 export const opToday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
 export const loadFeed = () => readJson<Feed>(FEED_KEY);
-export type BidFeed = { generated_at: string; source: 'sam'; state: 'live' | 'needs-key' | 'error'; note: string; scanned: number; kept: number; rows: Opportunity[] };
+export type BidFeed = { generated_at: string; source: 'sam'; state: 'live' | 'needs-key' | 'error'; note: string; scanned: number; kept: number; rows: Opportunity[];
+  /** GSS's own SAM.gov registration, as last checked (lib/capture-sam.ts). */
+  entity?: { checked: string; state: 'active' | 'not-listed' | 'error'; uei?: string; cage?: string; status?: string; expires?: string; note: string } };
 export const loadSam = () => readJson<BidFeed>(SAM_KEY);
 export async function saveSam(feed: BidFeed) {
   await put(SAM_KEY, JSON.stringify(feed), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 0 });

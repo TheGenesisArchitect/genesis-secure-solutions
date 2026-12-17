@@ -1,12 +1,17 @@
-// SAM.gov open solicitations for the Capture room (Get Opportunities Public API v2, official). Daily, when the
-// operator's public API key is set (SAM_API_KEY; requested on their SAM.gov Account Details page): solicitations,
-// combined synopses, sources sought and pre-solicitations posted in the last 60 days under our NAICS codes, still open,
-// scored 0-100: service match 40 (the same lanes as the re-compete feed), set-aside 25 (SDVOSB best, then small
-// business), place 15 (Georgia first; anywhere else is often remote-friendly), time to respond 20. Read-only: nothing
-// is bid or submitted from here. Stored privately in Blob (capture/sam.json).
+// SAM.gov for the Capture room (official public APIs, read-only: nothing is bid or submitted from here). Daily:
+// 1. Registration watch: GSS's own entity record (Entity Management API v3). The day it turns up active, the UEI and
+//    CAGE are kept and the operator gets one email (lib cron capture route).
+// 2. Open solicitations (Get Opportunities Public API v2): solicitations, combined synopses, sources sought and
+//    pre-solicitations under our NAICS codes, still open, scored 0-100: service match 40 (the same lanes as the re-compete
+//    feed), set-aside 25 (SDVOSB best, then small business), place 15 (Georgia first; anywhere else is often
+//    remote-friendly), time to respond 20.
+// A personal SAM.gov key allows about 10 requests a day until the account holds a role in the entity, so the job keeps a
+// pool of notices (capture/sam-state.json) and each day asks only for what was posted since the last full pull, within a
+// daily budget (SAM_DAILY_BUDGET, default 8, leaving room for a check by hand). Key: SAM_API_KEY (or SAM_GOV_API).
 import 'server-only';
 import type { BidFeed, Opportunity } from '@/lib/capture';
 import { FEED_NAICS, RESALE, SERVICES, SOLE, STAFFING, cap, title } from '@/lib/capture-feed';
+import { get, put } from '@vercel/blob';
 
 const API = 'https://api.sam.gov/opportunities/v2/search';
 const PTYPES = ['o', 'k', 'r', 'p'];   // solicitation, combined synopsis/solicitation, sources sought, pre-solicitation
@@ -49,24 +54,117 @@ export function scoreNotice(n: Notice, today: string): Opportunity | null {
   };
 }
 
-export async function buildSamFeed(now = new Date(), keep = 40): Promise<BidFeed> {
-  const key = process.env.SAM_API_KEY;
-  const base = { generated_at: now.toISOString(), source: 'sam' as const, scanned: 0, kept: 0, rows: [] as Opportunity[] };
-  if (!key) return { ...base, state: 'needs-key', note: 'Add the SAM.gov public API key (SAM.gov → Account Details → Public API Key) as SAM_API_KEY in Vercel; open federal bids then arrive daily.' };
-  const today = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
-  const from = mdy(new Date(now.getTime() - 60 * 86_400_000)), to = mdy(now);
-  const seen = new Map<string, Notice>();
-  for (const ncode of FEED_NAICS) {
-    const q = new URLSearchParams({ api_key: key, postedFrom: from, postedTo: to, ncode, limit: '1000', offset: '0' });
-    for (const p of PTYPES) q.append('ptype', p);
-    const res = await fetch(`${API}?${q}`, { signal: AbortSignal.timeout(45_000) });
-    if (!res.ok) {
-      const msg = (await res.text()).slice(0, 160).replace(key, '***');
-      return { ...base, state: 'error', note: `SAM.gov answered ${res.status}: ${msg}` };
-    }
-    const j = (await res.json()) as { opportunitiesData?: Notice[] };
-    for (const n of j.opportunitiesData ?? []) if (n.noticeId && !seen.has(n.noticeId)) seen.set(n.noticeId, n);
+const ENTITY_API = 'https://api.sam.gov/entity-information/v3/entities';
+const STATE_KEY = 'capture/sam-state.json';
+const OUR_NAME = 'GENESIS SECURE SOLUTIONS';
+export const samKey = () => process.env.SAM_API_KEY || process.env.SAM_GOV_API || '';
+export type EntityStatus = {
+  checked: string; state: 'active' | 'not-listed' | 'error'; uei?: string; cage?: string; status?: string; expires?: string;
+  activated?: string; note: string; notifiedAt?: string;
+};
+type SamState = { day: string; used: number; through?: string; pool: Notice[]; entity?: EntityStatus };
+const KEEP: (keyof Notice)[] = ['noticeId', 'title', 'solicitationNumber', 'fullParentPathName', 'postedDate', 'type', 'baseType', 'typeOfSetAside',
+  'typeOfSetAsideDescription', 'responseDeadLine', 'naicsCode', 'active', 'placeOfPerformance', 'uiLink'];
+const slim = (n: Notice) => Object.fromEntries(KEEP.filter((k) => n[k] !== undefined).map((k) => [k, k === 'placeOfPerformance' ? { state: n.placeOfPerformance?.state } : n[k]])) as Notice;
+const norm = (s?: string) => (s ?? '').toUpperCase().replace(/[.,]/g, ' ').replace(/\b(LLC|L L C|INC|CORP)\b/g, '').replace(/\s+/g, ' ').trim();
+
+async function loadState(today: string): Promise<SamState> {
+  let st: SamState | null = null;
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    try {
+      const r = await get(STATE_KEY, { access: 'private', useCache: false });
+      if (r && r.statusCode === 200 && r.stream) st = JSON.parse(await new Response(r.stream).text()) as SamState;
+    } catch { /* first run */ }
   }
-  const scored = [...seen.values()].map((n) => scoreNotice(n, today)).filter((o): o is Opportunity => !!o).sort((a, b) => b.fit - a.fit || (a.due ?? '').localeCompare(b.due ?? ''));
-  return { ...base, state: 'live', note: `Daily: ${seen.size} federal notices posted in the last 60 days under our NAICS codes, ${scored.length} still open and in our lanes.`, scanned: seen.size, kept: Math.min(keep, scored.length), rows: scored.slice(0, keep) };
+  st = st ?? { day: today, used: 0, pool: [] };
+  if (st.day !== today) { st.day = today; st.used = 0; }
+  return st;
 }
+export async function saveSamState(st: SamState) {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) return;
+  await put(STATE_KEY, JSON.stringify(st), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true, cacheControlMaxAge: 0 });
+}
+
+/** One SAM.gov call; the key never appears in what is returned or logged. */
+async function samGet(url: string, key: string): Promise<{ ok: true; json: unknown } | { ok: false; status: number; msg: string }> {
+  const res = await fetch(url, { signal: AbortSignal.timeout(45_000) });
+  if (res.ok) return { ok: true, json: await res.json() };
+  const msg = (await res.text()).slice(0, 160).split(key).join('***');
+  return { ok: false, status: res.status, msg };
+}
+const quotaHit = (r: { status: number; msg: string }) => r.status === 429 || /exceeded|rate limit|throttl/i.test(r.msg);
+
+/** GSS's own registration. Public data lists an entity only once its registration is active. */
+async function checkEntity(key: string, now: Date, prev?: EntityStatus): Promise<EntityStatus> {
+  const q = new URLSearchParams({ api_key: key, legalBusinessName: 'Genesis Secure Solutions', includeSections: 'entityRegistration' });
+  const r = await samGet(`${ENTITY_API}?${q}`, key);
+  const checked = now.toISOString();
+  if (!r.ok) return { ...(prev ?? {}), checked, state: prev?.state === 'active' ? 'active' : 'error', note: `SAM.gov entity check answered ${r.status}: ${r.msg}` };
+  type Reg = { ueiSAM?: string; cageCode?: string; legalBusinessName?: string; registrationStatus?: string; registrationExpirationDate?: string; activationDate?: string };
+  const rows = ((r.json as { entityData?: { entityRegistration?: Reg }[] }).entityData ?? []).map((e) => e.entityRegistration ?? {});
+  const ours = rows.find((x) => norm(x.legalBusinessName) === OUR_NAME);
+  if (!ours?.ueiSAM) return { checked, state: 'not-listed', note: 'Not listed in SAM.gov public data yet (an entity appears once its registration is active). Checked daily.', notifiedAt: prev?.notifiedAt };
+  const active = /^active$/i.test(ours.registrationStatus ?? '');
+  return {
+    checked, state: active ? 'active' : 'not-listed', uei: ours.ueiSAM, cage: ours.cageCode || undefined, status: ours.registrationStatus,
+    expires: ours.registrationExpirationDate, activated: ours.activationDate, notifiedAt: prev?.notifiedAt,
+    note: active ? `Registered in SAM.gov: UEI ${ours.ueiSAM}${ours.cageCode ? `, CAGE ${ours.cageCode}` : ''}${ours.registrationExpirationDate ? `, renew by ${ours.registrationExpirationDate}` : ''}.`
+      : `Listed in SAM.gov with status "${ours.registrationStatus ?? 'unknown'}" (UEI ${ours.ueiSAM}).`,
+  };
+}
+
+export type SamRun = { feed: BidFeed; entity?: EntityStatus; state: SamState };
+
+export async function runSam(now = new Date(), keep = 40): Promise<SamRun> {
+  const key = samKey();
+  const today = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const st = await loadState(today);
+  const base = { generated_at: now.toISOString(), source: 'sam' as const, scanned: 0, kept: 0, rows: [] as Opportunity[] };
+  if (!key) return { state: st, feed: { ...base, state: 'needs-key', note: 'Add the SAM.gov public API key (SAM.gov → Account Details → Public API Key) as SAM_API_KEY in Vercel; open federal bids then arrive daily.' } };
+  const budget = Math.max(1, Number(process.env.SAM_DAILY_BUDGET) || 8);
+  const notes: string[] = [];
+  let stopped = false;
+
+  // 1. our registration first: it is one call and matters most until the UEI is issued; then weekly is enough
+  const weekAgo = now.getTime() - 7 * 86_400_000;
+  if (st.used < budget && (st.entity?.state !== 'active' || Date.parse(st.entity.checked) < weekAgo)) {
+    st.used++;
+    st.entity = await checkEntity(key, now, st.entity);
+    if (st.entity.state === 'error' && /answered 429|exceeded|rate limit/i.test(st.entity.note)) stopped = true;
+  }
+
+  // 2. notices posted since the last complete pull (60 days on the first run), one call per NAICS code
+  const from = st.through ? new Date(Date.parse(st.through) - 86_400_000) : new Date(now.getTime() - 60 * 86_400_000);
+  const pool = new Map(st.pool.map((n) => [n.noticeId, n]));
+  let complete = true;
+  for (const ncode of FEED_NAICS) {
+    if (stopped || st.used >= budget) { complete = false; break; }
+    const q = new URLSearchParams({ api_key: key, postedFrom: mdy(from), postedTo: mdy(now), ncode, limit: '1000', offset: '0' });
+    for (const p of PTYPES) q.append('ptype', p);
+    st.used++;
+    const r = await samGet(`${API}?${q}`, key);
+    if (!r.ok) { complete = false; notes.push(`SAM.gov answered ${r.status} for NAICS ${ncode}: ${r.msg}`); if (quotaHit(r)) stopped = true; continue; }
+    for (const n of (r.json as { opportunitiesData?: Notice[] }).opportunitiesData ?? []) if (n.noticeId) pool.set(n.noticeId, slim(n));
+  }
+  if (complete) st.through = today;
+  else if (stopped) notes.push('Daily SAM.gov request limit reached; the rest comes tomorrow.');
+  else if (st.used >= budget) notes.push(`Daily request budget (${budget}) used; the rest comes tomorrow.`);
+
+  // keep only notices still open and posted in the last 60 days
+  const cutoff = new Date(now.getTime() - 60 * 86_400_000).toISOString().slice(0, 10);
+  st.pool = [...pool.values()].filter((n) => { const d = dueDate(n.responseDeadLine); return !!d && d >= today && (n.postedDate ?? today).slice(0, 10) >= cutoff; });
+  const scored = st.pool.map((n) => scoreNotice(n, today)).filter((o): o is Opportunity => !!o).sort((a, b) => b.fit - a.fit || (a.due ?? '').localeCompare(b.due ?? ''));
+  const reg = st.entity ? ` Registration: ${st.entity.note}` : '';
+  const ok = st.pool.length > 0 || complete;
+  return {
+    state: st, entity: st.entity,
+    feed: {
+      ...base, state: ok ? 'live' : 'error', entity: st.entity,
+      note: `Daily: ${st.pool.length} open federal notices under our NAICS codes (last 60 days), ${scored.length} in our lanes.${notes.length ? ' ' + notes.join(' ') : ''}${reg}`,
+      scanned: st.pool.length, kept: Math.min(keep, scored.length), rows: scored.slice(0, keep),
+    },
+  };
+}
+
+/** Back-compat: the feed alone (state is not saved). */
+export async function buildSamFeed(now = new Date(), keep = 40): Promise<BidFeed> { return (await runSam(now, keep)).feed; }
