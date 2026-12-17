@@ -78,7 +78,7 @@ export function AskHelix({ mode, open, onClose }: { mode: HelixMode; open: boole
         <input ref={input} value={q} maxLength={300} onChange={(e) => setQ(e.target.value)} placeholder={mode === 'rider' ? 'Ask about your ride…' : 'Ask about the pilot…'} aria-label="Your question" tabIndex={open ? 0 : -1} />
         <button type="submit" disabled={!q.trim() || busy} aria-label="Ask" tabIndex={open ? 0 : -1}>↑</button>
       </form>
-      <p className="hx-fine">Answers come from this demo&apos;s sample data. Nothing you type is stored.</p>
+      <p className="hx-fine">Answers come from this demo&apos;s sample data. Merge doesn&apos;t save your questions.</p>
     </div>
   );
 }

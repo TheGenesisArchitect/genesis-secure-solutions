@@ -4,7 +4,8 @@
 import { useEffect, useState } from 'react';
 import { RIDER } from '@/lib/merge-demo';
 
-type Step = 'splash' | 'welcome' | 'email' | 'code' | 'scan' | 'role' | 'car' | 'done';
+type Step = 'splash' | 'welcome' | 'email' | 'code' | 'scan' | 'commute' | 'role' | 'car' | 'done';
+const MODES = ['Drive alone', 'Carpool or vanpool', 'Transit', 'Work from home', 'Other'] as const;
 export const ONBOARD_KEY = 'merge-onboarded-v1';
 
 function Logo({ size = 64 }: { size?: number }) {
@@ -22,6 +23,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [code, setCode] = useState('');
   const [scan, setScan] = useState(0);
   const [role, setRole] = useState<'rider' | 'driver' | 'both'>('both');
+  const [mode, setMode] = useState<string>('Drive alone');
+  const [days, setDays] = useState(5);
+  const [zip, setZip] = useState('30096');
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => { if (step !== 'splash') return; const t = setTimeout(() => setStep('welcome'), 1900); return () => clearTimeout(t); }, [step]);
@@ -42,7 +46,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     setTimeout(onDone, 420);
   }
   const go = (s: Step) => setStep(s);
-  const progress = ['welcome', 'email', 'code', 'scan', 'role', 'car', 'done'].indexOf(step);
+  const progress = ['welcome', 'email', 'code', 'scan', 'commute', 'role', 'car', 'done'].indexOf(step);
 
   return (
     <div className={`ob ${leaving ? 'ob-out' : ''}`} role="dialog" aria-modal="true" aria-label="Sign up for Merge">
@@ -54,7 +58,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         </div>
       ) : (
         <div className="ob-flow" key={step}>
-          <div className="ob-progress" aria-hidden="true"><i style={{ width: `${Math.max(8, (progress / 6) * 100)}%` }} /></div>
+          <div className="ob-progress" aria-hidden="true"><i style={{ width: `${Math.max(8, (progress / 7) * 100)}%` }} /></div>
 
           {step === 'welcome' && (<>
             <div className="ob-hero"><Logo size={56} /></div>
@@ -106,7 +110,23 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               <li className={scan >= 3 ? 'ok' : ''}>Identity verified</li>
             </ul>
             <p className="ob-fine">Demo: the camera stays off. The face shown is AI-generated.</p>
-            <button className="ob-btn" disabled={scan < 3} onClick={() => go('role')}>Continue</button>
+            <button className="ob-btn" disabled={scan < 3} onClick={() => go('commute')}>Continue</button>
+          </>)}
+
+          {step === 'commute' && (<>
+            <h1>How do you get to work today?</h1>
+            <p className="ob-p">Three quick questions, so Georgia Commute Options can measure what changes once you start sharing rides.</p>
+            <div className="ob-chips" role="radiogroup" aria-label="Usual commute">
+              {MODES.map((m) => <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m}</button>)}
+            </div>
+            <div className="ob-field"><span>Days a week you commute</span>
+              <div className="ob-days">{[1, 2, 3, 4, 5].map((d) => <button key={d} aria-pressed={days === d} className={days === d ? 'on' : ''} onClick={() => setDays(d)}>{d}</button>)}</div>
+            </div>
+            <label className="ob-field"><span>Home ZIP code</span>
+              <input inputMode="numeric" maxLength={5} value={zip} onChange={(e) => setZip(e.target.value.replace(/\D/g, ''))} autoComplete="off" />
+            </label>
+            <p className="ob-fine">Your answers become the pilot&apos;s before-and-after baseline. Demo only: nothing is saved.</p>
+            <button className="ob-btn" disabled={zip.length !== 5} onClick={() => go('role')}>Continue</button>
           </>)}
 
           {step === 'role' && (<>
@@ -126,6 +146,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
               <img src="/pilot/merge/camry.webp" alt="Sample car: gray Toyota Camry (AI-generated)" />
               <div className="ob-car-meta"><b>2021 Toyota Camry · Gray</b><span className="mg-plate"><small>GEORGIA</small><b>MRG 1042</b></span></div>
             </div>
+            <div className="ob-ins"><span className="ob-ins-ok">✓</span><div><b>Proof of insurance verified</b><span>Card uploaded · policy active through Aug 2027 · driving record check clear</span></div></div>
             <div className="ob-pp">
               <b>Express Lane ready</b>
               <span>Peach Pass Toll Personal account · $5+ balance · this car on the account · Peach Pass Verify app</span>

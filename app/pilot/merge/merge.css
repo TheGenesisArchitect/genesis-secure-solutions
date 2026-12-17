@@ -389,7 +389,7 @@ a.mg-btn { text-decoration: none; display: inline-flex; align-items: center; jus
 .ob-car { border-radius: 18px; overflow: hidden; background: var(--panel); }
 .ob-car img { width: 100%; display: block; aspect-ratio: 16 / 9; object-fit: cover; }
 .ob-car-meta { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; gap: 10px; font-size: 14px; }
-.ob-car-meta .mg-plate { min-width: 92px; }
+.ob-car-meta .mg-plate { min-width: 104px; flex: none; white-space: nowrap; }
 .ob-pp { padding: 12px 14px; border-radius: 14px; border: 1px solid rgba(71,193,196,.35); background: rgba(71,193,196,.07); display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--soft); }
 .ob-pp b { color: var(--teal); font-size: 14px; }
 .ob-done-ring { margin: 40px auto 4px; width: 104px; height: 104px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--ink); background: var(--teal);
@@ -429,3 +429,11 @@ a.mg-btn { text-decoration: none; display: inline-flex; align-items: center; jus
 .mc-hx.on { pointer-events: auto; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
 .mc-hx .hx-sheet { height: 100%; border-radius: 28px; border: 1px solid rgba(71,193,196,.35); }
 .mc-hx .hx-sheet button { cursor: pointer; font-family: inherit; }
+.ob-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ob-chips button, .ob-days button { min-height: 42px; padding: 0 14px; border-radius: 21px; border: 1px solid var(--edge); background: var(--panel); color: var(--soft); font-weight: 600; font-size: 14px; box-shadow: 0 2px 0 #070B14; }
+.ob-chips button.on, .ob-days button.on { border-color: var(--peach); color: var(--fg); background: linear-gradient(135deg, rgba(255,154,92,.18), var(--panel)); }
+.ob-chips button:active, .ob-days button:active { transform: translateY(2px); box-shadow: none; }
+.ob-days { display: flex; gap: 8px; } .ob-days button { flex: 1; padding: 0; }
+.ob-ins { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--panel); font-size: 13px; color: var(--mut); }
+.ob-ins b { display: block; color: var(--fg); font-size: 14px; }
+.ob-ins-ok { width: 22px; height: 22px; border-radius: 11px; background: var(--teal); color: var(--ink); display: flex; align-items: center; justify-content: center; font-weight: 800; flex: none; }
