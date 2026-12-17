@@ -17,7 +17,7 @@ export default function MergeDemoPage() {
         <div className="mg-brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><path d="M4 8 C14 8 16 18 18 18 M4 28 C14 28 16 18 18 18 L32 18" fill="none" stroke="#47C1C4" strokeWidth="4" strokeLinecap="round" /><circle cx="32" cy="18" r="3.5" fill="#FF9A5C" /></svg><span>Merge</span></div>
         <p className="mg-eyebrow">Peer-to-peer carpool pilot · Georgia Commute Options</p>
         <h1>Two commutes in. One car out.</h1>
-        <p className="mg-lede">A working demo for the Atlanta Regional Commission&apos;s carpool technology pilot. The map, your GPS position and receipt reading are live; people, trips and money are sample data.</p>
+        <p className="mg-lede">A working demo for the Atlanta Regional Commission&apos;s carpool technology pilot. The map, your GPS position and receipt reading are live; people, trips and money are sample data. Faces and cars are AI-generated: no real person is pictured.</p>
         <ol className="mg-steps">{STEPS.map(([h, b]) => <li key={h}><b>{h}</b><span>{b}</span></li>)}</ol>
         <div className="mg-guide-links"><Link href="/pilot/merge/console">Open the ARC pilot dashboard</Link></div>
         <p className="mg-fine">Genesis Secure Solutions LLC · Fayetteville, Georgia · Veteran-owned. &quot;Merge&quot; is a working name.</p>

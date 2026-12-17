@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { MATCHES, TRIP, PLACES, EXPRESS, PICKUP_INDEX, ROUTE, SAMPLE_LEDGER, SAMPLE_YEAR, IRS_RATE, RIDER, fairSplit, fractionAt, money, type LedgerEntry, type LngLat, type Category } from '@/lib/merge-demo';
 
-import { Portrait, CarSide, Plate } from './Portrait';
+import { Portrait, CarPhoto } from './Portrait';
 
 const MergeMap = dynamic(() => import('./MergeMap').then((m) => m.MergeMap), { ssr: false, loading: () => <div className="mg-map mg-map-loading">Loading map</div> });
 
@@ -236,11 +236,11 @@ export function MergeApp() {
               return (
                 <div key={m.id} className={`mg-card ${i === 0 ? 'mg-card-hot' : ''}`}>
                   <div className="mg-row">
-                    <Portrait look={m.look} size={52} label={`${m.name}, sample driver`} />
+                    <Portrait look={m.look} photo={m.photo} size={56} label={`${m.name}, sample driver`} />
                     <div style={{ flex: 1 }}><div className="mg-strong">{m.name} · {m.rating.toFixed(1)}</div><div className="mg-sub">{m.tag} · {m.rides} shared rides</div><div className="mg-verified"><Icon d={I.check} size={12} /> ID and photo verified</div></div>
                     <div className="mg-price"><div>{money(s.pay)}</div><span>your share</span></div>
                   </div>
-                  <div className="mg-carline"><CarSide color={m.colorHex} width={64} /><div><div className="mg-strong mg-small">{m.year} {m.make} {m.model}</div><div className="mg-sub">{m.color} · plate shown once you book</div></div></div>
+                  <div className="mg-carline"><div className="mg-carthumb"><CarPhoto src={m.carPhoto} alt={`${m.color} ${m.year} ${m.make} ${m.model}`} height={52} /></div><div><div className="mg-strong mg-small">{m.year} {m.make} {m.model}</div><div className="mg-sub">{m.color} · plate shown once you book</div></div></div>
                   <div className="mg-chips">
                     <span>Pickup {m.pickup} · {m.detour}</span>
                     {m.express ? <span className="mg-chip-peach">I-85 Express · toll-free with {m.people}</span> : <span>{m.people} in car · no Express Lane</span>}
@@ -280,11 +280,11 @@ export function MergeApp() {
                 <div className={`mg-card ${t != null && t >= PICK ? 'mg-card-hot' : ''}`}>
                   <div className="mg-sub">Look for</div>
                   <div className="mg-row">
-                    <Portrait look={match.look} size={64} label={`${match.name}, your driver`} />
+                    <Portrait look={match.look} photo={match.photo} size={72} label={`${match.name}, your driver`} />
                     <div style={{ flex: 1 }}><div className="mg-strong">{match.name}</div><div className="mg-sub">{match.year} {match.make} {match.model} · {match.color}</div><div className="mg-verified"><Icon d={I.check} size={12} /> Photo matches the license on file</div></div>
                   </div>
-                  <div className="mg-carline mg-between"><CarSide color={match.colorHex} width={110} /><Plate text={match.plate} /></div>
-                  <div className="mg-row mg-seen"><Portrait look={RIDER.look} size={36} label="Your photo, as the driver sees it" /><span className="mg-sub">{first} sees your photo: you&apos;ll be at the bus bay in the blue jacket.</span></div>
+                  <CarPhoto src={match.carPhoto} alt={`${match.color} ${match.year} ${match.make} ${match.model}, plate ${match.plate}`} height={150} plate={match.plate} />
+                  <div className="mg-row mg-seen"><Portrait look={RIDER.look} photo={RIDER.photo} size={40} label="Your photo, as the driver sees it" /><span className="mg-sub">Now that you&apos;re booked, {first} sees your photo too: you&apos;ll be at the bus bay in the blue jacket. Drivers never see a rider&apos;s face before the ride is booked.</span></div>
                   {t != null && t >= PICK && (face === 'ask' ? (
                     <>
                       <div className="mg-strong">Is this {first}, in the {match.color.toLowerCase()} {match.model}, plate {match.plate}?</div>

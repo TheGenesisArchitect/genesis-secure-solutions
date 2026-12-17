@@ -1,7 +1,9 @@
-// Illustrated portraits and car drawings for the Merge demo's invented people. Drawn, never photos of real people.
+// Portraits (AI-generated photos of people who do not exist, with a drawn fallback) and car drawings for the Merge demo's invented people. Drawn, never photos of real people.
 import type { Look } from '@/lib/merge-demo';
 
-export function Portrait({ look, size = 46, label }: { look: Look; size?: number; label: string }) {
+export function Portrait({ look, size = 46, label, photo }: { look: Look; size?: number; label: string; photo?: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  if (photo) return <img src={photo} alt={label} width={size} height={size} className="mg-face" style={{ width: size, height: size }} />;
   const { skin, hair, style, shirt } = look;
   return (
     <svg width={size} height={size} viewBox="0 0 100 100" role="img" aria-label={label} style={{ flex: 'none', borderRadius: '50%' }}>
@@ -37,6 +39,16 @@ export function Plate({ text }: { text: string }) {
     <div className="mg-plate" aria-label={`License plate ${text}, sample`}>
       <small>GEORGIA · SAMPLE</small>
       <b>{text}</b>
+    </div>
+  );
+}
+
+export function CarPhoto({ src, alt, height = 150, plate }: { src: string; alt: string; height?: number; plate?: string }) {
+  return (
+    <div className="mg-carphoto" style={{ height }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} />
+      {plate && <div className="mg-carphoto-plate"><Plate text={plate} /></div>}
     </div>
   );
 }
