@@ -102,6 +102,8 @@ export function MergeApp() {
   const [face, setFace] = useState<'ask' | 'ok' | 'off'>('ask');
   const [prefs, setPrefs] = useState({ coworkers: true, women: false });
   const [onboard, setOnboard] = useState(false);
+  // The scroll story's Express stop shows a sample ride on the Trip screen without booking one; any tap on the tab bar or a real booking ends it.
+  const [preview, setPreview] = useState(false);
   const [helix, setHelix] = useState(false);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -111,8 +113,10 @@ export function MergeApp() {
     const go = (e: Event) => {
       const want = (e as CustomEvent<{ tab?: Tab; signup?: boolean }>).detail ?? {};
       if (want.signup) { setOnboard(true); return; }
-      // Before a ride is booked the story stays off the empty Trip screen; during a ride it only follows to Trip.
-      if (want.tab && (phaseRef.current === 'idle' ? want.tab !== 'trip' : want.tab === 'trip')) setTab(want.tab);
+      // Before a ride is booked the story's Trip stop shows a sample ride (preview); during a real ride the story only follows to Trip.
+      if (!want.tab) return;
+      if (phaseRef.current === 'idle') { setPreview(want.tab === 'trip'); setTab(want.tab); }
+      else if (want.tab === 'trip') setTab('trip');
     };
     window.addEventListener('merge:go', go);
     return () => window.removeEventListener('merge:go', go);
@@ -148,7 +152,7 @@ export function MergeApp() {
   }
 
   function book(m: typeof MATCHES[number]) {
-    setMatch(m); setPhase('pickup'); setTab('trip'); setChat([]); setVerify('none'); setFace('ask');
+    setPreview(false); setMatch(m); setPhase('pickup'); setTab('trip'); setChat([]); setVerify('none'); setFace('ask');
     run(0, PICK, 16000, () => setToast(`${m.name.split(' ')[0]} is here. Look for the ${m.car}.`));
   }
   function inCar() {
@@ -215,8 +219,14 @@ export function MergeApp() {
     ...ledger.map((e) => [e.date, e.merchant, e.category, e.total.toFixed(2), e.gallons ?? '', e.odometer ?? '', e.source]),
   ]);
 
-  const onExpress = t != null && phase === 'riding' && t >= EX_FROM && t <= EX_TO;
-  const rideProgress = t == null ? 0 : Math.max(0, Math.min(1, (t - PICK) / (1 - PICK)));
+  const pv = preview && phase === 'idle';
+  const ph: Phase = pv ? 'riding' : phase;
+  const tt = pv ? (EX_FROM + EX_TO) / 2 : t;
+  const vf = pv ? 'started' : verify;
+  const rm = pv ? MATCHES[0] : match;
+  const rf = rm.name.split(' ')[0];
+  const onExpress = tt != null && ph === 'riding' && tt >= EX_FROM && tt <= EX_TO;
+  const rideProgress = tt == null ? 0 : Math.max(0, Math.min(1, (tt - PICK) / (1 - PICK)));
   const etaMin = Math.max(0, Math.round(TRIP.minutes * (1 - rideProgress)));
   const tollSoFar = phase === 'arrived' ? TRIP.tollAvoided : t != null && t > EX_FROM ? TRIP.tollAvoided * Math.min(1, (t - EX_FROM) / (EX_TO - EX_FROM)) : 0;
   const first = match.name.split(' ')[0];
@@ -303,7 +313,7 @@ export function MergeApp() {
 
         {tab === 'trip' && (
           <>
-            {phase === 'idle' && (
+            {phase === 'idle' && !pv && (
               <div className="mg-empty"><h1>No ride booked yet</h1><p>Pick a match on Today and the trip runs here, live.</p><button className="mg-btn mg-btn-peach" onClick={() => setTab('today')}>See matches</button></div>
             )}
             {phase === 'pickup' && (
@@ -339,25 +349,25 @@ export function MergeApp() {
                 </div>
               </>
             )}
-            {(phase === 'riding' || phase === 'arrived') && (
+            {(ph === 'riding' || ph === 'arrived') && (
               <>
-                <header><div className="mg-kicker mg-peach">{phase === 'arrived' ? 'Arrived · trip verified' : 'On the way · verifying together'}</div><h1>{phase === 'arrived' ? PLACES.work : `${etaMin} min to ${PLACES.work}`}</h1></header>
-                <MergeMap mode="trip" driverT={t} user={null} height={220} />
+                <header><div className="mg-kicker mg-peach">{ph === 'arrived' ? 'Arrived · trip verified' : pv ? 'Preview · a sample ride on I-85 Express' : 'On the way · verifying together'}</div><h1>{ph === 'arrived' ? PLACES.work : `${etaMin} min to ${PLACES.work}`}</h1></header>
+                <MergeMap mode="trip" driverT={tt} user={null} height={220} />
                 <div className={`mg-card ${onExpress ? 'mg-card-hot' : ''}`}>
-                  <div className="mg-row mg-between"><span className="mg-sub">Express Lane Autopilot</span><span className="mg-teal mg-small">{match.express ? `${match.people} riders · HOV3` : `${match.people} in car`}</span></div>
-                  <div className="mg-big mg-peach">{match.express ? (verify === 'prompt' ? 'Start Verify for the free toll' : onExpress ? 'On I-85 Express · $0.00 toll' : `${money(tollSoFar)} toll avoided`) : 'No Express Lane on this match'}</div>
-                  <p className="mg-sub">{match.express ? (verify === 'prompt' ? `Waiting for ${first} to start Peach Pass Verify.` : `${first} started ${match.people} riders in Peach Pass Verify${verify === 'closed' ? ' and closed the trip' : ''}. Sample toll figure.`) : 'Add a third rider and this trip qualifies for the I-85 Express Lanes toll-free.'}</p>
-                  {match.express && phase === 'arrived' && <button className="mg-btn mg-btn-ghost" onClick={() => download('merge-toll-record-sample.csv', [['Merge verified trip record (SAMPLE)'], ['Trip', 'MRG-20270218-0001'], ['Date', '2027-02-18'], ['Entered I-85 Express', '7:51 AM'], ['Exited', '8:03 AM'], ['People in car (phones together)', match.people], ['Peach Pass Verify trip', verify === 'closed' ? 'Started and closed' : 'Started'], ['Toll avoided', TRIP.tollAvoided.toFixed(2)]])}>Charged a toll anyway? Save the trip record</button>}
+                  <div className="mg-row mg-between"><span className="mg-sub">Express Lane Autopilot</span><span className="mg-teal mg-small">{rm.express ? `${rm.people} riders · HOV3` : `${rm.people} in car`}</span></div>
+                  <div className="mg-big mg-peach">{rm.express ? (vf === 'prompt' ? 'Start Verify for the free toll' : onExpress ? 'On I-85 Express · $0.00 toll' : `${money(tollSoFar)} toll avoided`) : 'No Express Lane on this match'}</div>
+                  <p className="mg-sub">{rm.express ? (vf === 'prompt' ? `Waiting for ${rf} to start Peach Pass Verify.` : `${rf} started ${rm.people} riders in Peach Pass Verify${vf === 'closed' ? ' and closed the trip' : ''}. Sample toll figure.`) : 'Add a third rider and this trip qualifies for the I-85 Express Lanes toll-free.'}</p>
+                  {rm.express && ph === 'arrived' && <button className="mg-btn mg-btn-ghost" onClick={() => download('merge-toll-record-sample.csv', [['Merge verified trip record (SAMPLE)'], ['Trip', 'MRG-20270218-0001'], ['Date', '2027-02-18'], ['Entered I-85 Express', '7:51 AM'], ['Exited', '8:03 AM'], ['People in car (phones together)', rm.people], ['Peach Pass Verify trip', vf === 'closed' ? 'Started and closed' : 'Started'], ['Toll avoided', TRIP.tollAvoided.toFixed(2)]])}>Charged a toll anyway? Save the trip record</button>}
                 </div>
                 <div className="mg-card">
                   <div className="mg-sub">Zero-tap trip proof</div>
-                  <div className="mg-row"><span className="mg-pulse" /><span>Your phone and {first}&apos;s are moving together</span></div>
+                  <div className="mg-row"><span className="mg-pulse" /><span>Your phone and {rf}&apos;s are moving together</span></div>
                   <div className="mg-bar"><div style={{ width: `${Math.round(rideProgress * 100)}%` }} /></div>
                   <div className="mg-sub">Counts toward your Georgia Commute Options carpool reward: 6 of 8 days this month.</div>
                 </div>
                 {chat.length > 0 && <div className="mg-card mg-chat">{chat.map((c, i) => <div key={i}>{c}</div>)}</div>}
                 <button className="mg-btn mg-btn-ghost mg-left" onClick={handsFree}><Icon d={I.mic} size={18} /> Hands-free: hear the driver&apos;s voice message</button>
-                {phase === 'arrived' && <button className="mg-btn mg-btn-peach" onClick={() => setTab('wallet')}>See the fair split</button>}
+                {ph === 'arrived' && <button className="mg-btn mg-btn-peach" onClick={() => setTab('wallet')}>See the fair split</button>}
               </>
             )}
           </>
@@ -466,7 +476,7 @@ export function MergeApp() {
 
       <nav className="mg-tabs" aria-label="App sections">
         {([['today', 'Today', I.home], ['trip', 'Trip', I.trip], ['wallet', 'Wallet', I.wallet], ['ledger', 'Ledger', I.ledger], ['safety', 'Safety', I.shield]] as const).map(([k, label, d]) => (
-          <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => setTab(k)}><Icon d={d} />{label}</button>
+          <button key={k} aria-current={tab === k ? 'page' : undefined} onClick={() => { setPreview(false); setTab(k); }}><Icon d={d} />{label}</button>
         ))}
       </nav>
     </div>
