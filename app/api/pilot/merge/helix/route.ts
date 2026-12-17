@@ -53,7 +53,9 @@ export async function POST(req: Request) {
       messages: [{ role: 'user', content: question }],
     });
     if (msg.stop_reason === 'refusal') return Response.json({ ok: true, answer: 'I can help with your commute and the pilot. Try asking about your ride, savings or safety.' });
-    const answer = msg.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join(' ').trim();
+    const answer = msg.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join(' ')
+      .replace(/^[^\n]*(antml|reasoning_effort|<\/?[a-z_]+>)[^\n]*\n?/gim, '') // never show stray control text
+      .trim();
     if (!answer) return Response.json({ ok: false, error: 'No answer this time. Try a suggestion below.' }, { status: 502 });
     return Response.json({ ok: true, answer: answer.slice(0, 900) });
   } catch (e) {
