@@ -16,6 +16,14 @@ const PICK = fractionAt(ROUTE, PICKUP_INDEX);
 const EX_FROM = fractionAt(ROUTE, EXPRESS.from);
 const EX_TO = fractionAt(ROUTE, EXPRESS.to);
 const STORE = 'merge-demo-ledger-v1';
+// The official State Road & Tollway Authority app. Merge never replaces it: it gets the driver ready and opens it.
+const PPV_APP = 'https://apps.apple.com/us/app/peach-pass-verify/id1663976193';
+const PP_CHECKS = [
+  { id: 'account', label: 'Peach Pass Toll Personal account', note: 'Pay n Go and out-of-state passes (E-ZPass, SunPass) do not qualify.' },
+  { id: 'balance', label: 'Balance of $5 or more', note: 'Sample balance: $23.40.' },
+  { id: 'vehicle', label: 'This car is on the account', note: 'Gray Camry, plate on file.' },
+  { id: 'app', label: 'Peach Pass Verify installed', note: 'The official app that confirms each 3-person trip.' },
+] as const;
 const CATS: Category[] = ['fuel', 'maintenance', 'tires', 'repair', 'parking', 'car wash', 'other'];
 
 function Icon({ d, size = 22 }: { d: string; size?: number }) {
@@ -84,6 +92,8 @@ export function MergeApp() {
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [readErr, setReadErr] = useState('');
+  const [verify, setVerify] = useState<'none' | 'prompt' | 'started' | 'close' | 'closed'>('none');
+  const [ppDone, setPpDone] = useState<string[]>(['account', 'balance', 'vehicle']);
   const [prefs, setPrefs] = useState({ coworkers: true, women: false });
   const file = useRef<HTMLInputElement>(null);
   const timer = useRef<number | null>(null);
@@ -110,12 +120,13 @@ export function MergeApp() {
   }
 
   function book(m: typeof MATCHES[number]) {
-    setMatch(m); setPhase('pickup'); setTab('trip'); setChat([]);
+    setMatch(m); setPhase('pickup'); setTab('trip'); setChat([]); setVerify('none');
     run(0, PICK, 16000, () => setToast(`${m.name.split(' ')[0]} is here. Look for the ${m.car}.`));
   }
   function inCar() {
     setPhase('riding');
-    run(PICK, 1, 30000, () => { setPhase('arrived'); setToast('Arrived. Trip verified: both phones moved together.'); });
+    setVerify(match.express ? 'prompt' : 'none');
+    run(PICK, 1, 30000, () => { setPhase('arrived'); setToast('Arrived. Trip verified: both phones moved together.'); if (match.express) setVerify((v) => (v === 'closed' ? v : 'close')); });
   }
   function locate() {
     if (!navigator.geolocation) { setGpsNote('This browser does not share location.'); return; }
@@ -195,6 +206,16 @@ export function MergeApp() {
           </div>
         </div>
       )}
+      {(verify === 'prompt' || verify === 'close') && (
+        <div className="mg-push" role="alert">
+          <div className="mg-push-icon"><Icon d={I.check} size={18} /></div>
+          <div style={{ flex: 1 }}><b>Merge · on {first}&apos;s phone</b><div>{verify === 'prompt' ? `${match.people} in the car. Start your trip in Peach Pass Verify before the I-85 Express entry and the lane is toll-free.` : 'You\'re here. End the trip in Peach Pass Verify so the free toll counts.'}</div></div>
+          <div className="mg-push-actions">
+            <a className="mg-btn mg-btn-sm mg-btn-peach" href={PPV_APP} target="_blank" rel="noopener noreferrer" onClick={() => setVerify(verify === 'prompt' ? 'started' : 'closed')}>Open Verify</a>
+            <button className="mg-btn mg-btn-sm mg-btn-ghost" onClick={() => { setVerify(verify === 'prompt' ? 'started' : 'closed'); setToast(verify === 'prompt' ? 'Marked started in Peach Pass Verify.' : 'Trip closed in Peach Pass Verify. Toll savings logged.'); }}>Done</button>
+          </div>
+        </div>
+      )}
       <input ref={file} type="file" accept="image/*" capture="environment" hidden onChange={pick} />
 
       <div className="mg-screen">
@@ -225,6 +246,21 @@ export function MergeApp() {
                 </div>
               );
             })}
+            <div className="mg-label">Driving? Express Lane, toll-free</div>
+            <div className="mg-card">
+              <p className="mg-sub">With 3 or more in the car, the I-85 and I-85 Extension Express Lanes are free. Merge gets your Peach Pass ready and finds your third seat; the official Peach Pass Verify app confirms each trip.</p>
+              {PP_CHECKS.map((c) => {
+                const ok = ppDone.includes(c.id);
+                return (
+                  <div key={c.id} className="mg-row mg-pp">
+                    <span className={ok ? 'mg-check' : 'mg-check mg-check-off'}><Icon d={I.check} size={14} /></span>
+                    <div style={{ flex: 1 }}><div className="mg-strong mg-small">{c.label}</div><div className="mg-sub">{c.note}</div></div>
+                    {!ok && <a className="mg-btn mg-btn-sm mg-btn-peach" href={PPV_APP} target="_blank" rel="noopener noreferrer" onClick={() => setPpDone((d) => [...d, c.id])}>Get it</a>}
+                  </div>
+                );
+              })}
+              <div className="mg-sub">{ppDone.length === PP_CHECKS.length ? 'Ready: your next 3-person trip on I-85 Express is toll-free.' : `${ppDone.length} of ${PP_CHECKS.length} ready.`} Carpools still pay on I-75 and I-575.</div>
+            </div>
           </>
         )}
 
@@ -254,8 +290,9 @@ export function MergeApp() {
                 <MergeMap mode="trip" driverT={t} user={null} height={220} />
                 <div className={`mg-card ${onExpress ? 'mg-card-hot' : ''}`}>
                   <div className="mg-row mg-between"><span className="mg-sub">Express Lane Autopilot</span><span className="mg-teal mg-small">{match.express ? `${match.people} riders · HOV3` : `${match.people} in car`}</span></div>
-                  <div className="mg-big mg-peach">{match.express ? (onExpress ? 'On I-85 Express · $0.00 toll' : `${money(tollSoFar)} toll avoided`) : 'No Express Lane on this match'}</div>
-                  <p className="mg-sub">{match.express ? `${first} declared ${match.people} riders in Peach Pass Verify at the entry. Sample toll figure.` : 'Add a third rider and this trip qualifies for the I-85 Express Lanes toll-free.'}</p>
+                  <div className="mg-big mg-peach">{match.express ? (verify === 'prompt' ? 'Start Verify for the free toll' : onExpress ? 'On I-85 Express · $0.00 toll' : `${money(tollSoFar)} toll avoided`) : 'No Express Lane on this match'}</div>
+                  <p className="mg-sub">{match.express ? (verify === 'prompt' ? `Waiting for ${first} to start Peach Pass Verify.` : `${first} started ${match.people} riders in Peach Pass Verify${verify === 'closed' ? ' and closed the trip' : ''}. Sample toll figure.`) : 'Add a third rider and this trip qualifies for the I-85 Express Lanes toll-free.'}</p>
+                  {match.express && phase === 'arrived' && <button className="mg-btn mg-btn-ghost" onClick={() => download('merge-toll-record-sample.csv', [['Merge verified trip record (SAMPLE)'], ['Trip', 'MRG-20270218-0001'], ['Date', '2027-02-18'], ['Entered I-85 Express', '7:51 AM'], ['Exited', '8:03 AM'], ['People in car (phones together)', match.people], ['Peach Pass Verify trip', verify === 'closed' ? 'Started and closed' : 'Started'], ['Toll avoided', TRIP.tollAvoided.toFixed(2)]])}>Charged a toll anyway? Save the trip record</button>}
                 </div>
                 <div className="mg-card">
                   <div className="mg-sub">Zero-tap trip proof</div>
@@ -339,10 +376,10 @@ export function MergeApp() {
                   <div><span>Cost of those miles (IRS rate)</span><span>{money(mileCost)}</span></div>
                   <div><span>Cost shares from riders</span><span>{money(SAMPLE_YEAR.costSharesReceived)}</span></div>
                   <div><span>Receipts logged ({ledger.length}, part of total cost)</span><span>{money(costs)}</span></div>
-                  <div><span>Tolls avoided</span><span>{money(SAMPLE_YEAR.tollsAvoided)}</span></div>
+                  <div><span>Tolls avoided (I-85 Express, 3+ verified)</span><span>{money(SAMPLE_YEAR.tollsAvoided)}</span></div>
                   <hr />
                   <div className="mg-peach"><span>Bonuses (taxable income)</span><span>{money(SAMPLE_YEAR.bonuses)}</span></div>
-                  <p className="mg-sub">Bonuses are income. A 1099 may come from a payer who sends $600 or more in a year. Commuting itself is not deductible. General information, not tax advice.</p>
+                  <p className="mg-sub">Bonuses are income. A 1099 may come from a payer who sends $600 or more in a year. Tolls avoided are savings, not income. Commuting itself is not deductible. General information, not tax advice.</p>
                 </div>
                 <button className="mg-btn mg-btn-peach" onClick={exportYear}>Download for my tax preparer (CSV)</button>
               </>

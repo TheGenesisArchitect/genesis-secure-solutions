@@ -4,7 +4,7 @@ import Link from 'next/link';
 const STEPS = [
   ['Tap the location button', 'Your real GPS position appears on the live map. The commute is a sample route, Duluth to Midtown on I-85.'],
   ['Ride with Marcus', 'Watch the Pickup Beacon bring him to your pin. Try "Running 2 min late".'],
-  ['I\'m in the car', 'The trip runs live: I-85 Express toll-free with 3, zero-tap trip proof, a hands-free voice message.'],
+  ['I\'m in the car', 'The trip runs live: I-85 Express toll-free with 3 (Merge prompts the driver to start and end Peach Pass Verify), zero-tap trip proof, a hands-free voice message.'],
   ['Wallet', 'The fair split at the IRS mileage rate. Drivers recover cost, never profit.'],
   ['Ledger', 'Simulate pulling into a gas station, then snap a receipt or try the sample. Claude reads it into the ledger.'],
   ['Tax time', 'The driver\'s year-end summary, ready to download for a tax preparer.'],

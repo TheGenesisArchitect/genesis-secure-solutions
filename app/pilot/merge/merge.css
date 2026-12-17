@@ -198,3 +198,6 @@
 .mc-card code { font-size: 12px; background: #F5F3EE; padding: 2px 6px; border-radius: 6px; }
 .mc-table td { color: #14181F; vertical-align: middle; }
 @media (max-width: 900px) { .mc-side { max-width: none; flex-basis: 100%; } .mc-side nav { flex-direction: row; flex-wrap: wrap; } .mc-main { padding: 20px; } .mc-chart { height: 180px; gap: 4px; } }
+.mg-check-off { background: transparent; border: 2px solid var(--peach); color: transparent; }
+.mg-pp { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.06); align-items: center; }
+a.mg-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
