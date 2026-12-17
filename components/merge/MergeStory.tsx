@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Wordmark } from '@/components/Wordmark';
 import { MergeApp } from './MergeApp';
+import { MergeRoad } from './MergeRoad';
 
 type Chapter = { id: string; tab?: 'today' | 'trip' | 'wallet' | 'ledger' | 'safety'; kicker: string; title: string; body: string; try?: string };
 const CHAPTERS: Chapter[] = [
@@ -46,7 +47,9 @@ export function MergeStory() {
 
   return (
     <main className="ms">
+      <div className="mr-grid" aria-hidden="true" />
       <div className="ms-col">
+        <MergeRoad active={active} />
         <section className="ms-hero" ref={(el) => { refs.current.hero = el; }} data-ch="hero">
           <div className="mg-brand"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><path d="M4 8 C14 8 16 18 18 18 M4 28 C14 28 16 18 18 18 L32 18" fill="none" stroke="#47C1C4" strokeWidth="4" strokeLinecap="round" /><circle cx="32" cy="18" r="3.5" fill="#FF9A5C" /></svg><span>Merge</span></div>
           <p className="mg-eyebrow">Peer-to-peer carpool pilot · Georgia Commute Options</p>
@@ -57,7 +60,7 @@ export function MergeStory() {
             <button className="ms-cta" onClick={share}>{copied ? 'Link copied' : 'Share this demo'}</button>
             <Link className="ms-cta" href="/pilot/merge/console">ARC pilot dashboard</Link>
           </div>
-          <p className="ms-scroll" aria-hidden="true">Scroll: the phone follows the story</p>
+          <p className="ms-scroll" aria-hidden="true">Scroll to drive: the phone follows the story</p>
         </section>
 
         {CHAPTERS.map((c) => (
