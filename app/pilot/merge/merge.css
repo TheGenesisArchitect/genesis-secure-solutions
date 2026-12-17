@@ -520,3 +520,25 @@ a.mg-btn { text-decoration: none; display: inline-flex; align-items: center; jus
 .mr.moving .mr-streaks { opacity: 1; }
 @media (max-width: 900px) { .mr-grid { display: none; } }
 @media (prefers-reduced-motion: reduce) { .mr-body, .mr-chip, .mr-head, .mr-g-light { transition: none; } .mr-streaks { display: none; } }
+
+/* ---- Merge road scrollbar: asphalt track with a teal dashed centre line; the thumb is the orange car, headlights at the front ----
+   Chromium/Safari use the ::-webkit-scrollbar parts; Firefox gets the colours only (scrollbar-color would switch Chromium off its custom parts). */
+html:has(.mg-root)::-webkit-scrollbar { width: 14px; height: 14px; }
+html:has(.mg-root)::-webkit-scrollbar-track {
+  background: repeating-linear-gradient(180deg, rgba(71,193,196,.6) 0 14px, transparent 14px 30px) center / 2px 100% no-repeat, linear-gradient(90deg, #0A0F19, #161D2B 50%, #0A0F19);
+  box-shadow: inset 1px 0 0 rgba(232,237,245,.08); }
+html:has(.mg-root)::-webkit-scrollbar-thumb {
+  border: 3px solid transparent; border-radius: 9px; background-clip: padding-box; min-height: 48px;
+  background-image: radial-gradient(circle at 30% calc(100% - 7px), #FFF4E0 0 1.7px, transparent 2.2px), radial-gradient(circle at 70% calc(100% - 7px), #FFF4E0 0 1.7px, transparent 2.2px),
+    linear-gradient(180deg, transparent 0 20%, rgba(11,18,32,.75) 20% 30%, transparent 30%), linear-gradient(90deg, #C8642C, #FF9A5C 30%, #FFB585 60%, #C8642C); }
+html:has(.mg-root)::-webkit-scrollbar-thumb:hover { background-image: radial-gradient(circle at 30% calc(100% - 7px), #fff 0 2px, transparent 2.5px), radial-gradient(circle at 70% calc(100% - 7px), #fff 0 2px, transparent 2.5px),
+    linear-gradient(180deg, transparent 0 20%, rgba(11,18,32,.75) 20% 30%, transparent 30%), linear-gradient(90deg, #E0733A, #FFB585 30%, #FFD2B3 60%, #E0733A); }
+html:has(.mg-root)::-webkit-scrollbar-corner { background: #0A0F19; }
+.mg-root ::-webkit-scrollbar { width: 6px; height: 6px; }
+.mg-root ::-webkit-scrollbar-track { background: transparent; }
+.mg-root ::-webkit-scrollbar-thumb { border-radius: 6px; background: linear-gradient(90deg, #C8642C, #FF9A5C 45%, #FFB585); }
+.mg-root ::-webkit-scrollbar-thumb:hover { background: #FFB585; }
+@supports (-moz-appearance: none) {
+  html:has(.mg-root) { scrollbar-color: #FF9A5C #121927; }
+  .mg-root * { scrollbar-color: #FF9A5C transparent; scrollbar-width: thin; }
+}
