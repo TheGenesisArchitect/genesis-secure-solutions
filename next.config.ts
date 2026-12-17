@@ -20,6 +20,17 @@ const CSP = [
   "form-action 'self'",
   "object-src 'none'",
 ].join('; ');
+// The Merge carpool demo (/pilot/merge) draws a live map: vector tiles and fonts from OpenFreeMap, MapLibre's
+// web workers (blob:), and the visitor's own GPS position when they tap the location button.
+const MERGE_CSP = CSP
+  .replace("connect-src 'self'", "connect-src 'self' https://tiles.openfreemap.org")
+  .concat("; worker-src 'self' blob:; child-src blob:");
+const mergeHeaders = process.env.NODE_ENV === 'production'
+  ? [
+      { key: 'Content-Security-Policy', value: MERGE_CSP },
+      { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), geolocation=(self)' },
+    ]
+  : [];
 const securityHeaders = process.env.NODE_ENV === 'production'
   ? [
       { key: 'Content-Security-Policy', value: CSP },
@@ -76,6 +87,8 @@ const nextConfig: NextConfig = {
         ],
       },
       { source: '/w/:path*', headers: [{ key: 'Cache-Control', value: 'private, max-age=3600' }] },
+      // Must come after the site-wide rule so these values replace its CSP and Permissions-Policy.
+      ...(mergeHeaders.length ? [{ source: '/pilot/merge/:path*', headers: mergeHeaders }, { source: '/pilot/merge', headers: mergeHeaders }] : []),
       // Site media (films, posters, screens, tour stills, brand, fonts): browsers keep them an hour and then
       // show the cached copy while checking for a newer one, instead of re-asking on every visit. These names
       // aren't hashed, so a replaced file reaches returning visitors within the hour.
