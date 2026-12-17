@@ -1,0 +1,1 @@
+Merge carpool pilot demo: two commutes in, one car out. A car with three riders passes under an I-85 Express toll gantry while the phone shows the trip at a $0.00 toll.
