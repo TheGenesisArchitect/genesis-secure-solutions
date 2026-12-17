@@ -201,3 +201,10 @@
 .mg-check-off { background: transparent; border: 2px solid var(--peach); color: transparent; }
 .mg-pp { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.06); align-items: center; }
 a.mg-btn { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; }
+.mg-verified { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--teal); font-weight: 600; }
+.mg-carline { display: flex; align-items: center; gap: 10px; }
+.mg-plate { background: #F7F5F0; color: #14181F; border-radius: 6px; border: 2px solid #14181F; padding: 3px 10px 4px; display: flex; flex-direction: column; align-items: center; min-width: 104px; }
+.mg-plate small { font-size: 8px; letter-spacing: 1.2px; color: #B4521A; font-weight: 700; }
+.mg-plate b { font-family: var(--mg-display), sans-serif; font-size: 20px; letter-spacing: 1.5px; line-height: 1.1; }
+.mg-seen { border-top: 1px solid rgba(255,255,255,.06); padding-top: 10px; align-items: center; }
+.mg-btn:disabled { opacity: .5; cursor: not-allowed; }

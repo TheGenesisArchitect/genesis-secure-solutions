@@ -38,11 +38,15 @@ export const EXPRESS = { from: 3, to: 6 };
 export const TRIP = { miles: 19.6, parking: 6, subsidy: 1, minutes: 34, tollAvoided: 4.2 };
 export const PLACES = { start: 'Duluth', pickup: 'Indian Trail park and ride', work: 'Midtown Atlanta' };
 
-export type Match = { id: string; name: string; initials: string; rating: number; rides: number; tag: string; car: string; pickup: string; detour: string; people: number; express: boolean };
+/** How an illustrated sample portrait is drawn. These are drawings of invented people, never photos of real ones. */
+export type Look = { skin: string; hair: string; style: 'short' | 'long' | 'curly' | 'bun'; shirt: string };
+export type Match = { id: string; name: string; initials: string; rating: number; rides: number; tag: string; car: string; year: number; make: string; model: string; color: string; colorHex: string; plate: string; look: Look; pickup: string; detour: string; people: number; express: boolean };
 export const MATCHES: Match[] = [
-  { id: 'm1', name: 'Marcus R.', initials: 'MR', rating: 4.9, rides: 31, tag: 'Same employer', car: 'Gray Camry', pickup: '7:42', detour: '2 min walk', people: 3, express: true },
-  { id: 'm2', name: 'Jade L.', initials: 'JL', rating: 5.0, rides: 12, tag: 'Neighbor', car: 'White RAV4', pickup: '7:55', detour: '6 min detour', people: 2, express: false },
+  { id: 'm1', name: 'Marcus R.', initials: 'MR', rating: 4.9, rides: 31, tag: 'Same employer', car: 'gray Toyota Camry', year: 2021, make: 'Toyota', model: 'Camry', color: 'Gray', colorHex: '#8A93A3', plate: 'MRG 1042', look: { skin: '#8D5A3B', hair: '#1E1612', style: 'short', shirt: '#2E8F92' }, pickup: '7:42', detour: '2 min walk', people: 3, express: true },
+  { id: 'm2', name: 'Jade L.', initials: 'JL', rating: 5.0, rides: 12, tag: 'Neighbor', car: 'white Toyota RAV4', year: 2023, make: 'Toyota', model: 'RAV4', color: 'White', colorHex: '#EEF1F6', plate: 'MRG 1088', look: { skin: '#E8B993', hair: '#3A2418', style: 'long', shirt: '#B4521A' }, pickup: '7:55', detour: '6 min detour', people: 2, express: false },
 ];
+/** The demo's rider. */
+export const RIDER = { name: 'Dana K.', look: { skin: '#C68A5E', hair: '#2A1A14', style: 'curly', shirt: '#5B6CC9' } as Look };
 
 /** IRS business standard mileage rate, Jan-Jun 2026 (72.5 cents). Confirm the rate in force before launch. */
 export const IRS_RATE = 0.725;

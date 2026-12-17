@@ -4,7 +4,9 @@
 // visitor's GPS dot and receipt reading are live.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { MATCHES, TRIP, PLACES, EXPRESS, PICKUP_INDEX, ROUTE, SAMPLE_LEDGER, SAMPLE_YEAR, IRS_RATE, fairSplit, fractionAt, money, type LedgerEntry, type LngLat, type Category } from '@/lib/merge-demo';
+import { MATCHES, TRIP, PLACES, EXPRESS, PICKUP_INDEX, ROUTE, SAMPLE_LEDGER, SAMPLE_YEAR, IRS_RATE, RIDER, fairSplit, fractionAt, money, type LedgerEntry, type LngLat, type Category } from '@/lib/merge-demo';
+
+import { Portrait, CarSide, Plate } from './Portrait';
 
 const MergeMap = dynamic(() => import('./MergeMap').then((m) => m.MergeMap), { ssr: false, loading: () => <div className="mg-map mg-map-loading">Loading map</div> });
 
@@ -94,6 +96,7 @@ export function MergeApp() {
   const [readErr, setReadErr] = useState('');
   const [verify, setVerify] = useState<'none' | 'prompt' | 'started' | 'close' | 'closed'>('none');
   const [ppDone, setPpDone] = useState<string[]>(['account', 'balance', 'vehicle']);
+  const [face, setFace] = useState<'ask' | 'ok' | 'off'>('ask');
   const [prefs, setPrefs] = useState({ coworkers: true, women: false });
   const file = useRef<HTMLInputElement>(null);
   const timer = useRef<number | null>(null);
@@ -120,7 +123,7 @@ export function MergeApp() {
   }
 
   function book(m: typeof MATCHES[number]) {
-    setMatch(m); setPhase('pickup'); setTab('trip'); setChat([]); setVerify('none');
+    setMatch(m); setPhase('pickup'); setTab('trip'); setChat([]); setVerify('none'); setFace('ask');
     run(0, PICK, 16000, () => setToast(`${m.name.split(' ')[0]} is here. Look for the ${m.car}.`));
   }
   function inCar() {
@@ -233,10 +236,11 @@ export function MergeApp() {
               return (
                 <div key={m.id} className={`mg-card ${i === 0 ? 'mg-card-hot' : ''}`}>
                   <div className="mg-row">
-                    <div className="mg-avatar">{m.initials}</div>
-                    <div style={{ flex: 1 }}><div className="mg-strong">{m.name} · {m.rating.toFixed(1)}</div><div className="mg-sub">{m.tag} · {m.rides} shared rides · {m.car}</div></div>
+                    <Portrait look={m.look} size={52} label={`${m.name}, sample driver`} />
+                    <div style={{ flex: 1 }}><div className="mg-strong">{m.name} · {m.rating.toFixed(1)}</div><div className="mg-sub">{m.tag} · {m.rides} shared rides</div><div className="mg-verified"><Icon d={I.check} size={12} /> ID and photo verified</div></div>
                     <div className="mg-price"><div>{money(s.pay)}</div><span>your share</span></div>
                   </div>
+                  <div className="mg-carline"><CarSide color={m.colorHex} width={64} /><div><div className="mg-strong mg-small">{m.year} {m.make} {m.model}</div><div className="mg-sub">{m.color} · plate shown once you book</div></div></div>
                   <div className="mg-chips">
                     <span>Pickup {m.pickup} · {m.detour}</span>
                     {m.express ? <span className="mg-chip-peach">I-85 Express · toll-free with {m.people}</span> : <span>{m.people} in car · no Express Lane</span>}
@@ -272,7 +276,25 @@ export function MergeApp() {
             {phase === 'pickup' && (
               <>
                 <header><div className="mg-kicker mg-teal">Pickup Beacon on</div><h1>{t != null && t >= PICK ? `${first} is here` : `${first} is ${Math.max(1, Math.round(8 * (1 - (t ?? 0) / PICK)))} min away`}</h1></header>
-                <MergeMap mode="pickup" driverT={t} user={user} height={300} />
+                <MergeMap mode="pickup" driverT={t} user={user} height={240} />
+                <div className={`mg-card ${t != null && t >= PICK ? 'mg-card-hot' : ''}`}>
+                  <div className="mg-sub">Look for</div>
+                  <div className="mg-row">
+                    <Portrait look={match.look} size={64} label={`${match.name}, your driver`} />
+                    <div style={{ flex: 1 }}><div className="mg-strong">{match.name}</div><div className="mg-sub">{match.year} {match.make} {match.model} · {match.color}</div><div className="mg-verified"><Icon d={I.check} size={12} /> Photo matches the license on file</div></div>
+                  </div>
+                  <div className="mg-carline mg-between"><CarSide color={match.colorHex} width={110} /><Plate text={match.plate} /></div>
+                  <div className="mg-row mg-seen"><Portrait look={RIDER.look} size={36} label="Your photo, as the driver sees it" /><span className="mg-sub">{first} sees your photo: you&apos;ll be at the bus bay in the blue jacket.</span></div>
+                  {t != null && t >= PICK && (face === 'ask' ? (
+                    <>
+                      <div className="mg-strong">Is this {first}, in the {match.color.toLowerCase()} {match.model}, plate {match.plate}?</div>
+                      <div className="mg-grid2">
+                        <button className="mg-btn mg-btn-teal" onClick={() => { setFace('ok'); setToast(`Pickup confirmed: face, car and plate match. ${first} confirmed you too.`); }}>Yes, that&apos;s {first}</button>
+                        <button className="mg-btn mg-btn-ghost" onClick={() => { setFace('off'); setToast('Don\'t get in. Merge cancels this ride, alerts support and finds you a backup.'); }}>Something&apos;s off</button>
+                      </div>
+                    </>
+                  ) : face === 'ok' ? <div className="mg-verified"><Icon d={I.check} size={12} /> Both of you confirmed the match</div> : <div className="mg-sub mg-peach">Ride cancelled for your safety. Support has been alerted and a backup match is on the way (sample).</div>)}
+                </div>
                 <div className="mg-card">
                   <p className="mg-body">{first} will stop at the <b>{PLACES.pickup}</b> bus bay you pinned. Live location is shared only for the last half mile and stops once you are in the car.</p>
                   {chat.length > 0 && <div className="mg-chat">{chat.map((c, i) => <div key={i}>{c}</div>)}</div>}
@@ -280,7 +302,7 @@ export function MergeApp() {
                     <button className="mg-btn mg-btn-ghost" onClick={late}>Running 2 min late</button>
                     <button className="mg-btn mg-btn-ghost" onClick={() => setChat((c) => [...c, 'You: I\'m by the shelter, blue jacket.'])}>Message</button>
                   </div>
-                  <button className="mg-btn mg-btn-teal" onClick={inCar}>I&apos;m in the car</button>
+                  <button className="mg-btn mg-btn-teal" disabled={face === 'off'} onClick={inCar}>I&apos;m in the car</button>
                 </div>
               </>
             )}
