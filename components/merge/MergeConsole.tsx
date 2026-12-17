@@ -4,6 +4,8 @@
 // training, reports and invoices) with one shared activity log. Invented sample data, labeled on screen.
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { Wordmark } from '@/components/Wordmark';
+import { AskHelix, HelixMark } from './AskHelix';
 import {
   DEMAND, HOURS, HOTSPOTS, RULES, DRIVERS, INCIDENTS, WEEKS, BONUSES, INCENTIVE_BUDGET, NEAR_1099, TICKETS, SYNCS, MAPPING,
   ASSETS, TRAINING, MONTHS, START_ACTIVITY, type Area, type Activity, type Driver, type Bonus, type Ticket, type Asset,
@@ -45,6 +47,7 @@ export function MergeConsole() {
   const [area, setArea] = useState<'all' | Area>('all');
   const [log, setLog] = useState<Activity[]>(START_ACTIVITY);
   const [toast, setToast] = useState('');
+  const [helix, setHelix] = useState(false);
   const act = (text: string, who = 'You (GCO staff)') => { setLog((l) => [{ at: now(), who, text }, ...l].slice(0, 40)); setToast(text); };
 
   useEffect(() => {
@@ -63,7 +66,9 @@ export function MergeConsole() {
           {SECTIONS.map(([k, label]) => <a key={k} href={`#${k}`} className={sec === k ? 'on' : ''} aria-current={sec === k ? 'page' : undefined} onClick={(e) => { e.preventDefault(); go(k); }}>{label}</a>)}
           <Link href="/pilot/merge" className="mc-back">Back to the app demo</Link>
         </nav>
+        <button className="mc-helix" onClick={() => setHelix(true)}><HelixMark size={20} /><span><b>Ask Helix</b><small>Answers from the pilot&apos;s data</small></span></button>
         <p className="mg-fine" style={{ marginTop: 'auto' }}>GCO staff · role-based access · every action logged</p>
+        <p className="mc-sig">Intelliware by <Wordmark size={15} flat /></p>
       </aside>
       <main className="mc-main">
         <div className="mc-bar">
@@ -84,6 +89,7 @@ export function MergeConsole() {
         {sec === 'training' && <Training act={act} />}
         {sec === 'reports' && <Reports area={area} act={act} log={log} />}
       </main>
+      <div className={`mc-hx ${helix ? 'on' : ''}`}><AskHelix mode="console" open={helix} onClose={() => setHelix(false)} /></div>
     </div>
   );
 }

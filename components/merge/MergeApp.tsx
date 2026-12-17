@@ -7,6 +7,9 @@ import dynamic from 'next/dynamic';
 import { MATCHES, TRIP, PLACES, EXPRESS, PICKUP_INDEX, ROUTE, SAMPLE_LEDGER, SAMPLE_YEAR, IRS_RATE, RIDER, fairSplit, fractionAt, money, type LedgerEntry, type LngLat, type Category } from '@/lib/merge-demo';
 
 import { Portrait, CarPhoto } from './Portrait';
+import { Wordmark } from '@/components/Wordmark';
+import { AskHelix, HelixMark } from './AskHelix';
+import { Onboarding, ONBOARD_KEY } from './Onboarding';
 
 const MergeMap = dynamic(() => import('./MergeMap').then((m) => m.MergeMap), { ssr: false, loading: () => <div className="mg-map mg-map-loading">Loading map</div> });
 
@@ -98,6 +101,28 @@ export function MergeApp() {
   const [ppDone, setPpDone] = useState<string[]>(['account', 'balance', 'vehicle']);
   const [face, setFace] = useState<'ask' | 'ok' | 'off'>('ask');
   const [prefs, setPrefs] = useState({ coworkers: true, women: false });
+  const [onboard, setOnboard] = useState(false);
+  const [helix, setHelix] = useState(false);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  useEffect(() => { try { if (!localStorage.getItem(ONBOARD_KEY)) setOnboard(true); } catch {} }, []);
+  // The page's scroll story asks the phone to show a screen; it never interrupts a trip in progress.
+  useEffect(() => {
+    const go = (e: Event) => {
+      const want = (e as CustomEvent<{ tab?: Tab; signup?: boolean }>).detail ?? {};
+      if (want.signup) { setOnboard(true); return; }
+      // Before a ride is booked the story stays off the empty Trip screen; during a ride it only follows to Trip.
+      if (want.tab && (phaseRef.current === 'idle' ? want.tab !== 'trip' : want.tab === 'trip')) setTab(want.tab);
+    };
+    window.addEventListener('merge:go', go);
+    return () => window.removeEventListener('merge:go', go);
+  }, []);
+  async function invite() {
+    const url = `${location.origin}/pilot/merge`;
+    const text = 'I carpool with Merge: verified coworkers, fair cost sharing and the I-85 Express Lane free with three in the car.';
+    if (navigator.share) { navigator.share({ title: 'Ride with me on Merge', text, url }).catch(() => {}); return; }
+    try { await navigator.clipboard.writeText(`${text} ${url}`); setToast('Invite link copied.'); } catch { setToast('Invite ready to send.'); }
+  }
   const file = useRef<HTMLInputElement>(null);
   const timer = useRef<number | null>(null);
   const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -197,7 +222,10 @@ export function MergeApp() {
   const first = match.name.split(' ')[0];
 
   return (
-    <div className="mg-app">
+    <div className="mg-app" onPointerDown={(e) => { if ((e.target as HTMLElement).closest('button, a') && 'vibrate' in navigator) navigator.vibrate(8); }}>
+      {onboard && <Onboarding onDone={() => { setOnboard(false); setTab('today'); }} />}
+      <AskHelix mode="rider" open={helix} onClose={() => setHelix(false)} />
+      {!onboard && !helix && <button className="hx-fab" onClick={() => setHelix(true)} aria-label="Ask Helix"><HelixMark size={22} /><span>Ask Helix</span></button>}
       {toast && <div className="mg-toast" role="status">{toast}</div>}
       {geofence && (
         <div className="mg-push" role="alert">
@@ -265,6 +293,11 @@ export function MergeApp() {
               })}
               <div className="mg-sub">{ppDone.length === PP_CHECKS.length ? 'Ready: your next 3-person trip on I-85 Express is toll-free.' : `${ppDone.length} of ${PP_CHECKS.length} ready.`} Carpools still pay on I-75 and I-575.</div>
             </div>
+            <button className="mg-invite" onClick={invite}>
+              <span className="mg-invite-faces"><img src="/pilot/merge/marcus.webp" alt="" /><img src="/pilot/merge/jade.webp" alt="" /><i>+</i></span>
+              <span style={{ flex: 1, textAlign: 'left' }}><b>Invite a coworker</b><small>Fill your third seat and the Express Lane is free.</small></span>
+              <span aria-hidden="true">↗</span>
+            </button>
           </>
         )}
 
@@ -425,6 +458,8 @@ export function MergeApp() {
             <button className="mg-btn mg-btn-ghost mg-left" onClick={() => { const text = `I'm riding with ${match.name} (${match.car}) from ${PLACES.pickup} to ${PLACES.work}. Sample trip link.`; if (navigator.share) navigator.share({ title: 'My Merge trip', text }).catch(() => {}); else setToast('Trip shared with your contact.'); }}>Share my trip with someone</button>
             <button className="mg-btn mg-btn-ghost mg-left" onClick={() => setToast('Report sent. Our team answers the same day.')}>Report a problem</button>
             <button className="mg-btn mg-btn-peach mg-left" onClick={() => setToast('Opening Guaranteed Ride Home: up to 4 rides a year through Georgia Commute Options.')}>Stranded? Get my Guaranteed Ride Home</button>
+            <button className="mg-btn mg-btn-ghost mg-left" onClick={() => setOnboard(true)}>Replay sign-up</button>
+            <p className="mg-sig">Intelliware by <Wordmark size={13} flat /></p>
           </>
         )}
       </div>
