@@ -5,7 +5,14 @@ import type { CaptureRecord } from './capture-edit.ts';
 import type { Opportunity } from './capture.ts';
 
 export type Pot = { usd: number; n: number };
+export type PoolKey = 'open' | 'recompete';
+/** one goal: what is available in this pool against our calls on it */
+export type Pool = { available: number; n: number; noValue: number; pursuing: Pot & { noValue: number }; submitted: Pot; won: Pot; lost: Pot; winRate: number | null; share: number | null };
 export type CaptureKpi = {
+  /** the goal split in two (operator 2026-12-17): open bids we can chase now, and re-competes coming */
+  pools: Record<PoolKey, Pool>;
+  /** which pool each Bid or Team call belongs to */
+  callPool: Record<string, PoolKey>;
   /** open solicitations still taking responses: with a posted value, and how many have none */
   openBids: Pot & { noValue: number };
   /** awards ending within the feed's window, at their last award value (a re-compete's likely size) */
@@ -46,9 +53,21 @@ export function captureKpi(rec: CaptureRecord, live: Opportunity[], samRows: Opp
   const by = (o: 'submitted' | 'won' | 'lost') => calls.filter(([, d]) => d.outcome?.o === o).map(([id, d]) => d.outcome!.amount ?? amt(id));
   const won = by('won'), lost = by('lost'), submitted = by('submitted');
 
+  // a call is an open bid when its opportunity is a solicitation (kind bid, hand-added m-, SAM.gov s-); else a re-compete
+  const kinds = new Map(uniq([...(rec.bids ?? []), ...samRows, ...rec.opportunities, ...live]).map((o) => [o.id, o.kind]));
+  const poolOf = (id: string): PoolKey => (kinds.get(id) ? (kinds.get(id) === 'bid' ? 'open' : 'recompete') : /^(m|s)-/.test(id) ? 'open' : 'recompete');
+  const pool = (k: PoolKey, available: number, n: number, noValue: number): Pool => {
+    const mine = calls.filter(([id]) => poolOf(id) === k), res = (o: string) => mine.filter(([, d]) => d.outcome?.o === o).map(([id, d]) => d.outcome!.amount ?? amt(id));
+    const pur = mine.filter(([, d]) => !d.outcome), w = res('won'), l = res('lost'), sb = res('submitted');
+    return { available, n, noValue, pursuing: { usd: sum(pur.map(([id]) => amt(id))), n: pur.length, noValue: pur.filter(([id]) => !(amt(id) > 0)).length },
+      submitted: { usd: sum(sb), n: sb.length }, won: { usd: sum(w), n: w.length }, lost: { usd: sum(l), n: l.length },
+      winRate: w.length + l.length ? w.length / (w.length + l.length) : null, share: available > 0 ? sum(w) / available : null };
+  };
   const openUsd = sum(valued.map(val)), reUsd = sum(re.map(val)), available = openUsd + reUsd;
   const decidedN = won.length + lost.length;
   return {
+    pools: { open: pool('open', openUsd, valued.length, open.length - valued.length), recompete: pool('recompete', reUsd, re.length, 0) },
+    callPool: Object.fromEntries(calls.map(([id]) => [id, poolOf(id)])),
     openBids: { usd: openUsd, n: valued.length, noValue: open.length - valued.length },
     recompetes: { usd: reUsd, n: re.length },
     available,

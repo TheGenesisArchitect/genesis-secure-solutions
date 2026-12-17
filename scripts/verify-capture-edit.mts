@@ -129,6 +129,8 @@ console.log('opportunity vs wins');
   check('won counts the award amount; win rate by count', k.won.usd === 76500 && k.won.n === 1 && k.winRate === 1 && k.pursuing.n === 1 && k.pursuing.usd === 1200000, k);
   const legacy = { ...rv, decisions: { ...rv.decisions, 's-2': { d: 'bid', at: '2030-03-04T00:00:00Z', by: 'Operator', title: 'Video' } } } as typeof rv;
   check('a call made before values were kept still finds its amount on the board', K.captureKpi(legacy, opps as never, sam, T).callUsd['s-2'] === 50000);
+  check('the goal splits: the won hand-added bid counts in open bids, the u- call in re-competes', k.pools.open.won.usd === 76500 && k.pools.open.available === k.openBids.usd && k.callPool['u-A1'] === 'recompete' && k.pools.recompete.pursuing.usd === 1200000 && k.pools.recompete.won.n === 0, k.pools);
+  check('open-bid share is won over open bids only', Math.abs((k.pools.open.share ?? 0) - 76500 / k.openBids.usd) < 1e-9);
   check('share = won over available', Math.abs((k.share ?? 0) - 76500 / k.available) < 1e-9);
 }
 

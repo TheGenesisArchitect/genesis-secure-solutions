@@ -772,3 +772,10 @@ button.cg-name:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .kpi-add input{width:150px;min-height:32px;background:#151b20;border:1px solid #606b73;border-radius:6px;color:var(--text);padding:4px 8px;font-size:13px}
 .ce-dec .fg-btn[data-o="won"].on{border-color:#5fae8c;color:#d4f5e6;background:linear-gradient(#1f3a2f,#16281f)}
 .ce-dec .fg-btn[data-o="lost"].on{border-color:#6b7882;color:var(--muted);background:#1a2026}
+
+.kpi-goal{padding:10px 0 4px;border-top:1px solid var(--fline)}
+.kpi-goal:first-of-type{border-top:0;padding-top:0}
+.kpi-goal h4{display:flex;align-items:baseline;gap:10px;margin:0 0 8px;font:600 15px var(--sans,inherit);color:var(--text)}
+.kpi-goal h4 small{font:500 11px var(--mono,ui-monospace,monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.kpi-goal[data-pool="recompete"] .kpi-cell b{font-size:20px}
+.kpi-goal .kpi-bar{margin:10px 0 6px}
