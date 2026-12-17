@@ -41,7 +41,7 @@ export const WEEKS = [
 ];
 export type Bonus = { id: string; name: string; area: Area | 'Both'; window: string; amount: number; drivers: number; budget: number; spent: number; status: 'Running' | 'Scheduled' | 'Ended' };
 export const BONUSES: Bonus[] = [
-  { id: 'B-12', name: 'First 90 days: guaranteed driver pay', area: 'Both', window: 'Feb 8 - May 8', amount: 3, drivers: 384, budget: 6000, spent: 4920, status: 'Running' },
+  { id: 'B-12', name: 'First 90 days: guaranteed driver pay', area: 'Both', window: 'Mar 29 - Jun 27', amount: 3, drivers: 384, budget: 6000, spent: 4920, status: 'Running' },
   { id: 'B-14', name: 'Third-seat bonus on I-85', area: 'A', window: 'Weekdays, 6-9 AM', amount: 2, drivers: 96, budget: 1500, spent: 610, status: 'Running' },
 ];
 export const INCENTIVE_BUDGET = 12000;
@@ -86,10 +86,10 @@ export const ASSETS: Asset[] = [
 ];
 
 export const TRAINING = [
-  { date: 'Feb 2', who: 'GCO commute consultants', topic: 'Console tour, matching rules, support inbox', status: 'Scheduled' },
-  { date: 'Feb 4', who: 'Area A TMA staff', topic: 'Recruiting employers, carpool parking passes', status: 'Scheduled' },
-  { date: 'Feb 5', who: 'Area B TMA staff', topic: 'Recruiting employers, unmatched-demand map', status: 'Scheduled' },
-  { date: 'Feb 18', who: 'Employer HR contacts', topic: 'Launching Merge at your site', status: 'Planned' },
+  { date: 'Mar 1', who: 'GCO commute consultants', topic: 'Console tour, matching rules, support inbox', status: 'Scheduled' },
+  { date: 'Mar 3', who: 'Area A TMA staff', topic: 'Recruiting employers, carpool parking passes', status: 'Scheduled' },
+  { date: 'Mar 4', who: 'Area B TMA staff', topic: 'Recruiting employers, unmatched-demand map', status: 'Scheduled' },
+  { date: 'Mar 17', who: 'Employer HR contacts', topic: 'Launching Merge at your site', status: 'Planned' },
 ];
 export const MONTHS = [
   { month: 'April 2027', report: 'Ready to send', invoice: 'Draft ready' },
