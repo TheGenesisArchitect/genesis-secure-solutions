@@ -23,7 +23,7 @@ type Notice = {
 };
 const mdy = (d: Date) => `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}/${d.getUTCFullYear()}`;
 /** A response deadline ("2027-01-10T14:00:00-05:00", "2027-01-10") as the Eastern calendar date. */
-export const dueDate = (v?: string | null) => { if (!v) return null; const t = Date.parse(v); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null; };
+export const dueDate = (v?: string | null) => { if (!v) return null; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v; const t = Date.parse(v); return Number.isFinite(t) ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null; };
 const agency = (p?: string) => { const parts = (p ?? '').split('.').map((x) => x.trim()).filter(Boolean); return title(parts.length > 1 ? `${parts[0]} · ${parts[parts.length - 1]}` : parts[0] ?? 'Unknown agency'); };
 
 export function scoreNotice(n: Notice, today: string): Opportunity | null {
