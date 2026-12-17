@@ -72,7 +72,7 @@ export function MergeStory() {
           </section>
         ))}
 
-        <section className="ms-ch ms-iw" ref={(el) => { refs.current.iw = el; }} data-ch="iw">
+        <section className={`ms-ch ms-iw ${active === 'iw' ? 'on' : ''}`} ref={(el) => { refs.current.iw = el; }} data-ch="iw">
           <p className="ms-kicker">07 · Intelligence</p>
           <h2>Ask Helix. It already knows.</h2>
           <p className="mg-lede">Helix is the intelligence inside Merge. Riders ask when to leave or what they&apos;ve saved; GCO staff ask where to recruit drivers and how the incentive budget is holding up. Every answer comes from the pilot&apos;s own data.</p>
@@ -87,7 +87,7 @@ export function MergeStory() {
           <p className="ms-try"><b>Try it</b> Tap Ask Helix on the phone.</p>
         </section>
 
-        <section className="ms-ch ms-end" ref={(el) => { refs.current.end = el; }} data-ch="end">
+        <section className={`ms-ch ms-end ${active === 'end' ? 'on' : ''}`} ref={(el) => { refs.current.end = el; }} data-ch="end">
           <h2>Take it with you.</h2>
           <div className="ms-share">
             <img src="/pilot/merge/qr.svg" alt="QR code for genovus.io/pilot/merge" width={132} height={132} />
