@@ -17,6 +17,9 @@ export type CaptureKpi = {
   submitted: Pot;
   won: Pot;
   lost: Pot;
+  /** each Bid or Team call's dollar value as the KPI counts it (result amount, stated value, value at the call, or the
+   *  opportunity's own amount on the board); 0 = no value known */
+  callUsd: Record<string, number>;
   /** won / (won + lost), by count; null until something is decided */
   winRate: number | null;
   /** won dollars as a share of what is available now; null when nothing has a stated value */
@@ -36,7 +39,9 @@ export function captureKpi(rec: CaptureRecord, live: Opportunity[], samRows: Opp
   const re = uniq([...rec.opportunities, ...live]).filter((o) => o.kind !== 'bid' && (o.end ?? '') >= today && !passed(o.id) && val(o) > 0);
 
   const calls = Object.entries(dec).filter(([, d]) => d.d === 'bid' || d.d === 'team');
-  const amt = (id: string) => rec.values?.[id]?.amount ?? dec[id]?.amount ?? 0;
+  // calls made before a value was kept still find it on the board (the bid, the SAM.gov row or the award)
+  const board = new Map(uniq([...(rec.bids ?? []), ...samRows, ...rec.opportunities, ...live]).map((o) => [o.id, o.amount ?? 0]));
+  const amt = (id: string) => rec.values?.[id]?.amount ?? (dec[id]?.amount || board.get(id) || 0);
   const pursuing = calls.filter(([, d]) => !d.outcome);
   const by = (o: 'submitted' | 'won' | 'lost') => calls.filter(([, d]) => d.outcome?.o === o).map(([id, d]) => d.outcome!.amount ?? amt(id));
   const won = by('won'), lost = by('lost'), submitted = by('submitted');
@@ -51,6 +56,7 @@ export function captureKpi(rec: CaptureRecord, live: Opportunity[], samRows: Opp
     submitted: { usd: sum(submitted), n: submitted.length },
     won: { usd: sum(won), n: won.length },
     lost: { usd: sum(lost), n: lost.length },
+    callUsd: Object.fromEntries(calls.map(([id, d]) => [id, d.outcome?.amount ?? amt(id)])),
     winRate: decidedN ? won.length / decidedN : null,
     share: available > 0 ? sum(won) / available : null,
   };

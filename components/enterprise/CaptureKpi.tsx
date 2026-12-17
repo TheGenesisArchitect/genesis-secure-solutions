@@ -18,7 +18,7 @@ export function CaptureKpi({ kpi, decisions, values, edit, busy }: {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const calls = Object.entries(decisions).filter(([, d]) => d.d === 'bid' || d.d === 'team')
     .sort(([, a], [, b]) => (a.outcome ? 1 : 0) - (b.outcome ? 1 : 0) || b.at.localeCompare(a.at));
-  const worth = (id: string, d: Decision) => d.outcome?.amount ?? values[id]?.amount ?? d.amount ?? 0;
+  const worth = (id: string, d: Decision) => kpi.callUsd?.[id] ?? d.outcome?.amount ?? values[id]?.amount ?? d.amount ?? 0;
   const w = (x: number) => (kpi.available > 0 ? `${Math.min(100, (x / kpi.available) * 100)}%` : '0%');
   const facts = `Available now ${usd(kpi.available)}: open bids ${usd(kpi.openBids.usd)} (${kpi.openBids.n} with a posted value, ${kpi.openBids.noValue} without), re-competes ${usd(kpi.recompetes.usd)} (${kpi.recompetes.n}, last award value). Pursuing ${usd(kpi.pursuing.usd)} (${kpi.pursuing.n} calls, ${kpi.pursuing.noValue} without a value). Submitted ${usd(kpi.submitted.usd)} (${kpi.submitted.n}). Won ${usd(kpi.won.usd)} (${kpi.won.n}), lost ${kpi.lost.n}, win rate ${pct(kpi.winRate)}, share of available ${pct(kpi.share)}.`;
 
@@ -44,7 +44,7 @@ export function CaptureKpi({ kpi, decisions, values, edit, busy }: {
             <li key={id}>
               <div className="kpi-what"><b>{d.title ?? id}</b><small>{d.d === 'team' ? 'Team · ' : ''}{d.buyer ? `${d.buyer.split(' · ')[0]} · ` : ''}{d.outcome ? `${d.outcome.o === 'won' ? 'Won' : d.outcome.o === 'lost' ? 'Lost' : 'Submitted'} ${new Date(d.outcome.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'Pursuing'}</small></div>
               {v > 0 ? <span className="kpi-v">{usd(v)}</span> : (
-                <form className="kpi-add" onSubmit={(e) => { e.preventDefault(); const a = draft[id]; if (a) void edit({ action: 'set_value', opp: id, amount: a }).then((r) => r.ok && setDraft((x) => ({ ...x, [id]: '' }))); }}>
+                <form className="kpi-add" onSubmit={(e) => { e.preventDefault(); const a = draft[id]; if (a) void edit({ action: 'set_value', opp: id, amount: a, note: 'entered in the Capture room' }).then((r) => r.ok && setDraft((x) => ({ ...x, [id]: '' }))); }}>
                   <label className="sr-only" htmlFor={`kv-${id}`}>Value of {d.title ?? id}</label>
                   <input id={`kv-${id}`} inputMode="decimal" placeholder="Add value, e.g. 89,000" value={draft[id] ?? ''} onChange={(e) => setDraft((x) => ({ ...x, [id]: e.target.value }))} />
                   <button type="submit" className="fg-btn sm" disabled={busy || !draft[id]}>Save</button>
