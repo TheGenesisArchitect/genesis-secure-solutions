@@ -4,7 +4,7 @@
 import { cronAuthorized } from '@/lib/cron';
 import { buildUsaspendingFeed } from '@/lib/capture-feed';
 import { saveFeed, saveSam } from '@/lib/capture';
-import { runSam, saveSamState, type EntityStatus } from '@/lib/capture-sam';
+import { fetchGssSam, runSam, samKey, saveSamState, type EntityStatus } from '@/lib/capture-sam';
 import { sendEmail } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
@@ -13,9 +13,14 @@ export const maxDuration = 300;
 export async function GET(req: Request) {
   if (!cronAuthorized(req)) return new Response('Unauthorized', { status: 401 });
   // the two sources are independent: one failing never blanks the other
-  const [u, run] = await Promise.allSettled([buildUsaspendingFeed(), runSam()]);
-  const s = run.status === 'fulfilled' ? { status: 'fulfilled' as const, value: run.value.feed } : run;
-  if (run.status === 'fulfilled') {
+  // SAM.gov: the GSS site owns the key and the daily pull (and emails the operator); without a key of its own the console
+  // only reads those stored results. Never give both projects the key: they would share one ~10-a-day personal limit.
+  const own = !!samKey();
+  const [u, run, gss] = await Promise.allSettled([buildUsaspendingFeed(), own ? runSam() : Promise.resolve(null), own ? Promise.resolve(null) : fetchGssSam()]);
+  const s = run.status === 'fulfilled' && run.value ? { status: 'fulfilled' as const, value: run.value.feed }
+    : gss.status === 'fulfilled' && gss.value ? { status: 'fulfilled' as const, value: gss.value }
+    : run.status === 'rejected' ? run : gss.status === 'rejected' ? gss : { status: 'rejected' as const, reason: 'no SAM.gov key and no GSS feed token' };
+  if (run.status === 'fulfilled' && run.value) {
     const st = run.value.state;
     if (st.entity?.state === 'active' && !st.entity.notifiedAt) {
       const r = await registeredEmail(st.entity);

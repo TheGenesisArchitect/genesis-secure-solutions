@@ -166,5 +166,32 @@ export async function runSam(now = new Date(), keep = 40): Promise<SamRun> {
   };
 }
 
+type GssRow = { id: string; title: string; buyer: string; type: string; number: string; setAside: string; naics: string; state: string; posted: string; due: string; fit: number; why: string[]; link: string };
+type GssFeed = { generated_at: string; state: 'live' | 'needs-key' | 'error'; note: string; scanned: number; kept: number; rows: GssRow[]; entity?: EntityStatus | null };
+export const GSS_FEED_URL = () => process.env.GSS_SAM_FEED_URL || 'https://genesissecuresolutions.com/api/sam-feed';
+
+/** The GSS site (gss-gov) owns the SAM.gov key and the daily pull; the console reads its stored results with the shared
+ *  GSS_FEED_TOKEN. No SAM.gov requests are made from here. */
+export async function fetchGssSam(now = new Date()): Promise<BidFeed | null> {
+  const token = process.env.GSS_FEED_TOKEN;
+  if (!token) return null;
+  const base = { generated_at: now.toISOString(), source: 'sam' as const, scanned: 0, kept: 0, rows: [] as Opportunity[] };
+  const res = await fetch(GSS_FEED_URL(), { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) return { ...base, state: 'error', note: `The GSS site's SAM.gov feed answered ${res.status}.` };
+  const g = (await res.json()) as GssFeed;
+  const rows: Opportunity[] = (g.rows ?? []).map((r) => ({
+    id: `s-${r.id}`, kind: 'bid', source: 'sam', lane: 'feed', title: cap(r.title, 90), description: r.title, buyer: r.buyer, incumbent: 'n/a',
+    award: r.number, notice: r.number, usaspending: '', link: r.link, start: r.posted, end: r.due, due: r.due, posted: r.posted, amount: 0,
+    naics: r.naics, vehicle: r.type, setAside: r.setAside === 'None' ? undefined : r.setAside,
+    needs: ['sam', 'cap', ...(/service-disabled|SDVOSB/i.test(r.setAside) ? ['vet'] : [])], fit: r.fit, why: r.why,
+    next: /sources sought/i.test(r.type) ? 'Sources sought: answer with the capability statement to shape the set-aside.' : 'Read the solicitation and the attachments on SAM.gov, then decide Bid, Team, Watch or Pass.',
+  } as Opportunity));
+  const e = g.entity ?? undefined;
+  return {
+    generated_at: g.generated_at, source: 'sam', state: g.state, scanned: g.scanned, kept: g.kept, rows, entity: e,
+    note: `From the GSS site's daily SAM.gov pull: ${g.note}${e ? ` Registration: ${e.note}` : ''}`,
+  };
+}
+
 /** Back-compat: the feed alone (state is not saved). */
 export async function buildSamFeed(now = new Date(), keep = 40): Promise<BidFeed> { return (await runSam(now, keep)).feed; }
