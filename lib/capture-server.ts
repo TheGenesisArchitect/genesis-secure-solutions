@@ -32,7 +32,7 @@ async function mutate<T>(fn: (rec: CaptureRecord) => { rec?: CaptureRecord; out:
 /** Plan and apply in one step (the room's own buttons: the click is the yes). */
 export async function captureEdit(args: Record<string, unknown>, who: Who, changeId: string): Promise<CapResult> {
   const today = opToday();
-  const opps = args.action === 'decide' ? await boardOpps() : [];
+  const opps = ['decide', 'outcome', 'set_value'].includes(String(args.action)) ? await boardOpps() : [];
   try {
     return await mutate<CapResult>((rec) => {
       const p = planCapture(args, rec, today, [...rec.opportunities, ...opps]);
@@ -91,7 +91,7 @@ export async function capturePropose(args: Record<string, unknown>, who: Who): P
   const cur = await readCaptureTagged<CaptureRecord>().catch(() => null);
   if (!cur) return { ok: false, error: 'The Capture board could not be read just now, so nothing can be checked.' };
   const clean = Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v).slice(0, 400)]));
-  const p = planCapture(clean, cur.data, opToday(), clean.action === 'decide' ? await boardOpps(cur.data) : []);
+  const p = planCapture(clean, cur.data, opToday(), ['decide', 'outcome', 'set_value'].includes(clean.action) ? await boardOpps(cur.data) : []);
   if (!p.ok) return { ok: false, error: p.error, choices: p.choices };
   return { ok: true, needs_yes: true, summary: p.summary, token: signCapWrite(clean, p.summary, cur.data.rev ?? 0, who), say: `Read this back and ask: ${p.summary} Shall I? Call mc_confirm with the token only after a clear yes.` };
 }
@@ -102,7 +102,7 @@ export async function captureConfirm(token: string, who: Who): Promise<CapResult
   if ('error' in t) return { ok: false, error: t.error };
   const id = capChangeId(t.at, t.body);
   const today = opToday();
-  const opps = t.a.action === 'decide' ? await boardOpps() : [];
+  const opps = ['decide', 'outcome', 'set_value'].includes(String(t.a.action)) ? await boardOpps() : [];
   try {
     const out = await mutate<CapResult>((rec) => {
       const p = planCapture(t.a, rec, today, [...rec.opportunities, ...opps]);

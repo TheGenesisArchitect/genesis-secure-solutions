@@ -30,7 +30,11 @@ export type Opportunity = {
   fitBase?: number;
 };
 export type DecisionKind = 'bid' | 'team' | 'watch' | 'pass';
-export type Decision = { d: DecisionKind; at: string; by: string; note?: string; title?: string; tags?: string[] };
+export type OutcomeKind = 'submitted' | 'won' | 'lost';
+/** What happened after a Bid or Team call. amount = the award (won) or our price (submitted), when known. */
+export type Outcome = { o: OutcomeKind; at: string; by: string; amount?: number; note?: string };
+/** amount: the opportunity's dollar value when the call was made (kept so the KPI still counts it after the bid leaves the feed) */
+export type Decision = { d: DecisionKind; at: string; by: string; note?: string; title?: string; tags?: string[]; amount?: number; buyer?: string; outcome?: Outcome };
 export type Milestone = { date: string; title: string; kind: 'deadline' | 'target' | 'event' };
 export type LogEntry = { date: string; what: string };
 export type FeedSource = { source: string; state: 'live' | 'email' | 'needs-key' | 'planned'; note: string };
@@ -41,6 +45,8 @@ export type Capture = {
   decisions?: Record<string, Decision>;
   /** open bids added by hand or by Helix (SAM.gov bids come from the daily feed) */
   bids?: Opportunity[];
+  /** dollar values the operator or Helix read from the solicitation, for opportunities whose feed has none (by id) */
+  values?: Record<string, { amount: number; src?: string; at: string; by: string }>;
 };
 export type Feed = {
   generated_at: string; source: 'usaspending'; query: { naics: string[]; state: string; window: [string, string]; amounts: [number, number] };

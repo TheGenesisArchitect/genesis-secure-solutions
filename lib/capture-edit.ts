@@ -2,9 +2,9 @@
 // a person said ("the SAM card", "the schools vendor form step", "Jan 10") against the live record and states the change
 // plainly; applyCapture() makes it on a copy, with a history entry holding what it replaced, so undoCapture() can put it
 // back. Pure and light (no server-only, Blob or database imports) so the Helix tool file and checks can load it.
-import type { Capture, Decision, DecisionKind, Milestone, Opportunity, ReadyState, Readiness, Step } from './capture.ts';
+import type { Capture, Decision, DecisionKind, Milestone, Opportunity, OutcomeKind, ReadyState, Readiness, Step } from './capture.ts';
 
-export const CAPTURE_ACTIONS = ['step_done', 'step_open', 'add_step', 'set_status', 'set_dates', 'set_blocker', 'clear_blocker', 'set_next', 'set_note', 'add_item', 'add_date', 'remove_date', 'log', 'decide', 'add_bid'] as const;
+export const CAPTURE_ACTIONS = ['step_done', 'step_open', 'add_step', 'set_status', 'set_dates', 'set_blocker', 'clear_blocker', 'set_next', 'set_note', 'add_item', 'add_date', 'remove_date', 'log', 'decide', 'add_bid', 'outcome', 'set_value'] as const;
 export type CaptureAction = (typeof CAPTURE_ACTIONS)[number];
 export const STATES: ReadyState[] = ['done', 'submitted', 'active', 'blocked', 'next', 'later', 'dropped'];
 const STATE_WORDS: Record<string, ReadyState> = {
@@ -17,9 +17,11 @@ const STATE_LABEL: Record<ReadyState, string> = { done: 'done', submitted: 'subm
 export type CaptureOp = { action: CaptureAction; item?: string; step?: number; text?: string; state?: ReadyState; start?: string; end?: string; date?: string; kind?: Milestone['kind']; who?: 'operator' | 'claude'; needsSam?: boolean;
   /** decide: the opportunity, the call, and what the learning needs to remember about it */
   opp?: string; decision?: DecisionKind; tags?: string[]; buyer?: string; link?: string; amount?: number;
+  /** outcome: what happened after a Bid or Team call */
+  outcome?: OutcomeKind; agency?: string;
   /** add_item: a commercial lead and its market */
   lane?: 'commercial'; market?: string };
-export type CaptureChange = { id: string; at: string; by: { id: string; name: string }; summary: string; op: CaptureOp; before: { item?: Readiness | null; itemId?: string; milestones?: Milestone[]; logAdded?: Capture['log']; decision?: { opp: string; prev: Decision | null }; bidId?: string }; undone?: string };
+export type CaptureChange = { id: string; at: string; by: { id: string; name: string }; summary: string; op: CaptureOp; before: { item?: Readiness | null; itemId?: string; milestones?: Milestone[]; logAdded?: Capture['log']; decision?: { opp: string; prev: Decision | null }; bidId?: string; value?: { opp: string; prev: NonNullable<Capture['values']>[string] | null } }; undone?: string };
 export type CaptureRecord = Capture & { rev?: number; history?: CaptureChange[] };
 export type CapturePlan = { ok: true; op: CaptureOp; summary: string } | { ok: false; error: string; choices?: string[] };
 
@@ -67,6 +69,12 @@ const pretty = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-
 /** Resolve and describe a change. Nothing is changed here. */
 export const DECISIONS: Record<string, DecisionKind> = { bid: 'bid', pursue: 'bid', go: 'bid', team: 'team', teaming: 'team', sub: 'team', subcontract: 'team', watch: 'watch', track: 'watch', monitor: 'watch', pass: 'pass', skip: 'pass', 'no bid': 'pass', nobid: 'pass', drop: 'pass' };
 const DLABEL: Record<DecisionKind, string> = { bid: 'Bid', team: 'Team (sub to a prime)', watch: 'Watch', pass: 'Pass' };
+export const OUTCOMES: Record<string, OutcomeKind> = { submitted: 'submitted', submit: 'submitted', sent: 'submitted', 'turned in': 'submitted', filed: 'submitted',
+  won: 'won', win: 'won', awarded: 'won', award: 'won', 'we won': 'won', lost: 'lost', lose: 'lost', 'not selected': 'lost', 'no award': 'lost', 'not awarded': 'lost' };
+const OLABEL: Record<OutcomeKind, string> = { submitted: 'Submitted', won: 'Won', lost: 'Lost' };
+/** "$89,000", "89k", "1.2M", "89000" -> dollars; 0 when it isn't a positive amount */
+export const parseMoney = (v: unknown) => { const t = String(v ?? '').replace(/[$,\s]/g, '').toLowerCase(); const m = /^(\d+(?:\.\d+)?)(k|m)?$/.exec(t); return m ? Math.round(Number(m[1]) * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : 1)) : 0; };
+const usd = (n: number) => `$${n.toLocaleString('en-US')}`;
 /** What the fit learning remembers about an opportunity: its service tag and its buyer's top-level agency. */
 export const oppTags = (o: Opportunity) => [o.why?.[0], o.buyer.split(' · ')[0]].filter((x): x is string => !!x);
 
@@ -87,7 +95,31 @@ export function planCapture(args: Record<string, unknown>, rec: CaptureRecord, t
     const o = f.hit, prev = rec.decisions?.[o.id];
     if (prev?.d === d) return { ok: false, error: `${o.title} is already marked ${DLABEL[d]}.` };
     const note = s(args.note, 200) || undefined;
-    return { ok: true, op: { action, opp: o.id, decision: d, text: note, tags: oppTags(o), buyer: o.title }, summary: `${DLABEL[d]}: ${o.title} (${o.buyer.split(' · ')[0]}${o.due ? `, due ${pretty(o.due)}` : ''})${prev ? `, was ${DLABEL[prev.d]}` : ''}${note ? `: “${note}”` : ''}.` };
+    const worth = rec.values?.[o.id]?.amount ?? o.amount;
+    return { ok: true, op: { action, opp: o.id, decision: d, text: note, tags: oppTags(o), buyer: o.title, agency: o.buyer || undefined, amount: worth > 0 ? worth : undefined }, summary: `${DLABEL[d]}: ${o.title} (${o.buyer.split(' · ')[0]}${o.due ? `, due ${pretty(o.due)}` : ''})${prev ? `, was ${DLABEL[prev.d]}` : ''}${note ? `: “${note}”` : ''}.` };
+  }
+  if (action === 'outcome' || action === 'set_value') {
+    const pool = [...opps, ...(rec.bids ?? [])].filter((o, i, a) => a.findIndex((x) => x.id === o.id) === i);
+    // a decided bid may have left the feed (its due date passed): it is still on the board through its decision
+    const gone = Object.entries(rec.decisions ?? {}).filter(([id]) => !pool.some((o) => o.id === id))
+      .map(([id, d]) => ({ id, title: d.title ?? id, buyer: d.buyer ?? '', amount: d.amount ?? 0 } as Opportunity));
+    const all = [...pool, ...gone];
+    if (!all.length) return { ok: false, error: 'There are no opportunities on the board.' };
+    const f = pick(all, s(args.opp ?? args.item ?? args.text, 120), (o) => o.id, (o) => `${o.title}${o.buyer ? ` (${o.buyer.split(' · ')[0]})` : ''}`);
+    if ('error' in f) return { ok: false, error: f.error, choices: f.choices.slice(0, 8) };
+    const o = f.hit, amount = parseMoney(args.amount) || undefined;
+    if (action === 'set_value') {
+      if (!amount) return { ok: false, error: 'What is it worth? Say an amount like $89,000.' };
+      const src = s(args.note ?? args.text2, 120) || undefined;
+      return { ok: true, op: { action, opp: o.id, amount, text: src, buyer: o.title }, summary: `${o.title}: value ${usd(amount)}${src ? ` (${src})` : ''}.` };
+    }
+    const out = OUTCOMES[norm(s(args.outcome ?? args.status ?? args.decision, 20))];
+    if (!out) return { ok: false, error: 'Submitted, Won or Lost?' };
+    const dec = rec.decisions?.[o.id];
+    if (!dec || (dec.d !== 'bid' && dec.d !== 'team')) return { ok: false, error: `${o.title} isn’t marked Bid or Team yet, so there is no result to record.` };
+    if (dec.outcome?.o === out && !amount) return { ok: false, error: `${o.title} is already marked ${OLABEL[out]}.` };
+    const note = s(args.note, 200) || undefined;
+    return { ok: true, op: { action, opp: o.id, outcome: out, amount, text: note, buyer: o.title }, summary: `${OLABEL[out]}: ${o.title}${amount ? `, ${usd(amount)}` : ''}${dec.outcome ? `, was ${OLABEL[dec.outcome.o]}` : ''}${note ? `: “${note}”` : ''}.` };
   }
   if (action === 'add_bid') {
     const t = s(args.text ?? args.title, 160); if (!t) return { ok: false, error: 'What is the solicitation called?' };
@@ -227,8 +259,24 @@ export function applyCapture(rec: CaptureRecord, op: CaptureOp, by: { id: string
     case 'decide': {
       const prev = r.decisions?.[op.opp!] ?? null;
       before.decision = { opp: op.opp!, prev: prev ? clone(prev) : null };
-      (r.decisions ??= {})[op.opp!] = { d: op.decision!, at: now.toISOString(), by: by.name, ...(op.text ? { note: op.text } : {}), title: op.buyer, tags: op.tags };
+      (r.decisions ??= {})[op.opp!] = { d: op.decision!, at: now.toISOString(), by: by.name, ...(op.text ? { note: op.text } : {}), title: op.buyer, tags: op.tags,
+        ...(op.amount ? { amount: op.amount } : {}), ...(op.agency ? { buyer: op.agency } : {}), ...(prev?.outcome ? { outcome: prev.outcome } : {}) };
       if (op.decision === 'bid' || op.decision === 'team') log(`${op.decision === 'bid' ? 'Bid' : 'Team'} decision: ${op.buyer}`);
+      break;
+    }
+    case 'outcome': {
+      const prev = r.decisions![op.opp!];
+      before.decision = { opp: op.opp!, prev: clone(prev) };
+      prev.outcome = { o: op.outcome!, at: now.toISOString(), by: by.name, ...(op.amount ? { amount: op.amount } : {}), ...(op.text ? { note: op.text } : {}) };
+      log(`${OLABEL[op.outcome!]}: ${op.buyer}${op.amount ? ` (${usd(op.amount)})` : ''}`);
+      break;
+    }
+    case 'set_value': {
+      const prev = r.values?.[op.opp!] ?? null;
+      before.value = { opp: op.opp!, prev: prev ? clone(prev) : null };
+      (r.values ??= {})[op.opp!] = { amount: op.amount!, at: now.toISOString(), by: by.name, ...(op.text ? { src: op.text } : {}) };
+      const dec = r.decisions?.[op.opp!];
+      if (dec) { before.decision = { opp: op.opp!, prev: clone(dec) }; dec.amount = op.amount; }
       break;
     }
     case 'add_bid': {
@@ -257,7 +305,7 @@ export function undoCapture(rec: CaptureRecord, changeId: string, by: { id: stri
   if (h.undone) return { error: 'That change was already undone.' };
   if (h.id.endsWith('-undo')) return { error: 'An undo can’t be undone; make the change again instead.' };
   const b = h.before;
-  const touches = (x: CaptureChange) => !x.undone && !x.id.endsWith('-undo') && ((b.itemId && x.before.itemId === b.itemId) || (b.milestones && x.before.milestones) || (b.decision && x.before.decision?.opp === b.decision.opp) || (b.bidId && (x.before.bidId === b.bidId || x.before.decision?.opp === b.bidId)));
+  const touches = (x: CaptureChange) => !x.undone && !x.id.endsWith('-undo') && ((b.itemId && x.before.itemId === b.itemId) || (b.milestones && x.before.milestones) || (b.decision && x.before.decision?.opp === b.decision.opp) || (b.bidId && (x.before.bidId === b.bidId || x.before.decision?.opp === b.bidId)) || (b.value && x.before.value?.opp === b.value.opp));
   const later = hist.slice(0, at).find(touches);
   if (later) return { error: `A later change touched this (“${later.summary}”). Undo that first.` };
   const r = clone(rec);
@@ -268,6 +316,7 @@ export function undoCapture(rec: CaptureRecord, changeId: string, by: { id: stri
   if (b.milestones) r.milestones = clone(b.milestones);
   if (b.decision) { r.decisions ??= {}; if (b.decision.prev) r.decisions[b.decision.opp] = clone(b.decision.prev); else delete r.decisions[b.decision.opp]; }
   if (b.bidId) r.bids = (r.bids ?? []).filter((x) => x.id !== b.bidId);
+  if (b.value) { r.values ??= {}; if (b.value.prev) r.values[b.value.opp] = clone(b.value.prev); else delete r.values[b.value.opp]; }
   for (const e of b.logAdded ?? []) { const i = r.log.findIndex((x) => x.date === e.date && x.what === e.what); if (i >= 0) r.log.splice(i, 1); }
   r.history!.find((x) => x.id === changeId)!.undone = now.toISOString();
   r.history = [{ id: `${changeId}-undo`, at: now.toISOString(), by, summary: `Undo: ${h.summary}`, op: h.op, before: {} }, ...r.history!].slice(0, 300);

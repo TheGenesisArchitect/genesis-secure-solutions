@@ -103,5 +103,32 @@ check('a lane you bid on leans similar rows up, with the reason', lf[0].fit === 
 check('an agency you passed on leans its rows down', lf[1].fit === 64 && /passed on similar/.test(lf[1].why!.at(-1)!), lf[1]);
 check('no calls, no change', E.learnFit(more, {})[0].fit === 70);
 
+console.log('opportunity vs wins');
+{
+  const K = await import('../lib/capture-kpi.ts');
+  check('the decided bid kept its value from the feed', rbd.decisions?.[bid!.id]?.amount === 80000, rbd.decisions?.[bid!.id]);
+  check('a result needs a Bid or Team call first', (() => { const p = E.planCapture({ action: 'outcome', opp: 'u-A2', outcome: 'won' }, rbd, T, opps); return !p.ok && /isn’t marked Bid or Team/.test(p.error); })());
+  const ps = ok(E.planCapture({ action: 'outcome', opp: 'county website', outcome: 'turned in' }, rbd, T, opps))!;
+  check('"turned in" = Submitted', ps?.op.outcome === 'submitted', ps);
+  const rs = E.applyCapture(rbd, ps.op, who, 'o1', ps.summary, T).rec;
+  const pw = ok(E.planCapture({ action: 'outcome', opp: 'county website', outcome: 'we won', amount: '$76,500' }, rs, T, opps))!;
+  const rw = E.applyCapture(rs, pw.op, who, 'o2', pw.summary, T).rec;
+  check('a win keeps the award amount and names the earlier result', rw.decisions?.[bid!.id]?.outcome?.o === 'won' && rw.decisions[bid!.id].outcome!.amount === 76500 && /was Submitted/.test(pw.summary), pw);
+  const uw = E.undoCapture(rw, 'o2', who);
+  check('undo puts Submitted back', !('error' in uw) && uw.rec.decisions?.[bid!.id]?.outcome?.o === 'submitted');
+  check('a value must be a dollar amount', !E.planCapture({ action: 'set_value', opp: 'u-A1', amount: 'lots' }, rw, T, opps).ok);
+  const pv = ok(E.planCapture({ action: 'set_value', opp: 'u-A1', amount: '1.2m', note: 'RFP p.2' }, rw, T, opps))!;
+  const rv = E.applyCapture(rw, pv.op, who, 'v1', pv.summary, T).rec;
+  check('a stated value is stored with its source and updates the call', rv.values?.['u-A1']?.amount === 1200000 && rv.values['u-A1'].src === 'RFP p.2' && rv.decisions?.['u-A1']?.amount === 1200000, rv.values);
+  const uv = E.undoCapture(rv, 'v1', who);
+  check('undo takes the value back out', !('error' in uv) && !uv.rec.values?.['u-A1']);
+  const sam = [{ id: 's-1', kind: 'bid', title: 'Portal', buyer: 'X', due: '2030-04-01', amount: 0 }, { id: 's-2', kind: 'bid', title: 'Video', buyer: 'Y', due: '2030-04-02', amount: 50000 }, { id: 's-3', kind: 'bid', title: 'Old', buyer: 'Z', due: '2030-03-01', amount: 999999 }] as never as Parameters<typeof K.captureKpi>[2];
+  const k = K.captureKpi(rv, opps as never, sam, T);
+  check('open bids count only stated values; unpriced ones are counted, past-due ones dropped', k.openBids.usd === 50000 + 80000 && k.openBids.n === 2 && k.openBids.noValue === 1, k.openBids);
+  check('re-competes use their last award value (passed ones excluded)', k.recompetes.n >= 1 && k.recompetes.usd > 0, k.recompetes);
+  check('won counts the award amount; win rate by count', k.won.usd === 76500 && k.won.n === 1 && k.winRate === 1 && k.pursuing.n === 1 && k.pursuing.usd === 1200000, k);
+  check('share = won over available', Math.abs((k.share ?? 0) - 76500 / k.available) < 1e-9);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

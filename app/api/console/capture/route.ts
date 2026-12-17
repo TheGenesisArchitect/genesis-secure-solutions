@@ -7,6 +7,7 @@ import { loadCapture, loadFeed, loadSam, opToday } from '@/lib/capture';
 import { learnFit, type CaptureRecord } from '@/lib/capture-edit';
 import { icsToken } from '@/lib/capture-ics';
 import { buildBrief } from '@/lib/capture-brief';
+import { captureKpi } from '@/lib/capture-kpi';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +28,7 @@ export async function GET(req: Request) {
     ? { ...f, state: 'live' as const, note: `Daily refresh: ${feed.scanned} Georgia IT awards scanned, ${feed.in_window} end within 18 months, top ${feed.kept} scored for fit (incumbent size checked). Last run ${feed.generated_at.slice(0, 16).replace('T', ' ')} UTC.` }
     : /SAM/i.test(f.source) && sam ? { ...f, state: sam.state === 'live' ? 'live' as const : 'needs-key' as const, note: sam.note } : f));
   const brief = buildBrief(c0 as CaptureRecord, live, sam?.rows ?? [], today);
+  const kpi = captureKpi(c0 as CaptureRecord, live, sam?.rows ?? [], today);
   const k = icsToken();
-  return NextResponse.json({ ...c, feed: sources, live, bids, decisions, brief, ics: k ? `${new URL(req.url).origin}/api/capture/calendar.ics?k=${k}` : null, sam_at: sam?.generated_at ?? null, live_at: feed?.generated_at ?? null }, { headers: { 'cache-control': 'no-store' } });
+  return NextResponse.json({ ...c, feed: sources, live, bids, decisions, brief, kpi, ics: k ? `${new URL(req.url).origin}/api/capture/calendar.ics?k=${k}` : null, sam_at: sam?.generated_at ?? null, live_at: feed?.generated_at ?? null }, { headers: { 'cache-control': 'no-store' } });
 }

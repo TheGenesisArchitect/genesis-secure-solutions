@@ -9,6 +9,8 @@ import type { Capture, Decision, DecisionKind, Readiness, Opportunity, ReadyStat
 import { CaptureGantt, DEC, LEAD } from '@/components/enterprise/CaptureGantt';
 import type { Brief } from '@/lib/capture-brief';
 import { QuickAdd, ReadinessEditor, newEditId, type EditResult } from '@/components/enterprise/CaptureEdit';
+import { CaptureKpi } from '@/components/enterprise/CaptureKpi';
+import type { CaptureKpi as Kpi } from '@/lib/capture-kpi';
 
 const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.slice(0, 4) === '2026' ? undefined : 'numeric', timeZone: 'UTC' });
 const money = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : `$${Math.round(n / 1e3)}K`);
@@ -18,7 +20,7 @@ const DEC_HELP: Record<DecisionKind, string> = { bid: 'We pursue it as prime', t
 const NEED: Record<string, string> = { sam: 'SAM', vet: 'VetCert', cmmc: 'CMMC L1', gsa: 'GSA MAS', cap: 'Capability statement', pp: 'Past performance', team: 'Teaming partner' };
 
 type Change = { id: string; at: string; by: { name: string }; summary: string; undone?: string };
-type Snap = Capture & { live: Opportunity[]; live_at: string | null; rev?: number; history?: Change[]; bids: Opportunity[]; decisions: Record<string, Decision>; ics: string | null; brief?: Brief };
+type Snap = Capture & { live: Opportunity[]; live_at: string | null; rev?: number; history?: Change[]; bids: Opportunity[]; decisions: Record<string, Decision>; ics: string | null; brief?: Brief; kpi?: Kpi };
 type Sel = { kind: 'r'; item: Readiness } | { kind: 'o'; item: Opportunity } | null;
 type Flash = { ok: boolean; text: string; change?: string; until: number; choices?: string[] } | null;
 const ago = (iso: string) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
@@ -109,6 +111,7 @@ export function CaptureRoom({ present }: { present: boolean }) {
           ))}</div>
         </section>
       ) : null}
+      {c.kpi ? <CaptureKpi kpi={c.kpi} decisions={c.decisions ?? {}} values={c.values ?? {}} edit={edit} busy={busy} /> : null}
       <div className="dcr-tiles">
         <div className="dcr-tile" data-helix-item="Capture · readiness" data-helix-facts={`${count(['done', 'submitted'])} of ${R.filter((r) => r.state !== 'dropped').length} readiness steps done or submitted; blocked: ${blocked.map((b) => `${b.title} (${b.blocker})`).join('; ') || 'none'}`}>
           <span className="fg-label">Readiness</span><b className="num">{count(['done', 'submitted'])} / {R.filter((r) => r.state !== 'dropped').length}</b>

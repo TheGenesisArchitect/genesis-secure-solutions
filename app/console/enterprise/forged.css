@@ -747,3 +747,28 @@ button.cg-name:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .cg-keys{margin-left:auto;font-family:var(--mono,ui-monospace,monospace)}
 @media (max-width:1100px){.cg{--item:250px}}
 @media (max-width:900px){.cg{--item:210px}.cg-note{display:none}.cg-keys{display:none}}
+/* Capture · opportunity vs wins (components/enterprise/CaptureKpi.tsx) */
+.kpi{padding:12px 14px}
+.kpi>header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.kpi-cell{display:flex;flex-direction:column;gap:4px;min-width:0}
+.kpi-cell b{font-size:26px;font-weight:600;color:var(--text)}
+.kpi-cell[data-won] b{color:var(--healthy)}
+.kpi-cell small,.kpi-what small,.kpi-empty{color:var(--muted);font-size:12px;line-height:1.45}
+.kpi-bar{position:relative;display:flex;height:12px;margin:14px 0 6px;border-radius:999px;background:#151b20;border:1px solid var(--fline);overflow:hidden}
+.kpi-bar span{height:100%;min-width:0}
+.kpi-bar [data-k="won"],.kpi-legend [data-k="won"]{background:var(--healthy)}
+.kpi-bar [data-k="sub"],.kpi-legend [data-k="sub"]{background:var(--amber)}
+.kpi-bar [data-k="pur"],.kpi-legend [data-k="pur"]{background:#7d8b96}
+.kpi-legend [data-k="all"]{background:#151b20;border:1px solid var(--fline)}
+.kpi-legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:11.5px;color:var(--muted)}
+.kpi-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:-8px}
+.kpi-calls{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column}
+.kpi-calls li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:9px 0;border-top:1px solid var(--fline)}
+.kpi-what{flex:1 1 260px;min-width:0;display:flex;flex-direction:column;gap:2px}
+.kpi-what b{color:var(--text);font-weight:600;font-size:14px}
+.kpi-v{font:600 15px var(--mono,ui-monospace,monospace);color:var(--text);min-width:90px;text-align:right}
+.kpi-add{display:flex;gap:6px;align-items:center}
+.kpi-add input{width:150px;min-height:32px;background:#151b20;border:1px solid #606b73;border-radius:6px;color:var(--text);padding:4px 8px;font-size:13px}
+.ce-dec .fg-btn[data-o="won"].on{border-color:#5fae8c;color:#d4f5e6;background:linear-gradient(#1f3a2f,#16281f)}
+.ce-dec .fg-btn[data-o="lost"].on{border-color:#6b7882;color:var(--muted);background:#1a2026}
