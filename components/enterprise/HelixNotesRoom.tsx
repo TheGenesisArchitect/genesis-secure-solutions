@@ -10,6 +10,8 @@ import { GROUP_LABEL, KIND_LABEL, LANES, SOURCE, STALE_DAYS, ageDays, groupNotes
 type Snap = { notes: NoteRow[]; orders: OrderState[]; projects: { slug: string; title: string }[]; snapshot_at: string | null };
 type Card = { summary: string; token: string; tool: string } | null;
 type Undo = { token: string; until: number; text: string } | null;
+// a card's message and Undo live in the room, not the card: a Yes moves the note to another column (a new card)
+type Flash = { msg?: { ok: boolean; text: string } | null; undo?: Undo };
 const ORDER: Group[] = ['move', 'agent', 'progress', 'done'];
 const age = (iso: string) => { const d = ageDays(iso); return d === 0 ? 'today' : d === 1 ? '1 day' : `${d} days`; };
 
@@ -17,6 +19,8 @@ export function HelixNotesRoom({ present }: { present: boolean }) {
   const [s, setS] = useState<Snap | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
+  const [flash, setFlashAll] = useState<Record<string, Flash>>({});
+  const setFlash = useCallback((id: string, f: Flash) => setFlashAll((m) => ({ ...m, [id]: { ...m[id], ...f } })), []);
   const load = useCallback(async () => {
     const r = await fetch('/api/console/helix-notes', { cache: 'no-store' }).catch(() => null);
     const j = r ? await r.json().catch(() => null) : null;
@@ -51,7 +55,7 @@ export function HelixNotesRoom({ present }: { present: boolean }) {
         return (
           <div key={g} className="hn-group">
             <h2 className="fg-label hn-gh">{GROUP_LABEL[g].title} · {list.length} <span>{GROUP_LABEL[g].sub}</span></h2>
-            <ol className="cb-list">{list.map((n) => <NoteCard key={n.id} n={n} live={n.work?.order ? orders.get(n.work.order.id) : undefined} projects={s.projects} reload={load} />)}</ol>
+            <ol className="cb-list">{list.map((n) => <NoteCard key={n.id} n={n} live={n.work?.order ? orders.get(n.work.order.id) : undefined} projects={s.projects} reload={load} flash={flash[n.id] ?? {}} setFlash={(f) => setFlash(n.id, f)} />)}</ol>
           </div>
         );
       })}
@@ -61,17 +65,18 @@ export function HelixNotesRoom({ present }: { present: boolean }) {
   );
 }
 
-function NoteCard({ n, live, projects, reload }: { n: NoteRow; live?: OrderState; projects: Snap['projects']; reload: () => Promise<void> }) {
+function NoteCard({ n, live, projects, reload, flash, setFlash }: { n: NoteRow; live?: OrderState; projects: Snap['projects']; reload: () => Promise<void>; flash: Flash; setFlash: (f: Flash) => void }) {
   const w = n.work;
   const plan = w?.title && !w.error ? w : null;
   const draft = orderFromNote(n);
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const msg = flash.msg ?? null, undo = flash.undo ?? null;
+  const setMsg = (m: Flash['msg']) => setFlash({ msg: m });
+  const setUndo = (u: Undo) => setFlash({ undo: u });
   const [sending, setSending] = useState(false);
   const [project, setProject] = useState(projects.some((p) => p.slug === 'enterprise') ? 'enterprise' : projects[0]?.slug ?? '');
   const [lane, setLane] = useState<string>(draft.lane);
   const [card, setCard] = useState<Card>(null);
-  const [undo, setUndo] = useState<Undo>(null);
   const src = n.chapter ? SOURCE[n.chapter] : undefined;
   const old = ageDays(n.created_at) >= STALE_DAYS && !['done', 'dismissed'].includes(n.status);
 
