@@ -100,6 +100,7 @@ check('resolve with no matching ask is refused', !T.planWrite('mc_record', { kin
 const draft = T.planWrite('mc_draft_order', { project: "auntie's", title: 'Act 2 animatic', done_when: 'animatic v0.1 in the room', lane: 'production', budget: '$2 GPU' }, ctx, 'reviewer', T.draftOrderId('aunties-musical', Date.parse('2026-12-09T20:00:00Z'), 'xyz'));
 check('draft order: id, stays a draft', draft.ok && draft.payload.order === 'HX-AUNTIES-1209-XYZ' && /not claimable/.test(draft.summary), draft);
 check('draft without done_when asks for it', !T.planWrite('mc_draft_order', { project: 'raven', title: 't', lane: 'production' }, ctx, 'admin').ok);
+{ const long = 'x'.repeat(450) + ' certified.'; const r = T.planWrite('mc_draft_order', { project: 'raven', title: 't', done_when: long, lane: 'planning' }, ctx, 'admin') as { ok: boolean; payload?: { done_when: string } }; check('a 460-character done_when is kept whole', r.ok && r.payload?.done_when === long); }
 check('approve is admin-only', !T.planWrite('mc_approve_order', { order: 'HX-KINGSBROOK-1209-AAA' }, ctx, 'reviewer').ok);
 const appr = T.planWrite('mc_approve_order', { order: 'hx-kingsbrook-1209-aaa' }, ctx, 'admin');
 check('approve a draft (case-insensitive id)', appr.ok && appr.kind === 'order_approve', appr);

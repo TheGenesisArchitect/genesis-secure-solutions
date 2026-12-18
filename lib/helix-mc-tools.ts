@@ -95,7 +95,7 @@ export function planWrite(tool: string, args: Record<string, unknown>, ctx: McCt
   if (tool === 'mc_draft_order') {
     const p = findProject(ctx, args.project);
     if ('error' in p) return { ok: false, ...p };
-    const title = str(args.title, 160), done = str(args.done_when, 300), lane = str(args.lane, 12).toLowerCase() || 'production', budget = str(args.budget, 60);
+    const title = str(args.title, 160), done = str(args.done_when, 600), lane = str(args.lane, 12).toLowerCase() || 'production', budget = str(args.budget, 60);
     if (!title) return { ok: false, error: 'What is the order? Give it a short title.' };
     if (!done) return { ok: false, error: 'When is it done? Say what finished looks like.' };
     if (!LANES.includes(lane)) return { ok: false, error: 'Which lane: production, engineering, rnd or planning?' };
