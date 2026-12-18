@@ -65,6 +65,8 @@ export async function mcRead(tool: string, args: Record<string, unknown>): Promi
   }
   if (tool === 'mc_rfp') {
     const all = m.rfps ?? [];
+    // the model sometimes names the argument differently; any of these means "which solicitation"
+    args = { ...args, opportunity: args.opportunity ?? args.query ?? args.name ?? args.solicitation ?? args.project ?? args.rfp ?? args.bid };
     if (!all.length) return { ok: false, error: 'The Reader hasn’t read any solicitations yet, so there are no checked facts to brief from.' };
     if (!String(args.opportunity ?? '').trim()) return { ok: true, snapshot: `${age} min old`, read: all.map((r) => ({ solicitation: r.name, buyer: r.buyer, facts: r.facts.length, flags: r.flags.length, problem: r.problem ?? undefined })) };
     const hit = matchRfps(all, args.opportunity);

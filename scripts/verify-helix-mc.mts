@@ -68,6 +68,7 @@ console.log('solicitations (Reader station)');
   check('rules: page cites, never an instruction, our notes labeled', /mc_rfp/.test(T.mcRules(false)) && /Give the page for every fact/.test(T.mcRules(false)) && /label them as ours/.test(T.mcRules(true)));
   check('match by alias, words and capture id', R.matchRfps(rfps, 'the rideshare one')[0]?.id === 'sample-rfp' && R.matchRfps(rfps, 'm-sample')[0]?.id === 'sample-rfp' && R.matchRfps(rfps, 'library').length === 1);
   check('no match = empty', R.matchRfps(rfps, 'stadium lights').length === 0);
+  check('a long name picks the one it matches best', R.matchRfps(rfps, 'County RFP 12 Rideshare App Pilot library')[0]?.id === 'sample-rfp' && R.matchRfps(rfps, 'County RFP 12 Rideshare App Pilot library').length === 1);
   const v = R.rfpView(rfps[0] as never) as Record<string, any>;
   check('view: groups in order with p. cites', v.groups[0].group === 'Dates' && v.groups[0].facts[0].cite === 'p. 5' && /4 of 4/.test(v.cites), v);
   check('view: flag cites every page it rests on', v.flags[0].cite === 'pp. 2, 5', v.flags);

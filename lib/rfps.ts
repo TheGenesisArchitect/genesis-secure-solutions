@@ -31,11 +31,15 @@ export function matchRfps(rfps: RfpFacts[], q: unknown): RfpFacts[] {
   const s = clean(q);
   if (!s) return rfps;
   const words = s.split(' ').filter((w) => w.length > 2 && !['the', 'rfp', 'rfi', 'bid', 'one', 'brief', 'about', 'for'].includes(w));
-  return rfps.filter((r) => {
-    if (r.id === String(q).trim() || (r.capture_id && r.capture_id === String(q).trim())) return true;
+  // scored: an exact id or the whole phrase beats any single word, so a long name picks one solicitation
+  const scored = rfps.map((r) => {
+    if (r.id === String(q).trim() || (r.capture_id && r.capture_id === String(q).trim())) return { r, n: 1000 };
     const hay = clean(`${r.id} ${r.name} ${r.buyer ?? ''} ${(r.aka ?? []).join(' ')}`);
-    return hay.includes(s) || (words.length > 0 && words.some((w) => hay.split(' ').includes(w)));
-  });
+    const set = new Set(hay.split(' '));
+    return { r, n: (hay.includes(s) ? 100 : 0) + words.filter((w) => set.has(w)).length };
+  }).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+  // a clear winner stands alone; ties are all returned so the caller asks which
+  return scored.length > 1 && scored[0].n > scored[1].n ? [scored[0].r] : scored.map((x) => x.r);
 }
 
 /** The solicitation for a Capture board opportunity, if the Reader has read it. */
