@@ -104,7 +104,7 @@ export function AskHelixEnterprise({ context, suggest = HOME.suggest, start, sta
           {i > 0 && t.role === 'user' && t.page && turns[i - 1].page && t.page !== turns[i - 1].page ? <div className="helix-moved">→ {t.page}</div> : null}
           <div className={`helix-turn ${t.role}`}>
             <p>{t.channel === 'voice' ? <span className="helix-spoken">Spoken</span> : null}{t.text}</p>
-            {t.noted ? <Link className="chip info" href="/console/helix" style={{ justifySelf: 'start' }}>Added to Helix notes</Link> : null}
+            {t.noted ? <Link className="chip info" href="/console/enterprise/notes" style={{ justifySelf: 'start' }}>Added to Helix notes</Link> : null}
             {t.savedNote ? <Link className="chip info" href={t.savedNote.href} style={{ justifySelf: 'start' }}>In Helix notes · Open</Link> : null}
             {t.drafts?.map((d, j) => (
               <div key={j} className="helix-card draft"><span className="muted" style={{ fontSize: 12 }}>Draft {d.channel}{d.to ? ` to ${d.to}` : ''} · you send it</span><p style={{ margin: 0 }}>{d.body}</p><button className="btn small" type="button" onClick={() => navigator.clipboard.writeText(d.body).then(() => toast({ ok: 'Draft copied.' }), () => toast({ err: 'Copy failed: select the text instead.' }))}>Copy</button></div>

@@ -61,7 +61,7 @@ export function consoleNav(role: string | null, counts?: { approvals?: Promise<n
           items: [
             { href: '/console/approvals', label: 'Approval queue', count: counts?.approvals },
             { href: '/console/care', label: 'Care desk', count: counts?.care },
-            { href: '/console/helix', label: 'Helix notes', count: counts?.notes },
+            { href: '/console/enterprise/notes', label: 'Helix notes', count: counts?.notes },
             { href: '/console/assets', label: 'Asset library' },
           ],
         },

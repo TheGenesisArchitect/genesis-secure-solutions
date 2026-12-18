@@ -78,6 +78,7 @@ export default async function HelixNotes() {
   return (
     <ConsoleShell title="Helix notes" crumbs={[{ href: '/console', label: 'Enterprise' }, { label: 'Helix notes' }]}>
       <HelixTabs current="notes" />
+      <p className="soft"><a className="btn small primary" href="/console/enterprise/notes">Work these in Enterprise → Helix Notes</a> Each note there can be planned, sent to an agent as a Mission Control work order, approved and finished.</p>
       <p className="soft">Ideas, action items, questions and risks Helix captured: from tours of the vision, and every question someone asked Ask Helix that it couldn’t answer yet. Hand a note to the build agent for a plan; a person decides what happens next.</p>
       <div className="grid g4">
         <Tile label="Ready to work" value={<span className="num">{count(GROUPS[0].statuses)}</span>} hint="Drafted or waiting" />

@@ -1,4 +1,4 @@
-// Genovus Enterprise (GEN-FORGED-007): one manufactured chassis, seventeen rooms. Each room id is stable and maps to an
+// Genovus Enterprise (GEN-FORGED-007): one manufactured chassis, eighteen rooms. Each room id is stable and maps to an
 // actual, permission-filtered destination in this application (or an approved external room), or to an explicit
 // "not built yet" state with the reason. Nothing here is a placeholder pretending to work.
 import { get } from '@vercel/blob';
@@ -15,6 +15,7 @@ export const ROOMS: Room[] = [
   { id: 'mission', name: 'Mission Control', group: 'Command', character: 'Executive cockpit', accent: '#E6AD79', glyph: '⌘', line: 'See the enterprise at a glance.', kind: 'here', status: 'Live', modules: ['Mission registry', 'Capacity', 'Order queue', 'Live activity'] },
   { id: 'swis', name: 'Engineering Chamber', group: 'Command', character: 'Precision architectural laboratory', accent: '#8CB7CF', glyph: '◇', line: 'See the idea become reality.', kind: 'here', status: 'Live', modules: ['Blueprint', 'Digital twin', 'Integration evidence', 'Verified routes'] },
   { id: 'agents', name: 'Agent Universe', group: 'Command', character: 'Intelligence observatory', accent: '#D5AC81', glyph: '◎', line: 'See accountable work and dependencies.', kind: 'here', status: 'Live', modules: ['Agent identities', 'Worker leases', 'Overlap proof', 'Attempts'] },
+  { id: 'notes', name: 'Helix Notes', group: 'Command', character: 'Action inbox', accent: '#E8B86B', glyph: '✦', line: 'Every note Helix takes gets a move.', kind: 'here', status: 'Live', modules: ['Plan it', 'Send to an agent', 'Approve the order', 'Start · Done · Dismiss'] },
   { id: 'motion', name: 'Motion Studio', group: 'Creative', character: 'Cinematic production floor', accent: '#A9B5CF', glyph: '▣', line: 'Develop cinematic worlds.', kind: 'route', href: '/console/studio', status: 'Existing studio', modules: ['Projects', 'Cast', 'Bible', 'Library'] },
   { id: 'editorial', name: 'Editorial Bridge', group: 'Creative', character: 'Professional editing console', accent: '#93B9DB', glyph: '▤', line: 'Every frame has purpose.', kind: 'here', status: 'Live · synthetic fixture (no client media yet)', modules: ['Media registry', 'Relational intelligence', 'Native timeline'] },
   { id: 'sound', name: 'Sound Suite', group: 'Creative', character: 'Mastering instrument · Sonic Forge', accent: '#B6A3D6', glyph: '≋', line: 'Make emotion audible.', kind: 'here', status: 'Live: FORGE-001 instrument, Score Map, audition library', modules: ['FORGE-001', 'Score Map', 'Audition library'] },

@@ -105,7 +105,8 @@ export async function mcPropose(tool: string, args: Record<string, unknown>, who
   const pr = tool === 'mc_draft_order' ? findProject(ctx, args.project) : null;
   const plan = planWrite(tool, args, ctx, who.role, pr && !('error' in pr) ? draftOrderId(pr.slug) : undefined);
   if (!plan.ok) return { ok: false, error: plan.error, choices: plan.choices };
-  return { ok: true, needs_yes: true, summary: plan.summary, token: signWrite(plan, who), say: `Read this back and ask: ${plan.summary} Shall I? Call mc_confirm with the token only after a clear yes.` };
+  const order = (plan as { payload?: { order?: unknown } }).payload?.order;
+  return { ok: true, needs_yes: true, summary: plan.summary, token: signWrite(plan, who), ...(order ? { order: String(order) } : {}), say: `Read this back and ask: ${plan.summary} Shall I? Call mc_confirm with the token only after a clear yes.` };
 }
 
 async function store(item: InboxItem): Promise<'stored' | 'already'> {
@@ -125,7 +126,7 @@ export async function mcConfirm(token: string, who: McWho): Promise<McResult> {
   if ('error' in c) return { ok: false, error: c.error };
   try {
     const r = await store(c.item);
-    return { ok: true, done: `${c.summary.replace(/\.$/, '')}. ${r === 'already' ? 'It was already recorded.' : 'Recorded; it lands in Mission Control within a few minutes.'}`, undo: c.undo, undo_until: new Date(Date.now() + 10 * 60_000).toISOString(), item: c.item.id };
+    return { ok: true, done: `${c.summary.replace(/\.$/, '')}. ${r === 'already' ? 'It was already recorded.' : 'Recorded; it lands in Mission Control within a few minutes.'}`, undo: c.undo, undo_until: new Date(Date.now() + 10 * 60_000).toISOString(), item: c.item.id, ...(c.item.payload.order ? { order: String(c.item.payload.order), project: String(c.item.payload.project ?? '') } : {}) };
   } catch (e) {
     console.error(`[helix-mc] inbox write failed: ${e instanceof Error ? e.message : e}`);
     return { ok: false, error: 'Mission Control couldn’t take that just now. Nothing was recorded.' };

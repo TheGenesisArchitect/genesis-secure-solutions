@@ -21,7 +21,7 @@ export async function saveHelixNote(db: SupabaseClient, scope: HelixScope, surfa
   }
   // Enterprise: the team's inbox. Action items and ideas are the team's own; questions are knowledge gaps.
   const { error } = await adminDb().from('helix_notes').insert({ kind: k, text, chapter: k === 'question' ? 'ask-helix' : 'helix', source: 'helix', tenant_id: scope.tenantId, asked_by: userId });
-  return error ? { ok: false, error: 'The note could not be saved.' } : { ok: true, href: '/console/helix', kind: k };
+  return error ? { ok: false, error: 'The note could not be saved.' } : { ok: true, href: '/console/enterprise/notes', kind: k };
 }
 
 /** The note rule typed Helix follows (both surfaces). */

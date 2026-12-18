@@ -804,3 +804,17 @@ button.cg-name:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .cb-decide .fg-btn[aria-pressed="true"]{border-color:var(--amber);color:#FFE0BF;background:#392B21}
 .cb-more{align-self:flex-start;margin:0 12px}
 @media (max-width:520px){.cb-list{grid-template-columns:1fr}}
+
+/* Helix Notes room: the brief's cards, grouped by what each note needs next */
+.hn-group{display:flex;flex-direction:column;gap:8px}
+.hn-gh{margin:6px 12px 0;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.hn-gh span{text-transform:none;letter-spacing:0;color:var(--muted)}
+.hn-old{color:var(--amber)}
+.hn-bad{color:var(--failure)}
+.hn-plan{font-size:13px;line-height:1.45;color:var(--platinum);border-top:1px dashed var(--fline);padding-top:6px}
+.hn-plan summary{cursor:pointer;font:500 12px 'JetBrains Mono',monospace;color:var(--muted)}
+.hn-plan ol{margin:4px 0;padding-left:18px;display:grid;gap:2px}
+.hn-plan p{margin:4px 0}
+.hn-yes{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:1px solid var(--copper);border-radius:6px;background:#211a15;font-size:13px;line-height:1.45;color:#FFE0BF}
+.hn-yes select{margin-left:4px;background:#141a1f;color:var(--text);border:1px solid var(--fline);border-radius:4px;padding:2px 4px;font:inherit;text-transform:none}
+.hn-msg{font-size:12.5px;color:var(--healthy)}

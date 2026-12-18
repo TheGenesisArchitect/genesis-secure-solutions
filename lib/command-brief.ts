@@ -125,7 +125,7 @@ export async function enterpriseCards(db: SupabaseClient): Promise<BriefCard[]> 
     db.from('prospects').select('id', { count: 'exact', head: true }).in('status', ['new', 'verified', 'contacting']).or(`next_action_at.is.null,next_action_at.lte.${nowIso}`),
     db.from('module_grants').select('tenant_id, until, tenants(slug, name, is_sample)').is('revoked_at', null).gte('until', nowIso).lte('until', new Date(Date.now() + 7 * 86_400_000).toISOString()),
     db.from('tenants').select('slug, name, stage, stage_since').eq('kind', 'agency').eq('is_sample', false).neq('stage', 'care').lte('stage_since', new Date(Date.now() - 14 * 86_400_000).toISOString()).limit(3),
-    db.from('helix_notes').select('id, text', { count: 'exact' }).eq('status', 'new').or('chapter.is.null,chapter.neq.agency').order('created_at', { ascending: false }).limit(1),
+    db.from('helix_notes').select('id, text, created_at', { count: 'exact' }).in('status', ['new', 'drafted', 'failed']).or('chapter.is.null,chapter.neq.agency').order('created_at', { ascending: true }).limit(200),
     db.from('studio_posts').select('id', { count: 'exact', head: true }).eq('status', 'draft'),
   ]);
   const cards: BriefCard[] = [];
@@ -195,7 +195,8 @@ export async function enterpriseCards(db: SupabaseClient): Promise<BriefCard[]> 
       { kind: 'helix', label: 'Next step?', question: `${s.name} has been in ${STAGE_LABEL[s.stage as Stage] ?? s.stage} for ${days} days. What is the next step and who owns it?`, context: `client ${s.name}` },
     ] });
   }
-  if (notes.count) cards.push({ id: `notes:${notes.count}`, lane: 'Helix', tone: 'idea', title: `${plural(notes.count, 'Helix note')} to review`, why: `Newest: ${notes.data?.[0]?.text ?? ''}`, actions: [{ kind: 'link', label: 'Open Helix notes', href: '/console/helix', primary: true }] });
+  const staleNotes = (notes.data ?? []).filter((n) => Date.now() - Date.parse(n.created_at) >= 7 * 86_400_000).length;
+  if (notes.count) cards.push({ id: `notes:${notes.count}`, lane: 'Helix', tone: 'idea', title: `${plural(notes.count, 'Helix note')} need a move${staleNotes ? ` (${staleNotes} untouched over 7 days)` : ''}`, why: `Oldest: ${notes.data?.[0]?.text ?? ''}`, actions: [{ kind: 'link', label: 'Open Helix notes', href: '/console/enterprise/notes', primary: true }] });
   if (posts.count) cards.push({ id: `posts:${posts.count}`, lane: 'Studio', tone: 'idea', title: `${plural(posts.count, 'post')} drafted in the Studio`, why: 'Ready for a look before they go out', actions: [{ kind: 'link', label: 'Open the Studio', href: '/console/studio', primary: true }] });
   return cards;
 }
