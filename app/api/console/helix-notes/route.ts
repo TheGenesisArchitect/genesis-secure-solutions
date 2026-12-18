@@ -7,6 +7,7 @@
 //          { action: 'propose', id, project?, lane?, tool? }  a Mission Control write behind a Yes card (nothing changes)
 //          { action: 'confirm', id, token }     the Yes: record it; a drafted order is linked to the note
 //          { action: 'undo', id, token }        within ten minutes: withdraw it and unlink the note
+//          { action: 'bulk_done', keep_days }   mark every open note older than N days done (one audit entry)
 import { getViewer } from '@/lib/session';
 import { db } from '@/lib/supabase/server';
 import { adminDb } from '@/lib/supabase/admin';
@@ -42,6 +43,17 @@ export async function POST(req: Request) {
   const who = await staff();
   if (!who) return Response.json({ ok: false, error: 'staff only' }, { status: 401, headers: H });
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  // Clear the pile: every open note older than N days is marked done (Reopen brings any back). One audit entry.
+  if (b.action === 'bulk_done') {
+    const days = Math.round(Number(b.keep_days));
+    if (!(days >= 1 && days <= 60)) return Response.json({ ok: false, error: 'Keep how many days (1 to 60)?' }, { status: 400, headers: H });
+    const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
+    const { data, error } = await adminDb().from('helix_notes').update({ status: 'done', worked_by: who.id, updated_at: new Date().toISOString() })
+      .lt('created_at', cutoff).not('status', 'in', '(done,dismissed,drafting,handed_off)').or('chapter.is.null,chapter.neq.agency').select('id');
+    if (error) return Response.json({ ok: false, error: 'Couldn’t update the notes just now.' }, { status: 503, headers: H });
+    await logEvent(who, 'helix.note.bulk_done', `Notes older than ${days} days marked done`, { cutoff }, { count: data?.length ?? 0 });
+    return Response.json({ ok: true, count: data?.length ?? 0 }, { headers: H });
+  }
   const id = String(b.id ?? '').slice(0, 64);
   const admin = adminDb();
   const { data: note } = await admin.from('helix_notes').select('id, kind, text, chapter, status, work').eq('id', id).maybeSingle();

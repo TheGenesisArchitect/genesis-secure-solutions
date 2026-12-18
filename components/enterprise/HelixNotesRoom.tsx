@@ -20,6 +20,13 @@ export function HelixNotesRoom({ present }: { present: boolean }) {
   const [err, setErr] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const [flash, setFlashAll] = useState<Record<string, Flash>>({});
+  const [clear, setClear] = useState<'idle' | 'ask' | 'busy' | string>('idle');
+  const clearOld = async () => {
+    setClear('busy');
+    const r = await fetch('/api/console/helix-notes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'bulk_done', keep_days: 3 }) }).then((x) => x.json()).catch(() => ({ ok: false }));
+    setClear(r.ok ? `Marked ${r.count} older notes done. Reopen any from Done.` : (r.error ?? 'That didn’t work.'));
+    if (r.ok) await load();
+  };
   const setFlash = useCallback((id: string, f: Flash) => setFlashAll((m) => ({ ...m, [id]: { ...m[id], ...f } })), []);
   const load = useCallback(async () => {
     const r = await fetch('/api/console/helix-notes', { cache: 'no-store' }).catch(() => null);
@@ -48,6 +55,9 @@ export function HelixNotesRoom({ present }: { present: boolean }) {
         <span className="fg-label">Helix notes</span>
         <b className="cb-headline">{groups.move.length ? `${groups.move.length} note${groups.move.length > 1 ? 's' : ''} to move` : 'Every note has a move'}</b>
         <span className="fg-label">{notesHeadline(groups)}</span>
+        {clear === 'ask' ? <span className="cb-acts"><span className="fg-label">Mark every open note older than 3 days done?</span><button type="button" className="fg-btn sm cb-ask" onClick={() => void clearOld()}>Yes, mark them done</button><button type="button" className="fg-btn sm" onClick={() => setClear('idle')}>No</button></span>
+          : clear === 'idle' ? <button type="button" className="fg-btn sm" onClick={() => setClear('ask')}>Keep the last 3 days, mark older done…</button>
+          : <span className="fg-label" role="status">{clear === 'busy' ? 'Marking…' : clear}</span>}
       </header>
       {ORDER.map((g) => {
         const list = groups[g];
