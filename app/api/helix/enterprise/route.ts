@@ -49,6 +49,7 @@ export async function POST(req: Request) {
     let mcAct: { summary: string; token: string } | undefined;
     for (let round = 0; asked.lookup && round < 3; round++) {
       const tool = asked.lookup.tool;
+      console.info(`[helix-enterprise] lookup ${round + 1}: ${tool} ${JSON.stringify(asked.lookup.args ?? {}).slice(0, 160)}`);
       const isStory = (STORY_LOOKUPS as readonly string[]).includes(tool);
       const isAct = tool === 'studio_action';
       const isMc = (MC_READS as readonly string[]).includes(tool) || (MC_WRITES as readonly string[]).includes(tool);
@@ -74,9 +75,20 @@ export async function POST(req: Request) {
       ask += prospectLookupBlock(tool, asked.lookup.args, result);
       asked = await askHelix(ask, history, question, context, ENTERPRISE_SYSTEM);
     }
-    if (asked.lookup) asked = await askHelix(`${ask}
+    if (asked.lookup) {
+      console.info(`[helix-enterprise] lookups used up; still wanted ${asked.lookup.tool}`);
+      asked = await askHelix(`${ask}
 
 No more lookups: answer now with what you have.`, history, question, context, ENTERPRISE_SYSTEM);
+    }
+    // A reply with no answer in it (it asked for yet another lookup, or the JSON came back without "answer"): one more
+    // try that may only answer, so the person never gets an empty reply after Helix did the work.
+    if (asked.lookup || /couldn’t put an answer together/.test(asked.answer)) {
+      console.info(`[helix-enterprise] empty answer${asked.lookup ? ` (wanted ${asked.lookup.tool})` : ''}; asking for the answer only`);
+      asked = await askHelix(`${ask}
+
+You have everything you are going to get. Reply now with the JSON answer only (no "lookup"): answer the question from the lookup results above, citing pages where they have them, in under 150 words.`, history, question, context, ENTERPRISE_SYSTEM);
+    }
     asked = { ...asked, lookup: undefined };
     if (brief.memoryIds.length) await adminDb().rpc('touch_memories', { p_ids: brief.memoryIds });
     // Something Helix doesn't know yet becomes a Helix note for the team.
