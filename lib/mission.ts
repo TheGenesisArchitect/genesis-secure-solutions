@@ -51,12 +51,16 @@ export type MissionState = {
   scoring?: { needs: ScoringNeed[]; blind_open: number };
   // each project lane's STATE.md (staff state only; never in showcase.json); see lib/lanes.ts
   lanes?: LaneState[];
+  /** Reader station: checked solicitation facts (genovus-mission-control/rfps.py; staff only). */
+  rfps?: RfpFacts[];
 };
 export type ScoringNeed = { kind: 'blind' | 'versions'; project: string; title: string; href: string; set_id?: string; letters?: string[]; count?: number };
 export type JournalItem = { at: string; kind: 'decision' | 'note' | 'resolved' | 'ask'; project: string; title: string; detail?: string; order?: string | null; key?: string | null };
 
 import type { LaneState } from '@/lib/lanes';
+import type { RfpFacts } from '@/lib/rfps';
 export type { LaneState };
+export type { RfpFacts };
 
 export const missionConfigured = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 

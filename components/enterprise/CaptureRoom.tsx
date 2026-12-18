@@ -10,6 +10,7 @@ import { CaptureGantt, DEC, LEAD } from '@/components/enterprise/CaptureGantt';
 import type { Brief } from '@/lib/capture-brief';
 import { QuickAdd, ReadinessEditor, newEditId, type EditResult } from '@/components/enterprise/CaptureEdit';
 import { CaptureKpi } from '@/components/enterprise/CaptureKpi';
+import { CaptureBrief } from '@/components/enterprise/CaptureBrief';
 import type { CaptureKpi as Kpi } from '@/lib/capture-kpi';
 
 const fmt = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.slice(0, 4) === '2026' ? undefined : 'numeric', timeZone: 'UTC' });
@@ -103,7 +104,12 @@ export function CaptureRoom({ present }: { present: boolean }) {
           <button type="button" className="ce-x" aria-label="Dismiss" onClick={() => setFlash(null)}>×</button>
         </div>
       ) : null}
-      {c.brief ? (
+      {c.brief?.cards ? (
+        <CaptureBrief brief={c.brief} date={fmt(c.brief.date)} busy={busy} edit={edit}
+          decided={(id) => c.decisions?.[id]?.d}
+          openOpp={(id) => { const o = [...c.bids, ...c.opportunities, ...c.live].find((x) => x.id === id); if (o) setSel({ kind: 'o', item: o }); return !!o; }}
+          openItem={(id) => { const r = c.readiness.find((x) => x.id === id); if (r) setSel({ kind: 'r', item: r }); return !!r; }} />
+      ) : c.brief ? (
         <section className="fg-instrument ce-brief" data-helix-item="Capture · today's brief" data-helix-facts={`${c.brief.headline}. ${c.brief.sections.filter((x) => x.items.length).map((x) => `${x.title}: ${x.items.join('; ')}`).join('. ')}`}>
           <header><span className="fg-label">Today · {fmt(c.brief.date)}</span><span className="fg-label">{c.brief.headline}</span></header>
           <div className="ce-brief-grid">{c.brief.sections.filter((x) => x.items.length).map((x) => (

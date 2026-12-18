@@ -7,6 +7,7 @@
 // presentation snapshots.
 import type { FeedItem, MissionState, MOrder, MProject } from '@/lib/mission';
 import { laneBriefLines } from '@/lib/lanes';
+import { rfpBriefLines } from '@/lib/rfps';
 
 export type DeptId = 'direction' | 'engineering' | 'rnd' | 'production' | 'datacenter' | 'quality' | 'delivery';
 export type Dept = {
@@ -156,6 +157,7 @@ export function brainBriefLines(m: MissionState | null, swis: { generated_at: st
   const needs = m.scoring?.needs ?? [];
   if (needs.length) lines.push(`- ${needs.length} item${needs.length > 1 ? 's' : ''} need${needs.length > 1 ? '' : 's'} your score: ${needs.map((x) => x.title).join('; ')}. They play in the Sound Suite (/console/enterprise/sound, "Needs scoring" at the top); blind letters stay sealed until the operator submits scores there. Never state a score or which letter is which: you do not know them.`);
   lines.push(...laneBriefLines(m.lanes, now));
+  lines.push(...rfpBriefLines(m.rfps));
   const sovi = m.bridge?.sovi ?? [];
   if (sovi.length) lines.push(`- From Sovi (director, non-authorizing) via the bridge, newest first: ${sovi.slice(0, 6).map((x) => `${x.created_et} ${x.kind}: ${x.summary || x.title}`.slice(0, 180)).join(' | ')}.`);
   lines.push('- Delegation: you can open any Enterprise room and explain anything on it. You do not start work yourself: when asked to delegate, draft it with mc_draft_order (project, title, done-when, lane, budget); it stays a draft, never claimable, until the operator approves it (mc_approve_order). Never put an order in drafts (drafts are only messages to people). Claude Code picks up approved orders. To show the details of a department, open the page "Agent Universe · <name> department".');

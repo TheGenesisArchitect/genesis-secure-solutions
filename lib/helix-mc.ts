@@ -5,6 +5,7 @@ import 'server-only';
 import { get, list, put } from '@vercel/blob';
 import { loadMission, missionConfigured, type MissionState } from '@/lib/mission';
 import { laneView, matchLanes, sortLanes } from '@/lib/lanes';
+import { matchRfps, rfpView } from '@/lib/rfps';
 import { loadRegistry } from '@/lib/client-workspace-server';
 import { helixFiles } from '@/lib/asset-files';
 import { captureConfirm, capturePropose, captureRead, captureUndo } from '@/lib/capture-server';
@@ -61,6 +62,15 @@ export async function mcRead(tool: string, args: Record<string, unknown>): Promi
     const hit = matchLanes(all, args.project);
     if (!hit.length) return { ok: false, error: `No lane called “${args.project}”.`, choices: all.map((l) => l.name) };
     return { ok: true, snapshot: `${age} min old (generated ${et(m.generated_at)})`, waiting_on_operator: hit.filter((l) => l.waiting_on_you).length, lanes: sortLanes(hit).map((l) => laneView(l)) };
+  }
+  if (tool === 'mc_rfp') {
+    const all = m.rfps ?? [];
+    if (!all.length) return { ok: false, error: 'The Reader hasn’t read any solicitations yet, so there are no checked facts to brief from.' };
+    if (!String(args.opportunity ?? '').trim()) return { ok: true, snapshot: `${age} min old`, read: all.map((r) => ({ solicitation: r.name, buyer: r.buyer, facts: r.facts.length, flags: r.flags.length, problem: r.problem ?? undefined })) };
+    const hit = matchRfps(all, args.opportunity);
+    if (!hit.length) return { ok: false, error: `The Reader hasn’t read anything matching “${args.opportunity}”. Offer to send it to the Reader (a draft order).`, choices: all.map((r) => r.name) };
+    if (hit.length > 1) return { ok: false, error: 'More than one solicitation matches. Which one?', choices: hit.map((r) => r.name) };
+    return { ok: true, snapshot: `${age} min old (generated ${et(m.generated_at)})`, ...rfpView(hit[0], { find: args.find, group: args.group }) };
   }
   if (tool === 'mc_waiting') {
     return { ok: true, snapshot: `${age} min old`, open_asks: m.journal?.open_asks.map((a) => ({ key: a.key, project: a.project, ask: a.title, order: a.order, since: et(a.at) })) ?? [],
@@ -139,7 +149,7 @@ export async function runMc(tool: string, args: Record<string, unknown>, who: Mc
   if (tool === 'mc_capture_status') return captureRead(args);
   if (tool === 'mc_capture') return capturePropose(args, who);
   if ((tool === 'mc_confirm' || tool === 'mc_undo') && isCaptureToken(args.token)) return tool === 'mc_confirm' ? captureConfirm(String(args.token), who) : captureUndo(String(args.token), who);
-  if (tool === 'mc_status' || tool === 'mc_waiting' || tool === 'mc_files' || tool === 'mc_lanes') return mcRead(tool, args);
+  if (tool === 'mc_status' || tool === 'mc_waiting' || tool === 'mc_files' || tool === 'mc_lanes' || tool === 'mc_rfp') return mcRead(tool, args);
   if (tool === 'mc_confirm') return mcConfirm(String(args.token ?? ''), who);
   if (tool === 'mc_undo') return mcUndo(String(args.token ?? ''), who);
   return mcPropose(tool, args, who);

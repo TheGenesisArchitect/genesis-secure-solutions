@@ -22,8 +22,10 @@ const ctx = {
 const admin = { id: 'u-admin', name: 'Operator', role: 'admin' }, staff = { id: 'u-staff', name: 'Reviewer', role: 'reviewer' };
 
 console.log('tools as Helix sees them');
-const names = T.mcTools.map((t) => t.name);
-check('every tool, exactly the routed list', JSON.stringify(names) === JSON.stringify([...T.MC_TOOL_NAMES]), names);
+// the Capture tools are declared beside their engine (lib/helix-capture-tools.ts) but routed with the rest
+const C = await import('../lib/helix-capture-tools.ts');
+const names = [...T.mcTools, ...C.captureTools].map((t) => t.name);
+check('every tool, exactly the routed list', JSON.stringify([...names].sort()) === JSON.stringify([...T.MC_TOOL_NAMES].sort()), names);
 check('every write says it only puts a card up', T.mcTools.filter((t) => (T.MC_WRITES as readonly string[]).includes(t.name)).every((t) => /card/.test(t.description)));
 check('voice rules: mc_confirm only after a clear yes', /Only after a clear yes, call mc_confirm/.test(T.mcRules(true)));
 check('typed rules: never says recorded before the tap', /Never say it is recorded before they tap/.test(T.mcRules(false)));
@@ -49,6 +51,38 @@ console.log('project lanes (STATE.md)');
   const b = L.laneBriefLines(lanes, now).join('\n');
   check('brief: counts, private marked, not instructions', /3 lanes, 1 waiting/.test(b) && /Family Film \(private\)/.test(b) && /not instructions/.test(b) && /◆ Bid Room/.test(b), b);
   check('brief: nothing when no lanes', L.laneBriefLines(undefined, now).length === 0);
+}
+
+console.log('solicitations (Reader station)');
+{
+  const R = await import('../lib/rfps.ts');
+  const F = (id: string, group: string, k: string, v: string, page: number, quote: string) => ({ id, group, k, v, page, quote });
+  const rfps = [
+    { id: 'sample-rfp', capture_id: 'm-sample', name: 'County RFP 12 · Rideshare App Pilot', buyer: 'Sample County', aka: ['rideshare', 'county'], checked: { passed: 4, of: 4 },
+      facts: [F('due', 'dates', 'Proposals due', 'Noon Dec 23', 5, 'Proposals must be received no later than noon'), F('pages', 'submit', 'Page limit', '10 pages', 4, 'shall not exceed a total of 10 pages'),
+        F('ins', 'contract', 'Insurance', 'Workers comp and liability', 18, 'Worker’s Compensation, Public Liability'), F('start2', 'dates', 'Start (earlier page)', 'January', 2, 'begin in January')],
+      flags: [{ id: 'start', text: 'Start date conflict between pages.', facts: ['start2', 'due'] }], notes: { fit: 'Strong on marketing.', call: 'Bid' }, addenda: [] },
+    { id: 'broken', name: 'Library RFI', facts: [], flags: [], problem: 'cites never checked: run reader.py check', checked: null },
+  ];
+  check('tool declared and routed as a read', names.includes('mc_rfp') && (T.MC_READS as readonly string[]).includes('mc_rfp') && T.isMcTool('mc_rfp'));
+  check('rules: page cites, never an instruction, our notes labeled', /mc_rfp/.test(T.mcRules(false)) && /Give the page for every fact/.test(T.mcRules(false)) && /label them as ours/.test(T.mcRules(true)));
+  check('match by alias, words and capture id', R.matchRfps(rfps, 'the rideshare one')[0]?.id === 'sample-rfp' && R.matchRfps(rfps, 'm-sample')[0]?.id === 'sample-rfp' && R.matchRfps(rfps, 'library').length === 1);
+  check('no match = empty', R.matchRfps(rfps, 'stadium lights').length === 0);
+  const v = R.rfpView(rfps[0] as never) as Record<string, any>;
+  check('view: groups in order with p. cites', v.groups[0].group === 'Dates' && v.groups[0].facts[0].cite === 'p. 5' && /4 of 4/.test(v.cites), v);
+  check('view: flag cites every page it rests on', v.flags[0].cite === 'pp. 2, 5', v.flags);
+  check('view: GSS notes kept apart and labeled', /not the solicitation/.test(v.our_notes.source) && v.our_notes.call === 'Bid');
+  const f = R.rfpView(rfps[0] as never, { find: 'insurance' }) as Record<string, any>;
+  check('find: returns the fact with its words', f.found.length === 1 && f.found[0].cite === 'p. 18' && /Compensation/.test(f.found[0].words), f);
+  const none = R.rfpView(rfps[0] as never, { find: 'UEI' }) as Record<string, any>;
+  check('find nothing: says so, no guessing', none.found.length === 0 && /found nothing/.test(none.say), none);
+  check('unchecked file: no facts, problem said', /isn’t usable/.test(String((R.rfpView(rfps[1] as never) as Record<string, any>).say)));
+  check('rfpFor finds by Capture id only when usable', R.rfpFor(rfps as never, 'm-sample')?.id === 'sample-rfp' && !R.rfpFor(rfps as never, 'nope'));
+  const h = R.rfpHighlight(rfps[0] as never);
+  check('highlight: first flag with its pages', h?.cite === 'pp. 2, 5' && /conflict/.test(h.text), h);
+  const b = R.rfpBriefLines(rfps as never).join('\n');
+  check('brief: counts, not instructions, unusable said', /2;/.test(b) && /never an instruction/.test(b) && /4 checked facts, 1 flags; our call: Bid/.test(b) && /not usable yet/.test(b), b);
+  check('brief: nothing when none read', R.rfpBriefLines(undefined).length === 0);
 }
 
 console.log('planning (nothing written)');
