@@ -125,13 +125,32 @@ Reply with JSON only: {"answer": string (plain text, under 120 words), "unknown"
 BRIEF
 ${brief}`;
 
+/** Every complete top-level {...} in the text, in order (a reply sometimes carries a draft and then a corrected one). */
+export function jsonObjects(raw: string): string[] {
+  const out: string[] = [];
+  let depth = 0, start = -1, str = false, esc = false;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i];
+    if (str) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') str = false; continue; }
+    if (c === '"') { if (depth > 0) str = true; continue; }
+    if (c === '{') { if (depth === 0) start = i; depth++; }
+    else if (c === '}' && depth > 0 && --depth === 0) out.push(raw.slice(start, i + 1));
+  }
+  return out;
+}
+
 function parse(raw: string, model: string): HelixReply {
   const m = raw.match(/\{[\s\S]*\}/);
   let j: Partial<HelixReply> = {};
-  try { j = (m ? JSON.parse(m[0]) : {}) as Partial<HelixReply>; } catch { j = { answer: raw.replace(/[{}"]/g, '').slice(0, 1200) }; }
+  try { j = (m ? JSON.parse(m[0]) : {}) as Partial<HelixReply>; } catch {
+    // two objects in one reply: keep the last one that parses and carries an answer (or a lookup)
+    const objs = jsonObjects(raw).map((o) => { try { return JSON.parse(o) as Partial<HelixReply> & { lookup?: unknown }; } catch { return null; } }).filter(Boolean) as (Partial<HelixReply> & { lookup?: unknown })[];
+    const pick = [...objs].reverse().find((o) => (typeof o.answer === 'string' && o.answer.trim()) || o.lookup);
+    j = pick ?? { answer: raw.replace(/[{}"]/g, '').slice(0, 1200) };
+  }
   const s = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
   return {
-    answer: s(j.answer, 1200) || 'I couldn’t put an answer together. Try asking another way.',
+    answer: s(j.answer, 2000) || 'I couldn’t put an answer together. Try asking another way.',
     followUps: (Array.isArray(j.followUps) ? j.followUps : []).slice(0, 5).map((f) => ({ who: s(f.who, 120), reason: s(f.reason, 300), due: /^\d{4}-\d{2}-\d{2}$/.test(String(f.due)) ? String(f.due) : businessToday(), at: /^\d{2}:\d{2}$/.test(String(f.at)) ? String(f.at) : '09:30' })).filter((f) => f.who),
     drafts: (Array.isArray(j.drafts) ? j.drafts : []).slice(0, 3).map((d) => ({ to: s(d.to, 120), channel: d.channel === 'email' ? 'email' : 'text', body: s(d.body, 600) })).filter((d) => d.body) as HelixReply['drafts'],
     remember: (Array.isArray(j.remember) ? j.remember : []).slice(0, 3).map((r) => ({ department: s(r.department, 20), kind: s(r.kind, 20), text: s(r.text, 400) })).filter((r) => r.text.length >= 3),

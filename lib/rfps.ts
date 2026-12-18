@@ -63,14 +63,18 @@ export function rfpView(r: RfpFacts, opts: { find?: unknown; group?: unknown } =
     return { ...head, searched: String(opts.find), found: hit.map(line), say: hit.length ? undefined : `The Reader found nothing about “${String(opts.find)}” in ${r.name}. Say that plainly; don’t guess.` };
   }
   const g = clean(opts.group);
-  const groups = GROUPS.filter(([id, label]) => !g || id === g || clean(label).includes(g))
-    .map(([id, label]) => ({ group: label, facts: r.facts.filter((f) => f.group === id).map(line) })).filter((x) => x.facts.length);
   const byId = new Map(r.facts.map((f) => [f.id, f]));
+  // the whole brief stays compact (one line per fact with its page; the exact words come with find or group) and puts
+  // the flags and our notes first, so a size limit downstream never drops the parts that matter most
+  const full = !!g;
+  const groups = GROUPS.filter(([id, label]) => !g || id === g || clean(label).includes(g))
+    .map(([id, label]) => ({ group: label, facts: r.facts.filter((f) => f.group === id).map((f) => (full ? line(f) : `${f.k}: ${f.v} (p. ${f.page})`)) })).filter((x) => x.facts.length);
   return {
-    ...head, groups,
-    flags: r.flags.map((x) => ({ flag: x.text, cite: cite(x.facts.map((i) => byId.get(i)?.page ?? 0).filter(Boolean)) })),
+    ...head,
+    flags: r.flags.map((x) => `${x.text} (${cite(x.facts.map((i) => byId.get(i)?.page ?? 0).filter(Boolean))})`),
     our_notes: r.notes ? { source: r.notes.source ?? 'GSS notes, not the solicitation', fit: r.notes.fit, call: r.notes.call, what_we_would_build: r.notes.build } : undefined,
     addenda: r.addenda?.length ? r.addenda : 'none read yet',
+    groups,
   };
 }
 
