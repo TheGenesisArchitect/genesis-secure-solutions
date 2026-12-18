@@ -76,7 +76,9 @@ export function liveSetupWith(system: string, tools: unknown[], voice?: string) 
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: pickVoice(voice) } } }, temperature: 0.7 },
     systemInstruction: { parts: [{ text: system }] },
     tools,
-    realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 80, silenceDurationMs: 450 } },
+    // Turn-taking tuned for real rooms (doors, traffic, music): a sound must last ~300 ms at speech level before it counts as
+    // the person starting to talk, and Helix waits ~0.9 s of quiet before answering, so a pause to think isn't cut off.
+    realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_LOW', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 300, silenceDurationMs: 900 } },
     inputAudioTranscription: {},
     outputAudioTranscription: {},
   };

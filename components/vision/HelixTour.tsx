@@ -19,7 +19,10 @@ const PATH: Record<string, string> = { map: '/vision', helix: '/vision/briefing'
 const toPath = (slug: string) => PATH[slug] ?? `/vision/${slug}`;
 const toSlug = (path: string) => (path === '/vision' ? 'map' : path === '/vision/briefing' ? 'helix' : path.replace('/vision/', '').split('/')[0]);
 const KIND_LABEL: Record<string, string> = { idea: 'Idea', action_item: 'Action item', question: 'Question', risk: 'Risk' };
-const BARGE_IN = 0.08;
+// Local barge-in (stop Helix's audio before the server notices): sustained speech-level energy, not a peak. ~360 ms of
+// it (9 chunks of 40 ms) means a person talking; a door slam, a muffler pop or a cough is far shorter.
+const BARGE_RMS = 0.035;
+const BARGE_CHUNKS = 9;
 const b64 = (buf: ArrayBuffer) => { let s = ''; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 
 /** `context`: the vision tour (default), the Studio, or Ask Helix on the Enterprise console or an agency dashboard
@@ -93,7 +96,8 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
 
   const ws = useRef<WebSocket | null>(null);
   const session = useRef<{ id: string; started: number; max: number } | null>(null);
-  const diag = useRef({ msgs: 0, audio: 0, live: false, code: 0, reason: '', error: '', mic: false });
+  const diag = useRef({ msgs: 0, audio: 0, live: false, code: 0, reason: '', error: '', mic: false, local_stops: 0, word_stops: 0, server_interrupts: 0, empty_interrupts: 0 });
+  const cutTurn = useRef(false);
   const micCtx = useRef<AudioContext | null>(null);
   const micStream = useRef<MediaStream | null>(null);
   const outCtx = useRef<AudioContext | null>(null);
@@ -392,12 +396,19 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
     }
     const sc = m.serverContent;
     if (sc) {
-      if (sc.interrupted) { stopPlayback(); }
+      if (sc.interrupted) { diag.current.server_interrupts++; cutTurn.current = true; stopPlayback(); }
       for (const p of sc.modelTurn?.parts ?? []) if (p.inlineData?.data) play(p.inlineData.data, p.inlineData.mimeType ?? 'audio/pcm;rate=24000');
       if (sc.outputTranscription?.text) { turnText.current += sc.outputTranscription.text; setCaption(turnText.current); }
-      if (sc.inputTranscription?.text) { heardText.current += sc.inputTranscription.text; setHeard(heardText.current); lastSpoke.current = Date.now(); }
+      if (sc.inputTranscription?.text) {
+        heardText.current += sc.inputTranscription.text; setHeard(heardText.current); lastSpoke.current = Date.now();
+        // real words while Helix is talking: the person is interrupting, stop at once
+        if (speakingRef.current && /[a-z]{2}/i.test(heardText.current)) { diag.current.word_stops++; stopPlayback(); }
+      }
       if (sc.turnComplete) {
         const said = turnText.current.trim(), you = heardText.current.trim();
+        // an interruption with no words heard was noise (the number to watch when tuning)
+        if (cutTurn.current && !you) diag.current.empty_interrupts++;
+        cutTurn.current = false;
         setLines((l) => [...l, ...(you ? [{ who: 'you' as const, text: you }] : []), ...(said ? [{ who: 'helix' as const, text: said }] : [])].slice(-40));
         // Ask Helix: a spoken exchange joins the person's thread (only when they actually spoke, never the greeting).
         if (ask && you && !presenting.current) thread.saveVoice?.([{ role: 'user', text: you }, ...(said ? [{ role: 'helix' as const, text: said }] : [])], pageRef.current);
@@ -434,8 +445,8 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
           // The mic always streams (the browser's echo cancellation removes Helix's own voice), so the Live API
           // hears an interruption from its first syllable. Locally, sustained speech while Helix talks (~120 ms)
           // silences the queued audio at once instead of waiting for the server to notice.
-          if (speakingRef.current && e.data.level >= BARGE_IN) {
-            if (++loud.current >= 3) { loud.current = 0; stopPlayback(); }
+          if (speakingRef.current && (e.data.rms ?? 0) >= BARGE_RMS) {
+            if (++loud.current >= BARGE_CHUNKS) { loud.current = 0; diag.current.local_stops++; stopPlayback(); }
           } else loud.current = 0;
           send({ realtimeInput: { audio: { data: b64(e.data.pcm), mimeType: 'audio/pcm;rate=16000' } } });
         };
@@ -449,7 +460,7 @@ export function HelixTour({ context = 'tour', floating = true, focus, slug, open
       const s = await r.json();
       if (!r.ok) throw new Error(s.error ?? 'Helix could not start.');
       session.current = { id: s.sessionId, started: Date.now(), max: s.maxSeconds };
-      diag.current = { msgs: 0, audio: 0, live: false, code: 0, reason: '', error: '', mic: micOnRef.current };
+      diag.current = { msgs: 0, audio: 0, live: false, code: 0, reason: '', error: '', mic: micOnRef.current, local_stops: 0, word_stops: 0, server_interrupts: 0, empty_interrupts: 0 };
       tokens.current = 0;
       setStaff(Boolean(s.staff));
       setVoice(s.voice ?? '');

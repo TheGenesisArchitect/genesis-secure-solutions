@@ -78,7 +78,8 @@ function NoteCard({ n, live, projects, reload, flash, setFlash }: { n: NoteRow; 
   const [lane, setLane] = useState<string>(draft.lane);
   const [card, setCard] = useState<Card>(null);
   const src = n.chapter ? SOURCE[n.chapter] : undefined;
-  const old = ageDays(n.created_at) >= STALE_DAYS && !['done', 'dismissed'].includes(n.status);
+  // "untouched" only while nobody has moved it (not started, not sent to an agent)
+  const old = ageDays(n.created_at) >= STALE_DAYS && ['new', 'drafted', 'failed'].includes(n.status) && !w?.order;
 
   const post = async (body: Record<string, unknown>) => {
     setBusy(true); setMsg(null);
