@@ -160,10 +160,16 @@ ${question}` : question;
     try {
       const r = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST', headers: { 'x-api-key': anthropic, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, signal: AbortSignal.timeout(40_000),
-        body: JSON.stringify({ model, max_tokens: 1100, system: system(brief), messages: turns.map((t) => ({ role: t.role === 'helix' ? 'assistant' : 'user', content: t.text })) }),
+        // Current models think by default and thinking counts against max_tokens: a tight cap could be spent on thinking
+        // alone and return no text (an empty answer). Low effort keeps replies quick; the cap leaves room for the JSON.
+        body: JSON.stringify({ model, max_tokens: 6000, output_config: { effort: 'low' }, system: system(brief), messages: turns.map((t) => ({ role: t.role === 'helix' ? 'assistant' : 'user', content: t.text })) }),
       });
-      const j = (await r.json().catch(() => ({}))) as { content?: { type: string; text?: string }[]; error?: { message?: string } };
-      if (r.ok) return parse((j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join(''), model);
+      const j = (await r.json().catch(() => ({}))) as { content?: { type: string; text?: string }[]; stop_reason?: string; error?: { message?: string } };
+      if (r.ok) {
+        const text = (j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
+        if (!text.trim() || j.stop_reason !== 'end_turn') console.error(`[helix] Claude stop_reason ${j.stop_reason}, ${text.length} chars of text`);
+        return parse(text, model);
+      }
       console.error(`[helix] Claude failed: ${j.error?.message ?? r.status}`);
     } catch (e) {
       console.error(`[helix] Claude unreachable: ${e instanceof Error ? e.message : e}`);
