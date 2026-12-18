@@ -4,6 +4,7 @@
 import 'server-only';
 import { get, list, put } from '@vercel/blob';
 import { loadMission, missionConfigured, type MissionState } from '@/lib/mission';
+import { laneView, matchLanes, sortLanes } from '@/lib/lanes';
 import { loadRegistry } from '@/lib/client-workspace-server';
 import { helixFiles } from '@/lib/asset-files';
 import { captureConfirm, capturePropose, captureRead, captureUndo } from '@/lib/capture-server';
@@ -53,6 +54,13 @@ export async function mcRead(tool: string, args: Record<string, unknown>): Promi
     const prod = reg?.productions[p.slug];
     if (!prod) return { ok: false, error: `${p.title} has no asset + tool registry record yet, so where its files live is not on record.` };
     return { ok: true, registry_as_of: et(reg?.generated_at), ...helixFiles(prod, p.title, args.asset ? String(args.asset) : null) };
+  }
+  if (tool === 'mc_lanes') {
+    const all = m.lanes ?? [];
+    if (!all.length) return { ok: false, error: 'No project lanes are on record yet (no STATE.md files have been published).' };
+    const hit = matchLanes(all, args.project);
+    if (!hit.length) return { ok: false, error: `No lane called “${args.project}”.`, choices: all.map((l) => l.name) };
+    return { ok: true, snapshot: `${age} min old (generated ${et(m.generated_at)})`, waiting_on_operator: hit.filter((l) => l.waiting_on_you).length, lanes: sortLanes(hit).map((l) => laneView(l)) };
   }
   if (tool === 'mc_waiting') {
     return { ok: true, snapshot: `${age} min old`, open_asks: m.journal?.open_asks.map((a) => ({ key: a.key, project: a.project, ask: a.title, order: a.order, since: et(a.at) })) ?? [],
@@ -131,7 +139,7 @@ export async function runMc(tool: string, args: Record<string, unknown>, who: Mc
   if (tool === 'mc_capture_status') return captureRead(args);
   if (tool === 'mc_capture') return capturePropose(args, who);
   if ((tool === 'mc_confirm' || tool === 'mc_undo') && isCaptureToken(args.token)) return tool === 'mc_confirm' ? captureConfirm(String(args.token), who) : captureUndo(String(args.token), who);
-  if (tool === 'mc_status' || tool === 'mc_waiting' || tool === 'mc_files') return mcRead(tool, args);
+  if (tool === 'mc_status' || tool === 'mc_waiting' || tool === 'mc_files' || tool === 'mc_lanes') return mcRead(tool, args);
   if (tool === 'mc_confirm') return mcConfirm(String(args.token ?? ''), who);
   if (tool === 'mc_undo') return mcUndo(String(args.token ?? ''), who);
   return mcPropose(tool, args, who);

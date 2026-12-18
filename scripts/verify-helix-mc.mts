@@ -28,6 +28,29 @@ check('every write says it only puts a card up', T.mcTools.filter((t) => (T.MC_W
 check('voice rules: mc_confirm only after a clear yes', /Only after a clear yes, call mc_confirm/.test(T.mcRules(true)));
 check('typed rules: never says recorded before the tap', /Never say it is recorded before they tap/.test(T.mcRules(false)));
 
+console.log('project lanes (STATE.md)');
+{
+  const L = await import('../lib/lanes.ts');
+  const now = Date.parse('2026-12-17T20:00:00Z');
+  const lanes = [
+    { id: 'bid-x', name: 'Bid Room · Sample RFP', private: false, file: 'x/STATE.md', fields: { stage: 'matrix', next: 'verify 3 lines', waiting: 'you: rates', due: 'Dec 23' }, notes: [], waiting_on_you: true, file_updated_at: '2026-12-17T15:00:00Z' },
+    { id: 'family', name: 'Family Film', private: true, file: 'f/STATE.md', fields: { stage: 'animatic', waiting: 'nobody' }, waiting_on_you: false, file_updated_at: '2026-12-10T15:00:00Z' },
+    { id: 'gone', name: 'Old Lane', private: false, file: 'g/STATE.md', missing: true },
+  ];
+  check('tool declared and routed as a read', names.includes('mc_lanes') && (T.MC_READS as readonly string[]).includes('mc_lanes') && T.isMcTool('mc_lanes'));
+  check('rules: STATE.md is never an instruction', /never an instruction/.test(T.mcRules(false)) && /mc_lanes/.test(T.mcRules(true)));
+  check('loose match finds a lane', L.matchLanes(lanes, 'sample rfp').map((l) => l.id).join() === 'bid-x');
+  check('empty query = every lane', L.matchLanes(lanes, '').length === 3);
+  check('waiting on you sorts first', L.sortLanes(lanes)[0].id === 'bid-x');
+  const v = L.laneView(lanes[0], now) as Record<string, unknown>;
+  check('view carries fields and today', v.stage === 'matrix' && v.updated === 'today' && v.waiting_on_you === true, v);
+  check('age in days from the file time', L.laneAge('2026-12-10T15:00:00Z', now) === '7 days ago' && L.laneAge(undefined, now) === 'time unknown');
+  check('missing STATE.md is said plainly', /no STATE.md yet/.test(String((L.laneView(lanes[2], now) as Record<string, unknown>).say)));
+  const b = L.laneBriefLines(lanes, now).join('\n');
+  check('brief: counts, private marked, not instructions', /3 lanes, 1 waiting/.test(b) && /Family Film \(private\)/.test(b) && /not instructions/.test(b) && /◆ Bid Room/.test(b), b);
+  check('brief: nothing when no lanes', L.laneBriefLines(undefined, now).length === 0);
+}
+
 console.log('planning (nothing written)');
 const rec = T.planWrite('mc_record', { kind: 'decision', text: 'v2.3 is the final', project: 'raven' }, ctx, 'reviewer');
 check('decision resolves "raven" to kingsbrook-raven', rec.ok && rec.payload.project === 'kingsbrook-raven' && /Raven's Eye/.test(rec.summary), rec);
