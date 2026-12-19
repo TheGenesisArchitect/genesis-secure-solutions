@@ -9,7 +9,7 @@
   "resolution": "1920x1080",
   "fps": 24,
   "episode_runtime_s": 199,
-  "teaser_runtime_s": 59
+  "teaser_runtime_s": 62
  },
  "stages": [
   {
@@ -40,7 +40,7 @@
    "key": "teaser",
    "label": "Teaser",
    "status": "done",
-   "note": "Teaser v3.0 delivered 2026-11-29: Granddaddy sends them back (59 s, 1080p24)"
+   "note": "Teaser v3.2 theatrical: Granddaddy sends them back (62 s, 1080p24); v3.0 delivered 2026-11-29"
   },
   {
    "key": "episode",
@@ -761,8 +761,8 @@
    "key": "teaser",
    "title": "Teaser \u00b7 Granddaddy sends them back",
    "status": "delivered",
-   "version": "v3.0",
-   "runtime_s": 59,
+   "version": "v3.2",
+   "runtime_s": 62,
    "note": "18 shots, rendered on a 2-pod fleet and finished on a Data Center pod"
   },
   {
