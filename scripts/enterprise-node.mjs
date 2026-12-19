@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// Enterprise node client (GEN-LOCAL-CORE-20261219, DEV ONLY). Zero dependencies, Node >= 22. The same file runs on both
+// machines; who it is comes from its token, never from a flag. It only connects OUT (HTTPS), opens no port, and runs only
+// the diagnostic kinds below (its own allowlist, checked again here after the server's).
+//
+//   env: NODE_API     https://<preview deployment>/api/enterprise/nodes
+//        NODE_TOKEN   this machine's own token (or NODE_TOKEN_FILE, default ~/.genovus/secrets/enterprise_node_token)
+//        NODE_BYPASS  optional: Vercel protection-bypass secret for preview deployments (x-vercel-protection-bypass)
+//   node scripts/enterprise-node.mjs register | heartbeat | list
+//   node scripts/enterprise-node.mjs submit <kind> ['<json input>'] [--depends tkA,tkB] [--timeout N]
+//   node scripts/enterprise-node.mjs cancel <taskId>
+//   node scripts/enterprise-node.mjs work [--once] [--max-min N]    heartbeat + claim + run + report
+//   NODE_INJECT_CRASH_AFTER=<step>  test only: exit hard after that diag.cpu checkpoint (self-healing proof)
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { homedir, cpus, totalmem, platform, release } from 'node:os';
+import { join } from 'node:path';
+
+const VERSION = 'enterprise-node/0.1';
+const API = process.env.NODE_API;
+const TOKEN = (process.env.NODE_TOKEN || readTokenFile()).trim();
+// https only; plain http is accepted for loopback alone (scripts/test-nodes-e2e.mts)
+if (!API || !/^(https:\/\/|http:\/\/127\.0\.0\.1:\d+\/)/.test(API)) die('NODE_API must be the https URL of /api/enterprise/nodes');
+if (TOKEN.length < 24) die('no node token (NODE_TOKEN or NODE_TOKEN_FILE)');
+
+function readTokenFile() {
+  try { return readFileSync(process.env.NODE_TOKEN_FILE || join(homedir(), '.genovus', 'secrets', 'enterprise_node_token'), 'utf8'); } catch { return ''; }
+}
+function die(msg) { console.error(`enterprise-node: ${msg}`); process.exit(2); }
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+async function call(body) {
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` };
+  if (process.env.NODE_BYPASS) headers['x-vercel-protection-bypass'] = process.env.NODE_BYPASS;
+  for (let i = 0; ; i++) {
+    try {
+      const r = await fetch(API, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
+      const text = await r.text();
+      let json; try { json = JSON.parse(text); } catch { json = { error: `non-JSON ${r.status}: ${text.slice(0, 120)}` }; }
+      return { status: r.status, ...json };
+    } catch (e) {
+      if (i >= 3) return { status: 0, error: `network: ${e.message}` };   // bounded retry, then report
+      await new Promise((ok) => setTimeout(ok, 1000 * 2 ** i));
+    }
+  }
+}
+
+function caps() {
+  let gpu = null;
+  try {
+    const [name, mem] = execFileSync('nvidia-smi', ['--query-gpu=name,memory.total', '--format=csv,noheader,nounits'], { encoding: 'utf8', timeout: 15_000 })
+      .split('\n')[0].split(',').map((s) => s.trim());
+    if (name && Number(mem) > 0) gpu = { name, vramMb: Number(mem) };
+  } catch { /* no NVIDIA GPU / driver: gpu stays null */ }
+  return { os: `${platform()} ${release()}`, cpuThreads: cpus().length, ramMb: Math.round(totalmem() / 2 ** 20), gpu, client: VERSION };
+}
+
+// ---------------------------------------------------------------- the local allowlist (default deny)
+const RUNNERS = {
+  async echo(input) { return { echo: input ?? null }; },
+
+  /** CPU proof: N chained SHA-256 rounds of 200k hashes each, a checkpoint after every round (resume = continue the chain). */
+  async 'diag.cpu'(input, ctx) {
+    const steps = Math.min(Math.max(Number(input?.steps) || 4, 1), 20);
+    let { done = 0, acc = 'genovus' } = ctx.checkpoint ?? {};
+    const t0 = performance.now();
+    for (let s = done; s < steps; s++) {
+      for (let i = 0; i < 200_000; i++) acc = createHash('sha256').update(acc).digest('hex');
+      done = s + 1;
+      await ctx.beat({ done, acc });
+      if (Number(process.env.NODE_INJECT_CRASH_AFTER) === done && ctx.attempt === 1) { log(`INJECTED CRASH after step ${done} (test)`); process.exit(3); }
+    }
+    return { steps, digest: acc, resumedFrom: ctx.checkpoint?.done ?? 0, msThisAttempt: Math.round(performance.now() - t0), cpuThreads: cpus().length };
+  },
+
+  /** GPU proof (read-only): what nvidia-smi measures, sampled 5 times over ~4 s. No CUDA work, no downloads. */
+  async 'diag.gpu'(_input, ctx) {
+    const q = 'name,driver_version,memory.total,memory.used,utilization.gpu,temperature.gpu,power.draw,power.limit,compute_cap';
+    const samples = [];
+    for (let i = 0; i < 5; i++) {
+      const line = execFileSync('nvidia-smi', [`--query-gpu=${q}`, '--format=csv,noheader,nounits'], { encoding: 'utf8', timeout: 15_000 }).split('\n')[0];
+      const v = line.split(',').map((s) => s.trim());
+      samples.push({ at: new Date().toISOString(), memUsedMb: +v[3], utilPct: +v[4], tempC: +v[5], powerW: +v[6] });
+      await ctx.beat({ samples: samples.length });
+      if (i < 4) await new Promise((ok) => setTimeout(ok, 1000));
+      if (i === 0) Object.assign(ctx.static, { name: v[0], driver: v[1], vramMb: +v[2], powerLimitW: +v[7], computeCap: v[8] });
+    }
+    return { gpu: ctx.static, samples, note: 'telemetry only; no CUDA workload was run' };
+  },
+};
+
+// ---------------------------------------------------------------- commands
+const [cmd, ...args] = process.argv.slice(2);
+const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const show = (x) => console.log(JSON.stringify(x, null, 2));
+
+if (cmd === 'register') show(await call({ action: 'register', caps: caps() }));
+else if (cmd === 'heartbeat') show(await call({ action: 'heartbeat' }));
+else if (cmd === 'list') show(await call({ action: 'list' }));
+else if (cmd === 'cancel') show(await call({ action: 'cancel', taskId: args[0] }));
+else if (cmd === 'submit') {
+  const input = args[1] && !args[1].startsWith('--') ? JSON.parse(args[1]) : undefined;
+  const depends = flag('--depends')?.split(',').filter(Boolean);
+  const timeoutMin = flag('--timeout') ? Number(flag('--timeout')) : undefined;
+  show(await call({ action: 'submit', kind: args[0], input, depends, timeoutMin }));
+} else if (cmd === 'work') await work();
+else die('usage: register | heartbeat | list | submit <kind> [json] | cancel <taskId> | work [--once] [--max-min N]');
+
+async function work() {
+  const once = args.includes('--once');
+  const until = Date.now() + Number(flag('--max-min') || 60) * 60_000;   // never an unbounded background process
+  const reg = await call({ action: 'register', caps: caps() });
+  if (reg.status !== 200) die(`register: ${reg.status} ${reg.error}`);
+  log(`registered as ${reg.node.id} (role ${reg.node.role}, may run ${reg.node.run.join(', ')})`);
+  let lastBeat = 0;
+  while (Date.now() < until) {
+    if (Date.now() - lastBeat > 20_000) { await call({ action: 'heartbeat' }); lastBeat = Date.now(); }
+    const c = await call({ action: 'claim' });
+    if (c.status !== 200) { log(`claim: ${c.status} ${c.error}`); await sleep(10_000); continue; }
+    if (!c.claimed) { if (once) { log('nothing to claim'); return; } await sleep(5_000); continue; }
+    const t = c.claimed;
+    log(`claimed ${t.taskId} ${t.kind} attempt ${t.attempt}${t.checkpoint ? ` (resuming from ${JSON.stringify(t.checkpoint).slice(0, 60)})` : ''}`);
+    const runner = Object.hasOwn(RUNNERS, t.kind) ? RUNNERS[t.kind] : null;
+    if (!runner) {   // the server should never hand this out; refuse anyway
+      show(await call({ action: 'fail', taskId: t.taskId, leaseId: t.leaseId, reason: `kind ${t.kind} is not in this node's local allowlist` }));
+      continue;
+    }
+    let stop = null;
+    const ctx = { attempt: t.attempt, checkpoint: t.checkpoint, static: {},
+      beat: async (checkpoint) => {
+        const b = await call({ action: 'beat', taskId: t.taskId, leaseId: t.leaseId, checkpoint });
+        if (b.status !== 200) { stop = b.error; throw new Error(`lease lost: ${b.error}`); }
+        lastBeat = Date.now();
+      } };
+    try {
+      const result = await runner(t.input, ctx);
+      const done = await call({ action: 'complete', taskId: t.taskId, leaseId: t.leaseId, result });
+      log(`completed ${t.taskId}: ${done.status}`, JSON.stringify(result).slice(0, 200));
+    } catch (e) {
+      if (stop) log(`stopped ${t.taskId}: ${stop}`);    // cancelled / timed out / reclaimed: the server already decided
+      else show(await call({ action: 'fail', taskId: t.taskId, leaseId: t.leaseId, reason: String(e.message || e), retryable: true }));
+    }
+    if (once) return;
+  }
+  log('max run time reached; exiting');
+}
+function sleep(ms) { return new Promise((ok) => setTimeout(ok, ms)); }
