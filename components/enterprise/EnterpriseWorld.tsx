@@ -84,9 +84,9 @@ const ago = (iso?: string | null, now = Date.now()) => {
 };
 const et = (iso?: string | null) => (iso ? new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) + ' ET' : '—');
 
-function Lamp({ state, small }: { state: SwisState | string; small?: boolean }) {
+function Lamp({ state, small, label }: { state: SwisState | string; small?: boolean; label?: string }) {
   const s = (STATE as Record<string, { label: string }>)[state] ?? { label: state };
-  return <span className={`fg-lamp ${small ? 'sm' : ''}`} data-s={state}><i aria-hidden />{s.label}</span>;
+  return <span className={`fg-lamp ${small ? 'sm' : ''}`} data-s={state}><i aria-hidden />{label ?? s.label}</span>;
 }
 
 export function EnterpriseWorld({ rooms, room, uid }: { rooms: Room[]; room: string; uid?: string }) {
@@ -493,7 +493,8 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
   );
 }
 
-// Both Genovus machines (staff only): online = a heartbeat in the last 12 min (nodes-core NODE_ALIVE_MS); live status
+// Both Genovus machines (staff only): online until 1.5 beats are missed, late until 3, then offline (60 s beats: 90 s /
+// 180 s; a machine on the old client keeps the 12-minute window); live status
 // comes with each heartbeat. Read live from the shared task list (lib/nodes-live.ts), falling back to the published
 // snapshot, so its source and age are shown and a failed read says so.
 const NODE_LABEL: Record<string, string> = { 'node:lenovo-genesisarch': 'Laptop · Lenovo', 'node:desktop-sovi': 'Desktop · Sovi' };
@@ -514,8 +515,8 @@ function MachinesPanel({ n, now }: { n: NonNullable<MissionState['nodes']>; now:
         ].filter(Boolean).join(' · ') : 'not joined yet';
         return (
           <div key={id} className="fg-line">
-            <Lamp state={!x ? 'planned' : x.online ? (s?.busyTask ? 'building' : 'operational') : 'stale'} small />
-            <div><b>{NODE_LABEL[id]}</b><span>{x ? `${x.online ? 'online' : 'offline'} · last heartbeat ${ago(x.lastBeat, now)} · ${facts}` : facts}</span></div>
+            {x?.health === 'late' ? <Lamp state="validating" label="Late" small /> : <Lamp state={!x ? 'planned' : x.online ? (s?.busyTask ? 'building' : 'operational') : 'stale'} small />}
+            <div><b>{NODE_LABEL[id]}</b><span>{x ? `${x.health ?? (x.online ? 'online' : 'offline')} · last heartbeat ${ago(x.lastBeat, now)} · ${facts}` : facts}</span></div>
           </div>
         );
       })}

@@ -2,18 +2,24 @@
 // status"). READ ONLY. Reads the two node records the shared task list keeps in Blob (enterprise-dev/nodes/nodes/*.json,
 // written by /api/enterprise/nodes on its preview branch) so a machine joining shows here within about a minute instead
 // of waiting for Mission Control's 10-minute snapshot. Production never serves or writes the nodes API: this file only
-// reads two known records by exact path (no list), behind a 30 s per-instance cache with conditional gets, so a Console
-// polling every few seconds costs at most two cheap Blob reads per instance per 30 s. Task counts and recent tasks stay
+// reads two known records by exact path (no list), behind a 15 s per-instance cache with conditional gets, so a Console
+// polling every few seconds costs at most two cheap Blob reads per instance per 15 s. Task counts and recent tasks stay
 // from the snapshot. Same sanitized fields as genovus-mission-control/nodes_blob.mjs (never task inputs or results).
 import { get } from '@vercel/blob';
 import type { MissionState, NodeStatus, NodesSnap } from '@/lib/mission';
 
 const NODE_IDS = ['node:desktop-sovi', 'node:lenovo-genesisarch'] as const;   // = NODES in lib/nodes-core.ts (enterprise-nodes)
-const ALIVE_MS = 12 * 60_000;                                                   // = NODE_ALIVE_MS (beats every 5 min)
-const TTL_MS = 30_000;
+const ALIVE_MS = 12 * 60_000;                                                   // = NODE_ALIVE_MS (legacy: no beatS)
+const TTL_MS = 15_000;
 const key = (id: string) => `enterprise-dev/nodes/nodes/${id.replace(/:/g, '_')}.json`;
 
-type Raw = { id: string; role: string; caps?: { gpu?: { name?: unknown; vramMb?: number } | null; cpuThreads?: number; ramMb?: number }; lastBeat: string; status?: NodeStatus | null; statusAt?: string | null };
+type Raw = { id: string; role: string; caps?: { gpu?: { name?: unknown; vramMb?: number } | null; cpuThreads?: number; ramMb?: number }; lastBeat: string; beatS?: number; status?: NodeStatus | null; statusAt?: string | null };
+/** = nodeHealth in lib/nodes-core.ts (enterprise-nodes): late after 1.5 missed beats, offline after 3; no beatS = legacy window */
+export function nodeHealth(n: { lastBeat: string; beatS?: number | null }, nowMs: number): 'online' | 'late' | 'offline' {
+  const age = nowMs - Date.parse(n.lastBeat);
+  if (!n.beatS) return age < ALIVE_MS ? 'online' : 'offline';
+  return age < n.beatS * 1500 ? 'online' : age < n.beatS * 3000 ? 'late' : 'offline';
+}
 const recs = new Map<string, { etag: string; rec: Raw }>();
 let cached: { at: number; nodes: Raw[] } | null = null;
 let inflight: Promise<Raw[] | null> | null = null;
@@ -50,7 +56,7 @@ export async function withLiveNodes(m: MissionState | null): Promise<MissionStat
       id: n.id, role: n.role,
       gpu: n.caps?.gpu ? { name: String(n.caps.gpu.name).slice(0, 80), vramMb: Number(n.caps.gpu.vramMb) || 0 } : null,
       cpuThreads: n.caps?.cpuThreads ?? null, ramMb: n.caps?.ramMb ?? null,
-      lastBeat: n.lastBeat, online: now - Date.parse(n.lastBeat) < ALIVE_MS,
+      lastBeat: n.lastBeat, beatS: n.beatS ?? null, health: nodeHealth(n, now), online: nodeHealth(n, now) !== 'offline',
       status: n.status ?? null, statusAt: n.statusAt ?? null,
     })).sort((a, b) => a.id.localeCompare(b.id)),
     tasks: snap?.tasks ?? { counts: {}, recent: [] },
@@ -60,4 +66,4 @@ export async function withLiveNodes(m: MissionState | null): Promise<MissionStat
 
 /** A short fingerprint of the machine state, folded into the staff ETag so a new heartbeat is never answered 304. */
 export const nodesTag = (m: MissionState) =>
-  m.nodes ? m.nodes.nodes.map((n) => `${n.online ? 1 : 0}${n.statusAt ?? n.lastBeat}`).join('|') : '';
+  m.nodes ? m.nodes.nodes.map((n) => `${(n.health ?? (n.online ? 'online' : 'offline'))[0]}${n.statusAt ?? n.lastBeat}`).join('|') : '';

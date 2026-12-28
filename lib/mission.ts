@@ -61,7 +61,8 @@ export type NodesSnap = {
   observedAt: string | null; stale: boolean; error: string | null;
   /** 'live': machines read straight from the shared task list (lib/nodes-live.ts); 'snapshot': Mission Control's 10-min publish */
   source?: 'live' | 'snapshot';
-  nodes: { id: string; role: string; gpu: { name: string; vramMb: number } | null; cpuThreads: number | null; ramMb: number | null; lastBeat: string; online: boolean; status: NodeStatus | null; statusAt: string | null }[];
+  /** health: online until 1.5 beats are missed, late until 3, then offline (beatS = the node's declared beat interval; null = legacy 12-min window) */
+  nodes: { id: string; role: string; gpu: { name: string; vramMb: number } | null; cpuThreads: number | null; ramMb: number | null; lastBeat: string; online: boolean; health?: 'online' | 'late' | 'offline'; beatS?: number | null; status: NodeStatus | null; statusAt: string | null }[];
   tasks: { counts: Record<string, number>; recent: { taskId: string; kind: string; status: string; by: string | null; submittedBy: string; escalated: boolean; updatedAt: string }[] };
 };
 export type ScoringNeed = { kind: 'blind' | 'versions'; project: string; title: string; href: string; set_id?: string; letters?: string[]; count?: number };

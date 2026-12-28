@@ -61,7 +61,7 @@ export function DataCenterRoom({ present }: { present: boolean }) {
         </header>
         <div className="fg-well">
           {snap.hall && snap.hallKey
-            ? <HallTab data={snap.hall} dataKey={snap.hallKey} project={lens} onProject={setLens} nodes={present ? null : snap.nodes ?? null} />
+            ? <HallTab data={snap.hall} dataKey={snap.hallKey} project={lens} onProject={setLens} nodes={present ? null : snap.nodes ?? null} pollNodes={!present} />
             : <p className="fg-state">The Hall has not been published yet.</p>}
         </div>
         {!present ? <div className="fg-row"><Link className="fg-btn" href="/console/datacenter">Open the full Data Center</Link></div> : null}

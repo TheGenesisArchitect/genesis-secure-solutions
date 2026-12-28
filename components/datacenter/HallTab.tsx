@@ -10,11 +10,12 @@ type HallApp = { setLens: (slug: string | null) => void; setMode: (m: 'map' | 'w
 
 // onProject: when given (the Enterprise room), a pick inside the Hall is handed back instead of changing the address.
 // nodes: the Studio Edge bench's machine status (laptop + desktop); applied in place, so a refresh never remounts the room.
-// pollNodes: the standalone page (server-rendered once) re-reads /api/console/nodes every 60 s while visible; the
+// pollNodes: the standalone page (server-rendered once) re-reads /api/console/nodes every 15 s while visible; the
 // Enterprise room already polls its own snapshot and passes nodes down.
 export function HallTab({ data, dataKey, project, onProject, nodes: initial, pollNodes }: { data: unknown; dataKey: string; project?: string | null; onProject?: (slug: string | null) => void; nodes?: unknown; pollNodes?: boolean }) {
   const [polled, setPolled] = useState<unknown>(undefined);
-  const nodes = polled !== undefined ? polled : initial;
+  // presenting (pollNodes off) always shows what the parent passes (null), never a staff read polled earlier
+  const nodes = pollNodes && polled !== undefined ? polled : initial;
   const root = useRef<HTMLDivElement>(null);
   const app = useRef<HallApp | null>(null);
   const router = useRouter();
@@ -50,7 +51,7 @@ export function HallTab({ data, dataKey, project, onProject, nodes: initial, pol
         if (r.ok) { const j = (await r.json()) as { nodes: unknown }; if (alive && j.nodes) setPolled(j.nodes); }
       } catch { /* keep what is on screen */ }
     };
-    const t = setInterval(load, 60_000);
+    const t = setInterval(load, 15_000);
     return () => { alive = false; clearInterval(t); };
   }, [pollNodes]);
 
