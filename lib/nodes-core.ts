@@ -5,7 +5,7 @@
 // a kind allowlist per role, fan-out / budget / timeout caps, checkpoints and cancellation.
 //   POST /api/enterprise/nodes   Authorization: Bearer <that node's own token>
 //   {action:'register', caps}                       the node record (role comes from the server registry, never the caller)
-//   {action:'heartbeat'}                            lastBeat; returns the node's live leases that were cancelled
+//   {action:'heartbeat', status?}                   lastBeat (+ live status: GPU/VRAM/temp/disk/RAM/uptime/busy task); returns cancelled leases
 //   {action:'submit', kind, input?, depends?, timeoutMin?, budgetUsd?, requires?}   console roles only
 //   {action:'claim', taskId?}                       oldest claimable task this node may run (kind + caps + depends)
 //   {action:'beat', taskId, leaseId, checkpoint?}   renew the lease, store a checkpoint (handed back on a reclaim)
@@ -51,7 +51,13 @@ const LEASE_ID = /^[a-z0-9]{24}$/;
 // ---------------------------------------------------------------- records
 
 export type Caps = { os?: string; cpuThreads?: number; ramMb?: number; gpu?: { name: string; vramMb: number } | null; client?: string };
-export type NodeRec = { schema: 'enterprise.node/1'; id: string; role: Role; caps: Caps; registeredAt: string; lastBeat: string; beats: number };
+/** Live machine status a node sends with its heartbeat (every number optional, range-checked; no free text but the task). */
+export type NodeStatus = { gpuUtilPct?: number; vramUsedMb?: number; gpuTempC?: number; diskFreeGb?: number; ramFreeMb?: number;
+  uptimeH?: number; busyTask?: string; busyKind?: string };
+export type NodeRec = { schema: 'enterprise.node/1'; id: string; role: Role; caps: Caps; registeredAt: string; lastBeat: string; beats: number;
+  status?: NodeStatus; statusAt?: string };
+/** A node counts as online for the console while its last heartbeat is newer than this (idle workers beat every 5 min). */
+export const NODE_ALIVE_MS = 12 * 60_000;
 export type TaskStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 export type TaskEvent = { at: string; event: string; attempt: number; by?: string; detail?: string };
 export type Task = {
@@ -172,6 +178,17 @@ function cleanCaps(x: unknown): Caps {
     gpu: g && str(g.name) && num(g.vramMb) !== undefined ? { name: str(g.name)!, vramMb: num(g.vramMb)! } : null };
 }
 
+export function cleanStatus(x: unknown): NodeStatus | undefined {
+  if (!x || typeof x !== 'object') return undefined;
+  const o = x as Record<string, unknown>;
+  const n = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 10) / 10 : undefined);
+  const id = (v: unknown) => (typeof v === 'string' && /^[A-Za-z0-9._:-]{1,40}$/.test(v) ? v : undefined);
+  const s: NodeStatus = { gpuUtilPct: n(o.gpuUtilPct, 100), vramUsedMb: n(o.vramUsedMb, 1e6), gpuTempC: n(o.gpuTempC, 150),
+    diskFreeGb: n(o.diskFreeGb, 1e6), ramFreeMb: n(o.ramFreeMb, 1e7), uptimeH: n(o.uptimeH, 1e5), busyTask: id(o.busyTask), busyKind: id(o.busyKind) };
+  for (const k of Object.keys(s) as (keyof NodeStatus)[]) if (s[k] === undefined) delete s[k];
+  return s;
+}
+
 /** the task as other nodes see it in `list` (no input / result / checkpoint bodies) */
 export const taskView = (t: Task) => ({ taskId: t.taskId, kind: t.kind, status: t.status, attempt: t.attempt, submittedBy: t.submittedBy,
   depends: t.depends, requires: t.requires, lease: t.lease, error: t.error, escalated: t.escalated, createdAt: t.createdAt, updatedAt: t.updatedAt,
@@ -215,6 +232,8 @@ export async function nodesPOST(req: Request, d: NodesDeps): Promise<Response> {
     const rec: NodeRec = cur
       ? { ...cur.value, role: node.role, lastBeat: iso(nowMs), beats: cur.value.beats + 1, ...(b.action === 'register' ? { caps: cleanCaps(b.caps) } : {}) }
       : { schema: 'enterprise.node/1', id: node.id, role: node.role, caps: cleanCaps(b.caps), registeredAt: iso(nowMs), lastBeat: iso(nowMs), beats: 1 };
+    const st = cleanStatus(b.status);
+    if (st) { rec.status = st; rec.statusAt = iso(nowMs); }
     if ((await d.write(nodeKey(node.id), rec, cur ? cur.etag : null)) !== 'ok') return ERR(409, 'busy, retry');
     const cancelled = b.action === 'heartbeat'
       ? (await allTasks(d)).filter((t) => t.status === 'cancelled' && t.lease?.by === node.id).map((t) => t.taskId) : [];
@@ -327,7 +346,8 @@ export async function nodesPOST(req: Request, d: NodesDeps): Promise<Response> {
 
   if (b.action === 'list') {
     const nodes = (await Promise.all(NODES.map((n) => readNode(d, n.id)))).filter((x): x is Stored<NodeRec> => !!x)
-      .map(({ value: n }) => ({ id: n.id, role: n.role, caps: n.caps, lastBeat: n.lastBeat, beats: n.beats, alive: nowMs - Date.parse(n.lastBeat) < LEASE_MS }));
+      .map(({ value: n }) => ({ id: n.id, role: n.role, caps: n.caps, lastBeat: n.lastBeat, beats: n.beats, alive: nowMs - Date.parse(n.lastBeat) < NODE_ALIVE_MS,
+        status: n.status ?? null, statusAt: n.statusAt ?? null }));
     const tasks = (await allTasks(d)).sort((a, c) => c.createdAt.localeCompare(a.createdAt)).slice(0, 100);
     const own = (t: Task) => t.submittedBy === node.id || t.lease?.by === node.id;
     return J({ nodes, tasks: tasks.map((t) => ({ ...taskView(t), ...(own(t) ? { result: t.result, checkpoint: t.checkpoint, history: t.history } : {}) })) });

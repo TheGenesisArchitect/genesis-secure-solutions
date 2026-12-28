@@ -5,7 +5,7 @@
 //   node scripts/test-nodes.mts
 import assert from 'node:assert/strict';
 import {
-  nodesPOST, nodeFor, KINDS, LEASE_MS, MAX_ATTEMPTS, MAX_OPEN_PER_SUBMITTER, TASK_PREFIX, type NodesDeps,
+  nodesPOST, nodeFor, KINDS, LEASE_MS, NODE_ALIVE_MS, MAX_ATTEMPTS, MAX_OPEN_PER_SUBMITTER, TASK_PREFIX, type NodesDeps,
 } from '../lib/nodes-core.ts';
 
 const LENOVO = 'L'.repeat(8) + 'lenovo-token-0123456789';
@@ -104,7 +104,7 @@ await test('register + heartbeat: role from the server registry, never the calle
   assert.equal(l.body.nodes.length, 1);
   assert.equal(l.body.nodes[0].alive, true);
   assert.equal(l.body.nodes[0].caps.gpu.vramMb, 12227);
-  h.tick(LEASE_MS + 1);
+  h.tick(NODE_ALIVE_MS + 1);   // idle workers beat every 5 min; offline after 12
   assert.equal((await h.call(LENOVO, { action: 'list' })).body.nodes[0].alive, false);
 });
 
@@ -275,3 +275,28 @@ await test('list: other nodes see status, not inputs or results', async () => {
 });
 
 console.log(`\n${passed} passed`);
+
+await test('status: heartbeat stores sanitized live status; list shows it and alive for 12 min', async () => {
+  const h = harness();
+  await h.call(DESKTOP, { action: 'register', caps: { gpu: { name: 'NVIDIA GeForce RTX 5070', vramMb: 12227 }, cpuThreads: 28 } });
+  const r = await h.call(DESKTOP, { action: 'heartbeat', status: { gpuUtilPct: 37.26, vramUsedMb: 4200, gpuTempC: 61, diskFreeGb: 1500,
+    ramFreeMb: 20000, uptimeH: 5.5, busyTask: 'tkabc123', busyKind: 'diag.gpu', evil: '<script>', gpuTempC2: 1 } });
+  assert.equal(r.status, 200);
+  let l = await h.call(LENOVO, { action: 'list' });
+  const dn = l.body.nodes.find((n: any) => n.id === 'node:desktop-sovi');
+  assert.deepEqual(dn.status, { gpuUtilPct: 37.3, vramUsedMb: 4200, gpuTempC: 61, diskFreeGb: 1500, ramFreeMb: 20000, uptimeH: 5.5, busyTask: 'tkabc123', busyKind: 'diag.gpu' });
+  assert.equal(dn.alive, true);
+  // out-of-range / wrong-type values are dropped; a bad task id is dropped
+  await h.call(DESKTOP, { action: 'heartbeat', status: { gpuUtilPct: 400, gpuTempC: 'hot', busyTask: 'x; rm -rf /', diskFreeGb: -1 } });
+  l = await h.call(LENOVO, { action: 'list' });
+  assert.deepEqual(l.body.nodes.find((n: any) => n.id === 'node:desktop-sovi').status, {});
+  // a heartbeat without status keeps the last one
+  await h.call(DESKTOP, { action: 'heartbeat', status: { gpuUtilPct: 5 } });
+  await h.call(DESKTOP, { action: 'heartbeat' });
+  l = await h.call(LENOVO, { action: 'list' });
+  assert.deepEqual(l.body.nodes.find((n: any) => n.id === 'node:desktop-sovi').status, { gpuUtilPct: 5 });
+  h.tick(11 * 60_000);
+  assert.equal((await h.call(LENOVO, { action: 'list' })).body.nodes.find((n: any) => n.id === 'node:desktop-sovi').alive, true);
+  h.tick(2 * 60_000);
+  assert.equal((await h.call(LENOVO, { action: 'list' })).body.nodes.find((n: any) => n.id === 'node:desktop-sovi').alive, false);
+});

@@ -9,15 +9,16 @@
 //                     (or NODE_BYPASS_FILE, default ~/.genovus/secrets/vercel_bypass if present)
 //   node scripts/enterprise-node.mjs enroll    make THIS machine's token locally (never overwrites); prints only its
 //                     SHA-256, which the console puts in NODE_TOKEN_<NODE>_SHA256. The token itself never leaves here.
-//   node scripts/enterprise-node.mjs register | heartbeat | list
+//   node scripts/enterprise-node.mjs register | heartbeat | list | status   (status = print what a heartbeat would report)
 //   node scripts/enterprise-node.mjs submit <kind> ['<json input>'] [--depends tkA,tkB] [--timeout N]
 //   node scripts/enterprise-node.mjs cancel <taskId>
-//   node scripts/enterprise-node.mjs work [--once] [--max-min N]    heartbeat + claim + run + report
+//   node scripts/enterprise-node.mjs work [--once] [--max-min N] [--poll-s N]   heartbeat (+status, every 5 min) + claim (idle: every
+//                     --poll-s, default 60) + run + report. Bounded by --max-min (default 60): schedule it hourly to keep it on.
 //   NODE_INJECT_CRASH_AFTER=<step>  test only: exit hard after that diag.cpu checkpoint (self-healing proof)
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
-import { homedir, cpus, totalmem, platform, release } from 'node:os';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, statfsSync } from 'node:fs';
+import { homedir, cpus, totalmem, freemem, uptime, platform, release } from 'node:os';
 import { join, dirname } from 'node:path';
 
 const VERSION = 'enterprise-node/0.1';
@@ -81,6 +82,20 @@ function caps() {
   return { os: `${platform()} ${release()}`, cpuThreads: cpus().length, ramMb: Math.round(totalmem() / 2 ** 20), gpu, client: VERSION };
 }
 
+/** Live status for the console: GPU load/VRAM/temperature (nvidia-smi), free disk on the home drive, free RAM, uptime, busy task. */
+let BUSY = null;
+function status() {
+  const s = { ramFreeMb: Math.round(freemem() / 2 ** 20), uptimeH: Math.round(uptime() / 360) / 10 };
+  try {
+    const [u, m, t] = execFileSync('nvidia-smi', ['--query-gpu=utilization.gpu,memory.used,temperature.gpu', '--format=csv,noheader,nounits'],
+      { encoding: 'utf8', timeout: 15_000 }).split('\n')[0].split(',').map((x) => Number(x.trim()));
+    if (Number.isFinite(u)) s.gpuUtilPct = u; if (Number.isFinite(m)) s.vramUsedMb = m; if (Number.isFinite(t)) s.gpuTempC = t;
+  } catch { /* no NVIDIA GPU */ }
+  try { const f = statfsSync(homedir()); s.diskFreeGb = Math.round((f.bavail * f.bsize) / 2 ** 30); } catch { /* unknown */ }
+  if (BUSY) { s.busyTask = BUSY.taskId; s.busyKind = BUSY.kind; }
+  return s;
+}
+
 // ---------------------------------------------------------------- the local allowlist (default deny)
 const RUNNERS = {
   async echo(input) { return { echo: input ?? null }; },
@@ -121,7 +136,8 @@ const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 
 const show = (x) => console.log(JSON.stringify(x, null, 2));
 
 if (cmd === 'register') show(await call({ action: 'register', caps: caps() }));
-else if (cmd === 'heartbeat') show(await call({ action: 'heartbeat' }));
+else if (cmd === 'heartbeat') show(await call({ action: 'heartbeat', status: status() }));
+else if (cmd === 'status') show({ status: 200, ...status() });
 else if (cmd === 'list') show(await call({ action: 'list' }));
 else if (cmd === 'cancel') show(await call({ action: 'cancel', taskId: args[0] }));
 else if (cmd === 'submit') {
@@ -138,13 +154,15 @@ async function work() {
   const reg = await call({ action: 'register', caps: caps() });
   if (reg.status !== 200) die(`register: ${reg.status} ${reg.error}`);
   log(`registered as ${reg.node.id} (role ${reg.node.role}, may run ${reg.node.run.join(', ')})`);
+  const pollMs = Math.min(Math.max(Number(flag('--poll-s') || 60), 5), 600) * 1000;
   let lastBeat = 0;
   while (Date.now() < until) {
-    if (Date.now() - lastBeat > 20_000) { await call({ action: 'heartbeat' }); lastBeat = Date.now(); }
+    if (Date.now() - lastBeat > 5 * 60_000) { await call({ action: 'heartbeat', status: status() }); lastBeat = Date.now(); }
     const c = await call({ action: 'claim' });
     if (c.status !== 200) { log(`claim: ${c.status} ${c.error}`); await sleep(10_000); continue; }
-    if (!c.claimed) { if (once) { log('nothing to claim'); return; } await sleep(5_000); continue; }
-    const t = c.claimed;
+    if (!c.claimed) { if (once) { log('nothing to claim'); return; } await sleep(pollMs); continue; }
+    const t = c.claimed; BUSY = t;
+    await call({ action: 'heartbeat', status: status() }); lastBeat = Date.now();   // the console sees the task start
     log(`claimed ${t.taskId} ${t.kind} attempt ${t.attempt}${t.checkpoint ? ` (resuming from ${JSON.stringify(t.checkpoint).slice(0, 60)})` : ''}`);
     const runner = Object.hasOwn(RUNNERS, t.kind) ? RUNNERS[t.kind] : null;
     if (!runner) {   // the server should never hand this out; refuse anyway
@@ -166,6 +184,8 @@ async function work() {
       if (stop) log(`stopped ${t.taskId}: ${stop}`);    // cancelled / timed out / reclaimed: the server already decided
       else show(await call({ action: 'fail', taskId: t.taskId, leaseId: t.leaseId, reason: String(e.message || e), retryable: true }));
     }
+    BUSY = null;
+    await call({ action: 'heartbeat', status: status() }); lastBeat = Date.now();   // and the task end
     if (once) return;
   }
   log('max run time reached; exiting');
