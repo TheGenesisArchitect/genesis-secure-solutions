@@ -5,7 +5,7 @@
 import 'server-only';
 import { list } from '@vercel/blob';
 import { readJson, writeJson } from '@/lib/writers-accounts-deps';
-import { TASK_PREFIX, type NodesDeps } from '@/lib/nodes-core';
+import { TASK_PREFIX, NODE_ENV_NAMES, type NodesDeps } from '@/lib/nodes-core';
 
 const KEY = /^enterprise-dev\/nodes\/(?:tasks\/tk[a-z0-9]{14}|nodes\/node_[a-z0-9-]{3,40})\.json$/;
 function guard(key: string): string {
@@ -14,7 +14,7 @@ function guard(key: string): string {
 }
 
 export const nodesDeps: NodesDeps = {
-  env: (name) => (name === 'NODE_TOKEN_LENOVO' || name === 'NODE_TOKEN_DESKTOP' ? process.env[name] || undefined : undefined),
+  env: (name) => (NODE_ENV_NAMES.includes(name) ? process.env[name] || undefined : undefined),
   isProduction: () => process.env.VERCEL_ENV === 'production',
   read: async (key) => {
     const r = await readJson(guard(key));

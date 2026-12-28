@@ -4,8 +4,9 @@
 // production / unconfigured refusals. Synthetic in-memory store with real ETags; no server, no network, no Blob.
 //   node scripts/test-nodes.mts
 import assert from 'node:assert/strict';
+import fs2 from 'node:fs';
 import {
-  nodesPOST, nodeFor, KINDS, LEASE_MS, NODE_ALIVE_MS, MAX_ATTEMPTS, MAX_OPEN_PER_SUBMITTER, TASK_PREFIX, type NodesDeps,
+  nodesPOST, nodeFor, NODE_ENV_NAMES, KINDS, LEASE_MS, NODE_ALIVE_MS, MAX_ATTEMPTS, MAX_OPEN_PER_SUBMITTER, TASK_PREFIX, type NodesDeps,
 } from '../lib/nodes-core.ts';
 
 const LENOVO = 'L'.repeat(8) + 'lenovo-token-0123456789';
@@ -272,6 +273,19 @@ await test('list: other nodes see status, not inputs or results', async () => {
   const theirs = (await h.call(DESKTOP, { action: 'list' })).body.tasks[0];
   assert.ok('history' in mine);
   assert.ok(!('history' in theirs) && !('result' in theirs) && !('input' in theirs));
+});
+
+await test('deps env filter allows every identity form nodeSecrets reads (the 12-28 desktop 401)', async () => {
+  const { createHash } = await import('node:crypto');
+  const tok = 'Z'.repeat(8) + 'desktop-enrolled-0123456789';
+  const real = { NODE_TOKEN_LENOVO: LENOVO, NODE_TOKEN_DESKTOP_SHA256: createHash('sha256').update(tok).digest('hex'), SOMETHING_ELSE: 'x' } as Record<string, string>;
+  // the same filter lib/nodes-deps.ts applies to process.env
+  const filtered = (name: string) => (NODE_ENV_NAMES.includes(name) ? real[name] || undefined : undefined);
+  for (const n of ['NODE_TOKEN_LENOVO', 'NODE_TOKEN_LENOVO_SHA256', 'NODE_TOKEN_DESKTOP', 'NODE_TOKEN_DESKTOP_SHA256']) assert.ok(NODE_ENV_NAMES.includes(n), n);
+  assert.equal(filtered('SOMETHING_ELSE'), undefined);
+  assert.equal(nodeFor(`Bearer ${tok}`, filtered)?.id, 'node:desktop-sovi');
+  const deps = fs2.readFileSync(new URL('../lib/nodes-deps.ts', import.meta.url), 'utf8');
+  assert.match(deps, /NODE_ENV_NAMES\.includes\(name\)/, 'nodes-deps must filter env through NODE_ENV_NAMES');
 });
 
 console.log(`\n${passed} passed`);

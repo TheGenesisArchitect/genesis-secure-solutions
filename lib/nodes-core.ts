@@ -95,6 +95,10 @@ const ev = (t: Task, nowMs: number, event: string, by?: string, detail?: string)
 
 // ---------------------------------------------------------------- pure rules
 
+/** Every env name the route may read: each node's token and its _SHA256 enrollment. The real deps filter through this
+ *  list, so a new identity form can never be added to nodeSecrets without the server being allowed to read it
+ *  (2026-12-28: the filter allowed only the plain names, so the desktop's hash enrollment was always refused). */
+export const NODE_ENV_NAMES: readonly string[] = NODES.flatMap((n) => [n.tokenEnv, `${n.tokenEnv}_SHA256`]);
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 /** A node is configured by its token (NODE_TOKEN_X) or, so the secret never has to leave the machine that made it, by
  *  only the token's SHA-256 (NODE_TOKEN_X_SHA256, 64 hex; see `enterprise-node.mjs enroll`). The plain token wins if both. */
