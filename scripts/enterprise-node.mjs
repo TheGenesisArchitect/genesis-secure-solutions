@@ -6,33 +6,58 @@
 //   env: NODE_API     https://<preview deployment>/api/enterprise/nodes
 //        NODE_TOKEN   this machine's own token (or NODE_TOKEN_FILE, default ~/.genovus/secrets/enterprise_node_token)
 //        NODE_BYPASS  optional: Vercel protection-bypass secret for preview deployments (x-vercel-protection-bypass)
+//                     (or NODE_BYPASS_FILE, default ~/.genovus/secrets/vercel_bypass if present)
+//   node scripts/enterprise-node.mjs enroll    make THIS machine's token locally (never overwrites); prints only its
+//                     SHA-256, which the console puts in NODE_TOKEN_<NODE>_SHA256. The token itself never leaves here.
 //   node scripts/enterprise-node.mjs register | heartbeat | list
 //   node scripts/enterprise-node.mjs submit <kind> ['<json input>'] [--depends tkA,tkB] [--timeout N]
 //   node scripts/enterprise-node.mjs cancel <taskId>
 //   node scripts/enterprise-node.mjs work [--once] [--max-min N]    heartbeat + claim + run + report
 //   NODE_INJECT_CRASH_AFTER=<step>  test only: exit hard after that diag.cpu checkpoint (self-healing proof)
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { homedir, cpus, totalmem, platform, release } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 
 const VERSION = 'enterprise-node/0.1';
+const TOKEN_FILE = process.env.NODE_TOKEN_FILE || join(homedir(), '.genovus', 'secrets', 'enterprise_node_token');
+if (process.argv[2] === 'enroll') enroll();
 const API = process.env.NODE_API;
 const TOKEN = (process.env.NODE_TOKEN || readTokenFile()).trim();
 // https only; plain http is accepted for loopback alone (scripts/test-nodes-e2e.mts)
 if (!API || !/^(https:\/\/|http:\/\/127\.0\.0\.1:\d+\/)/.test(API)) die('NODE_API must be the https URL of /api/enterprise/nodes');
-if (TOKEN.length < 24) die('no node token (NODE_TOKEN or NODE_TOKEN_FILE)');
+if (TOKEN.length < 24) die('no node token (NODE_TOKEN or NODE_TOKEN_FILE); run `enroll` first');
+const BYPASS = readBypass();
 
 function readTokenFile() {
-  try { return readFileSync(process.env.NODE_TOKEN_FILE || join(homedir(), '.genovus', 'secrets', 'enterprise_node_token'), 'utf8'); } catch { return ''; }
+  try { return readFileSync(TOKEN_FILE, 'utf8'); } catch { return ''; }
+}
+function readBypass() {
+  if (process.env.NODE_BYPASS) return process.env.NODE_BYPASS.trim();
+  try { return readFileSync(process.env.NODE_BYPASS_FILE || join(homedir(), '.genovus', 'secrets', 'vercel_bypass'), 'utf8').trim(); } catch { return ''; }
+}
+function enroll() {
+  if (/[\\/](Google Drive|My Drive|OneDrive|Dropbox)[\\/]/i.test(TOKEN_FILE)) die(`refusing: ${TOKEN_FILE} is inside a synced folder`);
+  let tok;
+  if (existsSync(TOKEN_FILE)) { tok = readFileSync(TOKEN_FILE, 'utf8').trim(); console.log('token file already exists: kept, not overwritten'); }
+  else {
+    tok = randomBytes(32).toString('base64url');
+    mkdirSync(dirname(TOKEN_FILE), { recursive: true });
+    writeFileSync(TOKEN_FILE, tok + '\n', { mode: 0o600, flag: 'wx' });
+    console.log(`new token written to ${TOKEN_FILE} (keep it on this machine; never copy it anywhere)`);
+  }
+  if (tok.length < 24) die('token file is too short');
+  console.log(`sha256 ${createHash('sha256').update(tok).digest('hex')}`);
+  console.log('Send ONLY the sha256 line to the console node. It is safe to share; the token is not.');
+  process.exit(0);
 }
 function die(msg) { console.error(`enterprise-node: ${msg}`); process.exit(2); }
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 async function call(body) {
   const headers = { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` };
-  if (process.env.NODE_BYPASS) headers['x-vercel-protection-bypass'] = process.env.NODE_BYPASS;
+  if (BYPASS) headers['x-vercel-protection-bypass'] = BYPASS;
   for (let i = 0; ; i++) {
     try {
       const r = await fetch(API, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) });

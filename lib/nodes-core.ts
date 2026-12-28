@@ -17,6 +17,7 @@
 // enterprise-dev/nodes/ (guarded again in lib/nodes-deps.ts) and every task kind is a diagnostic.
 // No server-only imports: scripts/test-nodes.mts runs the real rules on synthetic storage.
 import { mutateDoc, readJsonBody, type Stored } from './writers-account-handlers.ts';
+import { createHash } from 'node:crypto';
 import { randomId, reviewerAuthorized } from './writers-accounts.ts';
 
 // ---------------------------------------------------------------- registry (server-side truth)
@@ -88,11 +89,27 @@ const ev = (t: Task, nowMs: number, event: string, by?: string, detail?: string)
 
 // ---------------------------------------------------------------- pure rules
 
-/** Which node this bearer token is. null = no node (unknown, unset, or both tokens equal = misconfigured). */
+const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
+/** A node is configured by its token (NODE_TOKEN_X) or, so the secret never has to leave the machine that made it, by
+ *  only the token's SHA-256 (NODE_TOKEN_X_SHA256, 64 hex; see `enterprise-node.mjs enroll`). The plain token wins if both. */
+function nodeSecrets(env: (n: string) => string | undefined) {
+  return NODES.map((n) => {
+    const tok = env(n.tokenEnv);
+    const h = env(`${n.tokenEnv}_SHA256`)?.trim().toLowerCase();
+    return { tok: tok && tok.length >= 24 ? tok : undefined, hash: h && /^[0-9a-f]{64}$/.test(h) ? h : undefined };
+  });
+}
+export const nodeConfigured = (env: (n: string) => string | undefined) => nodeSecrets(env).some((s) => s.tok || s.hash);
+/** Which node this bearer token is. null = no node (unknown, unset, or two nodes sharing a secret = misconfigured). */
 export function nodeFor(header: string | null, env: (n: string) => string | undefined): NodeDef | null {
-  const toks = NODES.map((n) => env(n.tokenEnv));
-  if (toks[0] && toks[0] === toks[1]) return null;
-  return NODES.find((n, i) => reviewerAuthorized(header, toks[i])) ?? null;
+  const sec = nodeSecrets(env);
+  const eff = sec.map((s) => s.hash ?? (s.tok ? sha256hex(s.tok) : ''));
+  if (eff[0] && eff[0] === eff[1]) return null;
+  const m = /^Bearer\s+(.+)$/.exec(header ?? '');
+  const got = m ? m[1].trim() : '';
+  const gotHash = got.length >= 24 ? sha256hex(got) : '';
+  return NODES.find((n, i) => sec[i].tok ? reviewerAuthorized(header, sec[i].tok)
+    : !!sec[i].hash && !!gotHash && reviewerAuthorized(`Bearer ${gotHash}`, sec[i].hash)) ?? null;
 }
 
 /** Does this node meet the task's requirements (the kind's floor merged with the task's own)? */
@@ -183,7 +200,7 @@ async function allTasks(d: NodesDeps): Promise<Task[]> {
 
 export async function nodesPOST(req: Request, d: NodesDeps): Promise<Response> {
   if (d.isProduction()) return ERR(503, 'the shared task list is dev-only');
-  if (!NODES.some((n) => d.env(n.tokenEnv))) return ERR(503, 'no node is configured');
+  if (!nodeConfigured(d.env)) return ERR(503, 'no node is configured');
   const node = nodeFor(req.headers.get('authorization'), d.env);
   if (!node) return ERR(401, 'not authorized');
   const r = await readJsonBody(req, 32 * 1024);

@@ -63,6 +63,24 @@ await test('identity: each token is exactly one node; equal tokens or no token =
   assert.equal(nodeFor(`Bearer ${LENOVO}`, env({ NODE_TOKEN_LENOVO: 'short' })), null);
 });
 
+await test('identity by hash: a node enrolled with only its SHA-256 signs in; the hash itself is not a token', async () => {
+  const { createHash } = await import('node:crypto');
+  const h = (s: string) => createHash('sha256').update(s).digest('hex');
+  const env = (m: Record<string, string>) => (k: string) => m[k];
+  const cfg = { NODE_TOKEN_LENOVO: LENOVO, NODE_TOKEN_DESKTOP_SHA256: h(DESKTOP).toUpperCase() };
+  assert.equal(nodeFor(`Bearer ${DESKTOP}`, env(cfg))?.id, 'node:desktop-sovi');
+  assert.equal(nodeFor(`Bearer ${LENOVO}`, env(cfg))?.id, 'node:lenovo-genesisarch');
+  assert.equal(nodeFor(`Bearer ${h(DESKTOP)}`, env(cfg)), null);                       // presenting the hash fails
+  assert.equal(nodeFor(`Bearer ${DESKTOP}x`, env(cfg)), null);
+  assert.equal(nodeFor(`Bearer ${DESKTOP}`, env({ NODE_TOKEN_DESKTOP_SHA256: 'not-hex' })), null);
+  // the same secret on both nodes (plain on one, hash on the other) = misconfigured = nobody
+  assert.equal(nodeFor(`Bearer ${LENOVO}`, env({ NODE_TOKEN_LENOVO: LENOVO, NODE_TOKEN_DESKTOP_SHA256: h(LENOVO) })), null);
+  // a hash-only setup counts as configured (not 503)
+  const r = await nodesPOST(new Request('https://x/api/enterprise/nodes', { method: 'POST', headers: { authorization: 'Bearer nope-nope-nope-nope-nope' }, body: '{"action":"list"}' }),
+    { env: env({ NODE_TOKEN_DESKTOP_SHA256: h(DESKTOP) }), isProduction: () => false, read: async () => null, write: async () => 'ok', listTaskKeys: async () => [] });
+  assert.equal(r.status, 401);
+});
+
 await test('refusals: production deployment, nothing configured, bad token', async () => {
   const p = harness({ isProduction: () => true });
   assert.equal((await p.call(LENOVO, { action: 'list' })).status, 503);
