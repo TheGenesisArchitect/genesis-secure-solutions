@@ -12,8 +12,11 @@
 //   node scripts/enterprise-node.mjs register | heartbeat | list | status   (status = print what a heartbeat would report)
 //   node scripts/enterprise-node.mjs submit <kind> ['<json input>'] [--depends tkA,tkB] [--timeout N]
 //   node scripts/enterprise-node.mjs cancel <taskId>
-//   node scripts/enterprise-node.mjs work [--once] [--max-min N] [--poll-s N]   heartbeat (+status, every 5 min) + claim (idle: every
-//                     --poll-s, default 60) + run + report. Bounded by --max-min (default 60): schedule it hourly to keep it on.
+//   node scripts/enterprise-node.mjs work [--once] [--max-min N] [--poll-s N]   claim every --poll-s (default 60); each idle
+//                     claim carries the live status and is the node's heartbeat (beatS = poll-s: late after 1.5 missed
+//                     beats, offline after 3); a running task beats the node every poll-s too. Bounded by --max-min
+//                     (default 60): schedule it at logon + repeating every 1 minute with "do not start a new instance",
+//                     so a run that ends is replaced within a minute (never an hourly trigger: that leaves gaps).
 //   NODE_INJECT_CRASH_AFTER=<step>  test only: exit hard after that diag.cpu checkpoint (self-healing proof)
 import { createHash, randomBytes } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -21,7 +24,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, statfsSync } from '
 import { homedir, cpus, totalmem, freemem, uptime, platform, release } from 'node:os';
 import { join, dirname } from 'node:path';
 
-const VERSION = 'enterprise-node/0.1';
+const VERSION = 'enterprise-node/0.3';
 const TOKEN_FILE = process.env.NODE_TOKEN_FILE || join(homedir(), '.genovus', 'secrets', 'enterprise_node_token');
 if (process.argv[2] === 'enroll') enroll();
 const API = process.env.NODE_API;
@@ -136,7 +139,7 @@ const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 
 const show = (x) => console.log(JSON.stringify(x, null, 2));
 
 if (cmd === 'register') show(await call({ action: 'register', caps: caps() }));
-else if (cmd === 'heartbeat') show(await call({ action: 'heartbeat', status: status() }));
+else if (cmd === 'heartbeat') show(await call({ action: 'heartbeat', status: status(), ...(flag('--beat-s') ? { beatS: Number(flag('--beat-s')) } : {}) }));
 else if (cmd === 'status') show({ status: 200, ...status() });
 else if (cmd === 'list') show(await call({ action: 'list' }));
 else if (cmd === 'cancel') show(await call({ action: 'cancel', taskId: args[0] }));
@@ -154,15 +157,17 @@ async function work() {
   const reg = await call({ action: 'register', caps: caps() });
   if (reg.status !== 200) die(`register: ${reg.status} ${reg.error}`);
   log(`registered as ${reg.node.id} (role ${reg.node.role}, may run ${reg.node.run.join(', ')})`);
-  const pollMs = Math.min(Math.max(Number(flag('--poll-s') || 60), 5), 600) * 1000;
+  const beatS = Math.min(Math.max(Math.round(Number(flag('--poll-s') || 60)), 15), 600);
+  const pollMs = beatS * 1000;
+  const heartbeat = async () => { await call({ action: 'heartbeat', status: status(), beatS }); lastBeat = Date.now(); };
   let lastBeat = 0;
   while (Date.now() < until) {
-    if (Date.now() - lastBeat > 5 * 60_000) { await call({ action: 'heartbeat', status: status() }); lastBeat = Date.now(); }
-    const c = await call({ action: 'claim' });
+    const c = await call({ action: 'claim', status: status(), beatS });   // the idle claim is the heartbeat
+    if (c.status === 200) lastBeat = Date.now();
     if (c.status !== 200) { log(`claim: ${c.status} ${c.error}`); await sleep(10_000); continue; }
     if (!c.claimed) { if (once) { log('nothing to claim'); return; } await sleep(pollMs); continue; }
     const t = c.claimed; BUSY = t;
-    await call({ action: 'heartbeat', status: status() }); lastBeat = Date.now();   // the console sees the task start
+    await heartbeat();   // the console sees the task start
     log(`claimed ${t.taskId} ${t.kind} attempt ${t.attempt}${t.checkpoint ? ` (resuming from ${JSON.stringify(t.checkpoint).slice(0, 60)})` : ''}`);
     const runner = Object.hasOwn(RUNNERS, t.kind) ? RUNNERS[t.kind] : null;
     if (!runner) {   // the server should never hand this out; refuse anyway
@@ -174,7 +179,7 @@ async function work() {
       beat: async (checkpoint) => {
         const b = await call({ action: 'beat', taskId: t.taskId, leaseId: t.leaseId, checkpoint });
         if (b.status !== 200) { stop = b.error; throw new Error(`lease lost: ${b.error}`); }
-        lastBeat = Date.now();
+        if (Date.now() - lastBeat >= pollMs) await heartbeat();   // a long task keeps the node present
       } };
     try {
       const result = await runner(t.input, ctx);
@@ -185,7 +190,7 @@ async function work() {
       else show(await call({ action: 'fail', taskId: t.taskId, leaseId: t.leaseId, reason: String(e.message || e), retryable: true }));
     }
     BUSY = null;
-    await call({ action: 'heartbeat', status: status() }); lastBeat = Date.now();   // and the task end
+    await heartbeat();   // and the task end
     if (once) return;
   }
   log('max run time reached; exiting');

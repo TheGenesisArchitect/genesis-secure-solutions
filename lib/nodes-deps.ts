@@ -7,7 +7,7 @@ import { list } from '@vercel/blob';
 import { readJson, writeJson } from '@/lib/writers-accounts-deps';
 import { TASK_PREFIX, NODE_ENV_NAMES, type NodesDeps } from '@/lib/nodes-core';
 
-const KEY = /^enterprise-dev\/nodes\/(?:tasks\/tk[a-z0-9]{14}|nodes\/node_[a-z0-9-]{3,40})\.json$/;
+const KEY = /^enterprise-dev\/nodes\/(?:tasks\/tk[a-z0-9]{14}|nodes\/node_[a-z0-9-]{3,40}|index)\.json$/;
 function guard(key: string): string {
   if (!KEY.test(key)) throw new Error('nodes: key outside enterprise-dev/nodes/');
   return key;
@@ -26,7 +26,7 @@ export const nodesDeps: NodesDeps = {
     let cursor: string | undefined;
     do {
       const page = await list({ prefix: TASK_PREFIX, cursor, limit: 1000 });
-      for (const b of page.blobs) if (KEY.test(b.pathname)) keys.push(b.pathname);
+      for (const b of page.blobs) if (KEY.test(b.pathname) && b.pathname.startsWith(TASK_PREFIX)) keys.push(b.pathname);
       cursor = page.hasMore ? page.cursor : undefined;
     } while (cursor);
     return keys;

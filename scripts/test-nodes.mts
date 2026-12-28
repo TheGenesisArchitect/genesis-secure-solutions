@@ -314,3 +314,72 @@ await test('status: heartbeat stores sanitized live status; list shows it and al
   h.tick(2 * 60_000);
   assert.equal((await h.call(LENOVO, { action: 'list' })).body.nodes.find((n: any) => n.id === 'node:desktop-sovi').alive, false);
 });
+
+await test('presence: an idle claim with status is the heartbeat; beatS 60 = late after 90 s, offline after 180 s', async () => {
+  const h = await registered();
+  const node = async () => (await h.call(LENOVO, { action: 'list' })).body.nodes.find((n: any) => n.id === 'node:desktop-sovi');
+  const c = await h.call(DESKTOP, { action: 'claim', status: { gpuUtilPct: 4 }, beatS: 60 });
+  assert.equal(c.status, 200); assert.equal(c.body.claimed, null);
+  let n = await node();
+  assert.equal(n.beatS, 60); assert.equal(n.health, 'online'); assert.deepEqual(n.status, { gpuUtilPct: 4 });
+  const beats = n.beats;
+  h.tick(89_000); assert.equal((await node()).health, 'online');
+  h.tick(2_000); assert.equal((await node()).health, 'late');
+  h.tick(88_000); n = await node(); assert.equal(n.health, 'late'); assert.equal(n.alive, true);
+  h.tick(2_000); n = await node(); assert.equal(n.health, 'offline'); assert.equal(n.alive, false);
+  await h.call(DESKTOP, { action: 'claim', status: { gpuUtilPct: 5 } });   // beatS is kept when not resent
+  n = await node(); assert.equal(n.health, 'online'); assert.equal(n.beats, beats + 1); assert.equal(n.beatS, 60);
+  // a claim without status is not a heartbeat; an out-of-range beatS is ignored
+  h.tick(100_000); await h.call(DESKTOP, { action: 'claim' });
+  assert.equal((await node()).health, 'late');
+  await h.call(DESKTOP, { action: 'heartbeat', beatS: 5 });
+  assert.equal((await node()).beatS, 60);
+});
+
+await test('index: idle claims and submits never list Blob; status changes reach the index; hourly rebuild self-heals', async () => {
+  let lists = 0;
+  const h = harness();
+  const inner = h.d.listTaskKeys;
+  h.d.listTaskKeys = async () => { lists++; return inner(); };
+  await h.call(LENOVO, { action: 'register', caps: LAPTOP_CAPS });
+  await h.call(DESKTOP, { action: 'register', caps: DESKTOP_CAPS });
+  await h.call(DESKTOP, { action: 'claim', status: {}, beatS: 60 });   // first use builds the index (one list)
+  assert.equal(lists, 1);
+  for (let i = 0; i < 30; i++) { h.tick(60_000); assert.equal((await h.call(DESKTOP, { action: 'claim', status: {}, beatS: 60 })).body.claimed, null); }
+  const s = await h.call(LENOVO, { action: 'submit', kind: 'diag.gpu' });
+  assert.equal(s.status, 201);
+  const idx = () => JSON.parse(h.store.get('enterprise-dev/nodes/index.json')!.value);
+  assert.equal(idx().tasks[s.body.task.taskId].status, 'queued');
+  const c = await h.call(DESKTOP, { action: 'claim', status: {}, beatS: 60 });
+  assert.equal(c.body.claimed.taskId, s.body.task.taskId);
+  assert.deepEqual([idx().tasks[s.body.task.taskId].status, idx().tasks[s.body.task.taskId].by], ['running', 'node:desktop-sovi']);
+  const etag = h.store.get('enterprise-dev/nodes/index.json')!.etag;
+  await h.call(DESKTOP, { action: 'beat', taskId: c.body.claimed.taskId, leaseId: c.body.claimed.leaseId, checkpoint: { n: 1 } });
+  assert.equal(h.store.get('enterprise-dev/nodes/index.json')!.etag, etag, 'a lease beat does not rewrite the index');
+  await h.call(DESKTOP, { action: 'complete', taskId: c.body.claimed.taskId, leaseId: c.body.claimed.leaseId, result: { ok: 1 } });
+  assert.equal(idx().tasks[s.body.task.taskId].status, 'completed');
+  assert.equal(lists, 1, 'no list after the index was built');
+  // a lost index entry: the task is invisible until the hourly rebuild, then claimable
+  const s2 = await h.call(LENOVO, { action: 'submit', kind: 'echo' });
+  const lost = idx(); delete lost.tasks[s2.body.task.taskId];
+  h.store.set('enterprise-dev/nodes/index.json', { value: JSON.stringify(lost), etag: '"lost"' });
+  assert.equal((await h.call(DESKTOP, { action: 'claim', status: {} })).body.claimed, null);
+  h.tick(61 * 60_000);
+  assert.equal((await h.call(DESKTOP, { action: 'claim', status: {} })).body.claimed?.taskId, s2.body.task.taskId);
+  assert.equal(lists, 2);
+});
+
+await test('index: reclaim of an expired lease and cancel both go through the index', async () => {
+  const h = await registered();
+  const s = await h.call(LENOVO, { action: 'submit', kind: 'echo' });
+  const a = await h.call(DESKTOP, { action: 'claim' });
+  assert.equal(a.body.claimed.taskId, s.body.task.taskId);
+  h.tick(LEASE_MS + 1000);
+  const b = await h.call(LENOVO, { action: 'claim' });   // the laptop may run echo: reclaims the expired lease
+  assert.equal(b.body.claimed?.taskId, s.body.task.taskId); assert.equal(b.body.claimed.attempt, 2);
+  assert.equal((await h.call(LENOVO, { action: 'cancel', taskId: s.body.task.taskId })).status, 200);
+  const hb = await h.call(LENOVO, { action: 'heartbeat' });
+  assert.deepEqual(hb.body.cancelled, [s.body.task.taskId]);
+});
+
+console.log(`\n${passed} passed (all)`);
