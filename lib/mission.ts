@@ -53,6 +53,14 @@ export type MissionState = {
   lanes?: LaneState[];
   /** Reader station: checked solicitation facts (genovus-mission-control/rfps.py; staff only). */
   rfps?: RfpFacts[];
+  /** Enterprise nodes: laptop + desktop health and the shared task list (genovus-mission-control/nodes.py; staff only). */
+  nodes?: NodesSnap;
+};
+export type NodeStatus = { gpuUtilPct?: number; vramUsedMb?: number; gpuTempC?: number; diskFreeGb?: number; ramFreeMb?: number; uptimeH?: number; busyTask?: string; busyKind?: string };
+export type NodesSnap = {
+  observedAt: string | null; stale: boolean; error: string | null;
+  nodes: { id: string; role: string; gpu: { name: string; vramMb: number } | null; cpuThreads: number | null; ramMb: number | null; lastBeat: string; online: boolean; status: NodeStatus | null; statusAt: string | null }[];
+  tasks: { counts: Record<string, number>; recent: { taskId: string; kind: string; status: string; by: string | null; submittedBy: string; escalated: boolean; updatedAt: string }[] };
 };
 export type ScoringNeed = { kind: 'blind' | 'versions'; project: string; title: string; href: string; set_id?: string; letters?: string[]; count?: number };
 export type JournalItem = { at: string; kind: 'decision' | 'note' | 'resolved' | 'ask'; project: string; title: string; detail?: string; order?: string | null; key?: string | null };

@@ -478,6 +478,7 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
         {running.length ? running.map((o) => <OrderLine key={o.order} o={o} now={now} present={present} />) : <p className="fg-pad">No order is running right now.</p>}
         <div className="fg-row"><button type="button" className="fg-btn" onClick={() => go('agents')}>Open Agent Universe</button></div>
       </Instrument>
+      {!present && m.nodes ? <MachinesPanel n={m.nodes} now={now} /> : null}
       {!present ? (
         <Instrument title="Decision inbox" aside="operator">
           {decisions.length ? decisions.map((d) => <div key={d.title} className="fg-line"><Lamp state="blocked" small /><div><b>{d.title}</b><span>{d.why}</span></div></div>) : <p className="fg-pad">No open operator decisions.</p>}
@@ -489,6 +490,36 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
       )}
     </div>
     </>
+  );
+}
+
+// Both Genovus machines (staff only): online = a heartbeat in the last 12 min (nodes-core NODE_ALIVE_MS); live status
+// comes with each heartbeat. Read from the published snapshot, so its age is shown and a failed read says so.
+const NODE_LABEL: Record<string, string> = { 'node:lenovo-genesisarch': 'Laptop · Lenovo', 'node:desktop-sovi': 'Desktop · Sovi' };
+function MachinesPanel({ n, now }: { n: NonNullable<MissionState['nodes']>; now: number }) {
+  const online = n.nodes.filter((x) => x.online).length;
+  const open = (n.tasks.counts.queued ?? 0) + (n.tasks.counts.running ?? 0);
+  return (
+    <Instrument title="Machines" aside={`${online} of 2 online`}>
+      {(['node:lenovo-genesisarch', 'node:desktop-sovi'] as const).map((id) => {
+        const x = n.nodes.find((y) => y.id === id);
+        const s = x?.status;
+        const facts = x ? [
+          x.gpu ? `${x.gpu.name.replace(/^NVIDIA GeForce /, '')} ${Math.round(x.gpu.vramMb / 1024)} GB` : 'no GPU',
+          s?.gpuUtilPct != null ? `GPU ${s.gpuUtilPct}%` : null,
+          s?.gpuTempC != null ? `${s.gpuTempC}°C` : null,
+          s?.diskFreeGb != null ? `${s.diskFreeGb} GB free` : null,
+          s?.busyKind ? `running ${s.busyKind}` : null,
+        ].filter(Boolean).join(' · ') : 'not joined yet';
+        return (
+          <div key={id} className="fg-line">
+            <Lamp state={!x ? 'planned' : x.online ? (s?.busyTask ? 'building' : 'operational') : 'stale'} small />
+            <div><b>{NODE_LABEL[id]}</b><span>{x ? `${x.online ? 'online' : 'offline'} · last heartbeat ${ago(x.lastBeat, now)} · ${facts}` : facts}</span></div>
+          </div>
+        );
+      })}
+      <p className="fg-pad">{open ? `${open} machine task${open === 1 ? '' : 's'} open` : 'No machine tasks open.'}{n.stale ? ` Snapshot from ${ago(n.observedAt, now)}: the last read failed.` : ''}</p>
+    </Instrument>
   );
 }
 
