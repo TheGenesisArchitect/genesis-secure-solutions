@@ -6,13 +6,14 @@ import { getViewer } from '@/lib/session';
 import { loadIntel, hallData, hallNodes } from '@/lib/datacenter';
 import { loadMission } from '@/lib/mission';
 import { listMotionProjects } from '@/lib/motion-projects';
+import { withLiveNodes } from '@/lib/nodes-live';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const v = await getViewer();
   if (!v?.staff) return NextResponse.json({ error: 'staff only' }, { status: 401 });
-  const [d, registry, mission] = await Promise.all([loadIntel(), listMotionProjects(), loadMission('staff').catch(() => null)]);
+  const [d, registry, mission] = await Promise.all([loadIntel(), listMotionProjects(), loadMission('staff').then(withLiveNodes).catch(() => null)]);
   if (!d) return NextResponse.json({ error: 'Nothing published yet: run genovus-studio-intel/publish.py' }, { status: 503, headers: { 'cache-control': 'no-store' } });
   const g = d.global;
   const hall = d.hall ? hallData(d.hall, registry) : null;

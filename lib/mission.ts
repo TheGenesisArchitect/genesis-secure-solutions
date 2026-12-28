@@ -59,6 +59,8 @@ export type MissionState = {
 export type NodeStatus = { gpuUtilPct?: number; vramUsedMb?: number; gpuTempC?: number; diskFreeGb?: number; ramFreeMb?: number; uptimeH?: number; busyTask?: string; busyKind?: string };
 export type NodesSnap = {
   observedAt: string | null; stale: boolean; error: string | null;
+  /** 'live': machines read straight from the shared task list (lib/nodes-live.ts); 'snapshot': Mission Control's 10-min publish */
+  source?: 'live' | 'snapshot';
   nodes: { id: string; role: string; gpu: { name: string; vramMb: number } | null; cpuThreads: number | null; ramMb: number | null; lastBeat: string; online: boolean; status: NodeStatus | null; statusAt: string | null }[];
   tasks: { counts: Record<string, number>; recent: { taskId: string; kind: string; status: string; by: string | null; submittedBy: string; escalated: boolean; updatedAt: string }[] };
 };
@@ -94,7 +96,8 @@ export async function loadMission(view: 'staff' | 'present'): Promise<MissionSta
 }
 
 /** The validator the console sends back as If-None-Match: one value per view and snapshot. */
-export const missionEtag = (view: 'staff' | 'present', d: MissionState) => `"mc-${view}-${d.generated_at}"`;
+export const missionEtag = (view: 'staff' | 'present', d: MissionState, extra = '') =>
+  `"mc-${view}-${d.generated_at}${extra ? `-${extra.replace(/[^\w.:|-]/g, '')}` : ''}"`;
 /** Compare an If-None-Match header with our validator, ignoring weak prefixes and quoting a proxy may add. */
 export function etagMatches(header: string | null, etag: string) {
   if (!header) return false;

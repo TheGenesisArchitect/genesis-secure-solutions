@@ -494,7 +494,8 @@ function MissionRoom({ m, s, present, now, go }: { m: MissionState | null; s: Sw
 }
 
 // Both Genovus machines (staff only): online = a heartbeat in the last 12 min (nodes-core NODE_ALIVE_MS); live status
-// comes with each heartbeat. Read from the published snapshot, so its age is shown and a failed read says so.
+// comes with each heartbeat. Read live from the shared task list (lib/nodes-live.ts), falling back to the published
+// snapshot, so its source and age are shown and a failed read says so.
 const NODE_LABEL: Record<string, string> = { 'node:lenovo-genesisarch': 'Laptop · Lenovo', 'node:desktop-sovi': 'Desktop · Sovi' };
 function MachinesPanel({ n, now }: { n: NonNullable<MissionState['nodes']>; now: number }) {
   const online = n.nodes.filter((x) => x.online).length;
@@ -518,7 +519,7 @@ function MachinesPanel({ n, now }: { n: NonNullable<MissionState['nodes']>; now:
           </div>
         );
       })}
-      <p className="fg-pad">{open ? `${open} machine task${open === 1 ? '' : 's'} open` : 'No machine tasks open.'}{n.stale ? ` Snapshot from ${ago(n.observedAt, now)}: the last read failed.` : ''}</p>
+      <p className="fg-pad">{open ? `${open} machine task${open === 1 ? '' : 's'} open` : 'No machine tasks open.'}{n.source === 'live' ? ' Machines live.' : ''}{n.stale ? ` Snapshot from ${ago(n.observedAt, now)}: the last read failed.` : ''}</p>
     </Instrument>
   );
 }

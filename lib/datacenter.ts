@@ -86,11 +86,11 @@ const HALL_STATUS: Record<string, string> = { intake: 'intake', scoping: 'intake
 // Both studio machines for the Hall's Studio Edge bench: the same heartbeat snapshot as the Console's Machines panel
 // (genovus-mission-control/nodes.py), trimmed to what the bench shows. No task inputs, results or ids leave here.
 export type HallNode = { id: string; role: string; gpu: { name: string; vramMb: number } | null; online: boolean; lastBeat: string; status: NodeStatus | null };
-export type HallNodes = { observedAt: string | null; stale: boolean; open: number; nodes: HallNode[] };
+export type HallNodes = { observedAt: string | null; stale: boolean; source: 'live' | 'snapshot'; open: number; nodes: HallNode[] };
 export function hallNodes(m: MissionState | null): HallNodes | null {
   const n = m?.nodes; if (!n) return null;
   return {
-    observedAt: n.observedAt, stale: n.stale, open: (n.tasks.counts.queued ?? 0) + (n.tasks.counts.running ?? 0),
+    observedAt: n.observedAt, stale: n.stale, source: n.source ?? 'snapshot', open: (n.tasks.counts.queued ?? 0) + (n.tasks.counts.running ?? 0),
     nodes: n.nodes.map((x) => ({ id: x.id, role: x.role, gpu: x.gpu, online: x.online, lastBeat: x.lastBeat,
       status: x.status ? { ...x.status, busyTask: x.status.busyTask ? 'yes' : undefined } : null })),
   };

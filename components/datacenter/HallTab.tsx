@@ -3,14 +3,18 @@
 // modules (lib/hall); this component gives them a container, mounts them in the browser only, and keeps the lens in
 // step with the page: picking a project in the left drawer lights its racks without reloading the room, and picking
 // one inside the Hall updates the address so the drawer follows.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 type HallApp = { setLens: (slug: string | null) => void; setMode: (m: 'map' | 'walk') => void; setNodes: (n: unknown) => void; dispose: () => void };
 
 // onProject: when given (the Enterprise room), a pick inside the Hall is handed back instead of changing the address.
-// nodes: the Studio Edge bench's live heartbeat snapshot (laptop + desktop); applied in place, so a refresh never remounts the room.
-export function HallTab({ data, dataKey, project, onProject, nodes }: { data: unknown; dataKey: string; project?: string | null; onProject?: (slug: string | null) => void; nodes?: unknown }) {
+// nodes: the Studio Edge bench's machine status (laptop + desktop); applied in place, so a refresh never remounts the room.
+// pollNodes: the standalone page (server-rendered once) re-reads /api/console/nodes every 60 s while visible; the
+// Enterprise room already polls its own snapshot and passes nodes down.
+export function HallTab({ data, dataKey, project, onProject, nodes: initial, pollNodes }: { data: unknown; dataKey: string; project?: string | null; onProject?: (slug: string | null) => void; nodes?: unknown; pollNodes?: boolean }) {
+  const [polled, setPolled] = useState<unknown>(undefined);
+  const nodes = polled !== undefined ? polled : initial;
   const root = useRef<HTMLDivElement>(null);
   const app = useRef<HallApp | null>(null);
   const router = useRouter();
@@ -36,6 +40,19 @@ export function HallTab({ data, dataKey, project, onProject, nodes }: { data: un
 
   useEffect(() => { app.current?.setLens(project ?? null); }, [project]);
   useEffect(() => { app.current?.setNodes(nodes ?? null); }, [nodes]);
+  useEffect(() => {
+    if (!pollNodes) return;
+    let alive = true;
+    const load = async () => {
+      if (document.visibilityState !== 'visible') return;
+      try {
+        const r = await fetch('/api/console/nodes', { cache: 'no-store' });
+        if (r.ok) { const j = (await r.json()) as { nodes: unknown }; if (alive && j.nodes) setPolled(j.nodes); }
+      } catch { /* keep what is on screen */ }
+    };
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [pollNodes]);
 
   return (
     <div className="hall-root" ref={root}>
