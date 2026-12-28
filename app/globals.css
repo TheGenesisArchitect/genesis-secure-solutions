@@ -2132,6 +2132,8 @@ button.chip{cursor:pointer}
 .hall-root .rack-tag span{font-weight:500;color:#9aa3ae;font-size:8.5px}
 .hall-root .rack-tag.exp,.hall-root .rack-tag.lit{border-color:rgba(255,163,26,.75);color:var(--h-a2);box-shadow:0 0 14px rgba(255,163,26,.35)}
 .hall-root .rack-tag.exp span,.hall-root .rack-tag.lit span{color:var(--h-a2)}
+.hall-root .rack-tag.node{border-color:rgba(61,214,145,.55)}
+.hall-root .rack-tag.node.off{border-color:rgba(255,255,255,.16);color:#9aa3ae}
 .hall-root:not(.walk) .rack-tag span{display:none}
 .hall-root .zone-tag{font:700 10px var(--mono);letter-spacing:.16em;color:#c9d2de;background:rgba(9,11,15,.6);border:1px solid var(--h-line);padding:4px 8px;border-radius:4px;pointer-events:none;white-space:nowrap}
 .hall-root .zone-tag.exp{color:var(--h-a2);border-color:rgba(255,163,26,.6)}

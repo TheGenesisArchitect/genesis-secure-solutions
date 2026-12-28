@@ -5,14 +5,14 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { HallTab } from '@/components/datacenter/HallTab';
-import type { HallData } from '@/lib/datacenter';
+import type { HallData, HallNodes } from '@/lib/datacenter';
 
 type G = {
   cacs: number | null; total_usd: number; gpu_usd: number; other_usd: number; approved_s: number; sessions: number; gpu_hours: number;
   keep_rate: number | null; first_pass_yield: number | null; judged: number; clips: number; recipes: Record<string, number>; lessons: number;
   projects_active: number; projects_intake: number; scorecards: number; standing_usd_month: number;
 };
-type Snap = { generated_at: string; hallKey: string | null; hall: HallData | null; global: G };
+type Snap = { generated_at: string; hallKey: string | null; hall: HallData | null; nodes?: HallNodes | null; global: G };
 
 const usd = (n: number | null | undefined, dp = 2) => (n == null ? 'n/a' : `$${n.toFixed(dp)}`);
 const pct = (r: number | null | undefined) => (r == null ? 'n/a' : `${Math.round(r * 100)}%`);
@@ -61,7 +61,7 @@ export function DataCenterRoom({ present }: { present: boolean }) {
         </header>
         <div className="fg-well">
           {snap.hall && snap.hallKey
-            ? <HallTab data={snap.hall} dataKey={snap.hallKey} project={lens} onProject={setLens} />
+            ? <HallTab data={snap.hall} dataKey={snap.hallKey} project={lens} onProject={setLens} nodes={present ? null : snap.nodes ?? null} />
             : <p className="fg-state">The Hall has not been published yet.</p>}
         </div>
         {!present ? <div className="fg-row"><Link className="fg-btn" href="/console/datacenter">Open the full Data Center</Link></div> : null}

@@ -10,7 +10,8 @@ import { requireStaff } from '@/lib/session';
 import { listMotionProjects, KINDS, STATUS_LABEL, type MotionProject } from '@/lib/motion-projects';
 import { ProjectDrawer } from '@/components/motion/ProjectDrawer';
 import { HallTab } from '@/components/datacenter/HallTab';
-import { hallData } from '@/lib/datacenter';
+import { hallData, hallNodes } from '@/lib/datacenter';
+import { loadMission } from '@/lib/mission';
 import { ProjectFrame } from '@/components/motion/ProjectFrame';
 import { loadIntel, usd, pct, type DataCenterIntel, type DCProject, type Recipe, type Scorecard, type ScopeResult } from '@/lib/datacenter';
 
@@ -283,7 +284,7 @@ export default async function DataCenter({ searchParams }: { searchParams: Promi
   await requireStaff();
   const sp = await searchParams;
   const tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : 'intelligence') as Tab;
-  const [d, registry] = await Promise.all([loadIntel(), listMotionProjects()]);
+  const [d, registry, mission] = await Promise.all([loadIntel(), listMotionProjects(), tab === 'hall' ? loadMission('staff').catch(() => null) : null]);
   const project = d?.projects.find((p) => p.slug === sp.project);
   const reg = registry.find((p) => p.slug === sp.project);
   const title = reg?.title ?? project?.title;
@@ -303,7 +304,7 @@ export default async function DataCenter({ searchParams }: { searchParams: Promi
       )}
       <TabBar tab={tab} project={sp.project} />
       {tab === 'hall' ? (
-        d?.hall ? <HallTab data={hallData(d.hall, registry)} dataKey={`${d.generated_at}|${registry.map((r) => `${r.slug}:${r.status}:${r.updated_at}`).join(',')}`} project={sp.project ?? null} />
+        d?.hall ? <HallTab data={hallData(d.hall, registry)} dataKey={`${d.generated_at}|${registry.map((r) => `${r.slug}:${r.status}:${r.updated_at}`).join(',')}`} project={sp.project ?? null} nodes={hallNodes(mission)} />
           : <Empty title="The Hall has no data yet">Run <code>python publish.py --upload</code> in genovus-studio-intel; the Hall reads the same private summary as the other tabs.</Empty>
       ) : reg ? (
         <>

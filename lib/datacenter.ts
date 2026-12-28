@@ -2,6 +2,7 @@
 // library and project ledgers, published by genovus-studio-intel/publish.py to private Blob (datacenter/intel.json).
 // This public repository holds only the code; the numbers, client names and recipes are private studio IP.
 import { get } from '@vercel/blob';
+import type { MissionState, NodeStatus } from '@/lib/mission';
 import type { MotionProject } from './motion-projects';
 
 export type Scorecard = {
@@ -82,6 +83,19 @@ export const pct = (r: number | null | undefined) => (r == null ? '-' : `${Math.
 
 const HALL_STATUS: Record<string, string> = { intake: 'intake', scoping: 'intake', launched: 'active', production: 'active', delivered: 'done', paused: 'paused', archived: 'archived' };
 /** The published Hall merged with the live project registry (titles, status, caps; registry-only projects added). */
+// Both studio machines for the Hall's Studio Edge bench: the same heartbeat snapshot as the Console's Machines panel
+// (genovus-mission-control/nodes.py), trimmed to what the bench shows. No task inputs, results or ids leave here.
+export type HallNode = { id: string; role: string; gpu: { name: string; vramMb: number } | null; online: boolean; lastBeat: string; status: NodeStatus | null };
+export type HallNodes = { observedAt: string | null; stale: boolean; open: number; nodes: HallNode[] };
+export function hallNodes(m: MissionState | null): HallNodes | null {
+  const n = m?.nodes; if (!n) return null;
+  return {
+    observedAt: n.observedAt, stale: n.stale, open: (n.tasks.counts.queued ?? 0) + (n.tasks.counts.running ?? 0),
+    nodes: n.nodes.map((x) => ({ id: x.id, role: x.role, gpu: x.gpu, online: x.online, lastBeat: x.lastBeat,
+      status: x.status ? { ...x.status, busyTask: x.status.busyTask ? 'yes' : undefined } : null })),
+  };
+}
+
 export function hallData(h: HallData, registry: MotionProject[]): HallData {
   const bySlug = new Map(h.projects.map((p) => [p.slug, p]));
   const projects: HallProject[] = h.projects.map((p) => {

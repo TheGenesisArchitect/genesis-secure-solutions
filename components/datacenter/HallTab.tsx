@@ -6,16 +6,18 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 
-type HallApp = { setLens: (slug: string | null) => void; setMode: (m: 'map' | 'walk') => void; dispose: () => void };
+type HallApp = { setLens: (slug: string | null) => void; setMode: (m: 'map' | 'walk') => void; setNodes: (n: unknown) => void; dispose: () => void };
 
 // onProject: when given (the Enterprise room), a pick inside the Hall is handed back instead of changing the address.
-export function HallTab({ data, dataKey, project, onProject }: { data: unknown; dataKey: string; project?: string | null; onProject?: (slug: string | null) => void }) {
+// nodes: the Studio Edge bench's live heartbeat snapshot (laptop + desktop); applied in place, so a refresh never remounts the room.
+export function HallTab({ data, dataKey, project, onProject, nodes }: { data: unknown; dataKey: string; project?: string | null; onProject?: (slug: string | null) => void; nodes?: unknown }) {
   const root = useRef<HTMLDivElement>(null);
   const app = useRef<HallApp | null>(null);
   const router = useRouter();
   const first = useRef(project ?? null); first.current = project ?? null;
   const latest = useRef(data); latest.current = data;
   const pick = useRef(onProject); pick.current = onProject;
+  const live = useRef(nodes ?? null); live.current = nodes ?? null;
 
   useEffect(() => {
     let alive = true;
@@ -23,6 +25,7 @@ export function HallTab({ data, dataKey, project, onProject }: { data: unknown; 
       if (!alive || !root.current) return;
       app.current = mountHallApp(root.current, latest.current, {
         project: first.current,
+        nodes: live.current,
         onProject: (slug: string | null) => pick.current ? pick.current(slug) : router.replace(slug ? `/console/datacenter?tab=hall&project=${slug}` : '/console/datacenter?tab=hall', { scroll: false }),
       }) as HallApp;
     });
@@ -32,6 +35,7 @@ export function HallTab({ data, dataKey, project, onProject }: { data: unknown; 
   }, [dataKey]);
 
   useEffect(() => { app.current?.setLens(project ?? null); }, [project]);
+  useEffect(() => { app.current?.setNodes(nodes ?? null); }, [nodes]);
 
   return (
     <div className="hall-root" ref={root}>
@@ -48,7 +52,7 @@ export function HallTab({ data, dataKey, project, onProject }: { data: unknown; 
         <span><i style={{ background: '#ffa31a' }} />GPU</span><span><i style={{ background: '#6aa8ff' }} />Model Vault</span>
         <span><i style={{ background: '#8fb4e8' }} />Archive</span><span><i style={{ background: '#3dd691' }} />Network</span>
         <span><i style={{ background: '#b18cff' }} />QC gate</span><span><i style={{ background: '#ff7a45' }} />Review</span>
-        <span><i style={{ background: '#ff5a20' }} />R&amp;D</span><span><i style={{ background: '#6b7280' }} />Legacy</span>
+        <span><i style={{ background: '#ff5a20' }} />R&amp;D</span><span><i style={{ background: '#6b7280' }} />Legacy</span><span><i style={{ background: '#e8ecf2' }} />Studio machines</span>
         <span className="soft">Click any rack · pick a project on the left</span>
       </div>
       <div className="askbar">
@@ -56,6 +60,7 @@ export function HallTab({ data, dataKey, project, onProject }: { data: unknown; 
           <button type="button">What does the Broadway musical need?</button>
           <button type="button">Mesiah &amp; Zion</button>
           <button type="button">H200</button>
+          <button type="button">Studio machines</button>
           <button type="button">How full is the vault?</button>
           <button type="button">Expansion</button>
         </div>
