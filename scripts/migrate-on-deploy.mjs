@@ -6,6 +6,11 @@ import { spawnSync } from 'node:child_process';
 
 const env = process.env.VERCEL_ENV;
 const url = process.env.POSTGRES_URL_NON_POOLING || process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL;
+// MIGRATE_ON_DEPLOY=off (set only for a dev branch's previews, e.g. enterprise-nodes) skips it; never on production.
+if (env === 'preview' && process.env.MIGRATE_ON_DEPLOY === 'off') {
+  console.log('[migrate-on-deploy] skipped (preview, MIGRATE_ON_DEPLOY=off)');
+  process.exit(0);
+}
 if (!['production', 'preview'].includes(env ?? '') || !url) {
   console.log(`[migrate-on-deploy] skipped (${env ? `${env}, ${url ? 'url set' : 'no database url'}` : 'not a Vercel build'})`);
   process.exit(0);
