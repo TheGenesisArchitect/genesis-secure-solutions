@@ -60,6 +60,12 @@ export type AccountDeps = {
   randomBytes?: (n: number) => Uint8Array;
   /** Funnel analytics (optional; never awaited into a failure): first_script_activated with the anonymous sid only. */
   track?: (event: 'first_script_activated', sid: string | null) => Promise<void>;
+  /** Quote at upload (optional, never fails a submit): the writer's estimate is recorded against the queued job. */
+  recordQuote?: (q: { accountId: string; projectId: string; jobId: string; inputs: Record<string, unknown> }) => Promise<void>;
+  /** Paid service (optional): may the account start one more room? Billing off = the pilot answers yes within quota. */
+  canStart?: (accountId: string, used: number, quota: number) => Promise<boolean>;
+  /** Automatic dispatch (optional, never fails a submit): ask the dispatcher to look at the queue now. */
+  dispatch?: (jobId: string) => Promise<void>;
 };
 
 const H = { 'cache-control': 'private, no-store' };
@@ -235,6 +241,8 @@ export async function projectsPOST(req: Request, d: AccountDeps): Promise<Respon
   // Quota again at finalize: received projects other than this one must leave room for it.
   const received = acct.value.projects.filter((p) => p.status !== 'uploading' && p.projectId !== projectId).length;
   if (received >= acct.value.quota) return refuse(402, QUOTA_MESSAGE, { upgrade: true });
+  // Paid service (off in the pilot): no room paid for = keep the file, ask for checkout (nothing is read until paid).
+  if (d.canStart && !(await d.canStart(id, received, acct.value.quota).catch(() => false))) return ERR(402, 'Your room is ready to reserve. Complete checkout, then press Try again.', { checkout: true });
 
   const jobId = randomId(16, d.randomBytes);
   const job: Job = {
@@ -256,6 +264,10 @@ export async function projectsPOST(req: Request, d: AccountDeps): Promise<Respon
   if (d.track && res.account.projects.filter((p) => p.status !== 'uploading').length === 1) {
     await d.track('first_script_activated', sidFromCookieHeader(req.headers.get('cookie'))).catch(() => {});
   }
+  // Quote + dispatch: recorded and started after the receipt is safe; neither can fail the writer's submit.
+  const qi = b.quote && typeof b.quote === 'object' ? (b.quote as Record<string, unknown>) : {};
+  if (d.recordQuote) await d.recordQuote({ accountId: id, projectId, jobId, inputs: { ...qi, format: project.format } }).catch(() => {});
+  if (d.dispatch) await d.dispatch(jobId).catch(() => {});
   const view = writerView(res.account, nowMs);
   return J({ project: view.projects.find((p) => p.projectId === projectId) ?? null, account: view });
 }

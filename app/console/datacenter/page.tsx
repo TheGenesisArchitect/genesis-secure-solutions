@@ -10,6 +10,7 @@ import { requireStaff } from '@/lib/session';
 import { listMotionProjects, KINDS, STATUS_LABEL, type MotionProject } from '@/lib/motion-projects';
 import { ProjectDrawer } from '@/components/motion/ProjectDrawer';
 import { HallTab } from '@/components/datacenter/HallTab';
+import { CloudMachines } from '@/components/datacenter/CloudMachines';
 import { hallData, hallNodes } from '@/lib/datacenter';
 import { loadMission } from '@/lib/mission';
 import { withLiveNodes } from '@/lib/nodes-live';
@@ -22,6 +23,7 @@ export const dynamic = 'force-dynamic';
 const TABS = [
   { key: 'intelligence', label: 'Intelligence' },
   { key: 'hall', label: 'Hall' },
+  { key: 'cloud', label: 'Cloud machines' },
   { key: 'projects', label: 'Projects' },
   { key: 'recipes', label: 'Recipes' },
   { key: 'scorecards', label: 'Scorecards' },
@@ -307,6 +309,8 @@ export default async function DataCenter({ searchParams }: { searchParams: Promi
       {tab === 'hall' ? (
         d?.hall ? <HallTab data={hallData(d.hall, registry)} dataKey={`${d.generated_at}|${registry.map((r) => `${r.slug}:${r.status}:${r.updated_at}`).join(',')}`} project={sp.project ?? null} nodes={hallNodes(mission)} pollNodes />
           : <Empty title="The Hall has no data yet">Run <code>python publish.py --upload</code> in genovus-studio-intel; the Hall reads the same private summary as the other tabs.</Empty>
+      ) : tab === 'cloud' && !reg ? (
+        <CloudMachines />
       ) : reg ? (
         <>
           <RegistryHeader r={reg} />

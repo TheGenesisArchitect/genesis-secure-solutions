@@ -2,7 +2,8 @@
 // Account documents are written with ETag ifMatch; email pointers and jobs are create-only (allowOverwrite: false).
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { del, get, issueSignedToken, list, presignUrl, put, BlobPreconditionFailedError } from '@vercel/blob';
+import { del, get, issueSignedToken, list, presignUrl, put } from '@vercel/blob';
+import { deleteRecord, listKeys, putRecord, readJson, writeJson } from '@/lib/writers-store';
 import { generateClientTokenFromReadWriteToken, handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { getViewer } from '@/lib/session';
 import { manifestKey } from '@/lib/writers-core';
@@ -14,35 +15,8 @@ import { recordServerEvent } from '@/lib/writers-events';
 import { directionKey, type StoredDirection } from '@/lib/writers-direction';
 import { directClaude } from '@/lib/writers-direct-claude';
 
-export async function readJson(key: string): Promise<{ json: unknown; etag: string } | null> {
-  try {
-    const r = await get(key, { access: 'private', useCache: false });
-    if (!r || r.statusCode !== 200 || !r.stream) return null;
-    // Larger JSON is served compressed with a weak ETag (W/"…"), which ifMatch never accepts; the strong form does.
-    return { json: JSON.parse(await new Response(r.stream).text()), etag: r.blob.etag.replace(/^W\//, '') };
-  } catch {
-    return null;
-  }
-}
-
-/** create-only (etag null) or conditional overwrite (ifMatch). Any refusal is reported as 'conflict' after a re-read
- *  confirms the blob exists / changed; other failures throw. */
-export async function writeJson(key: string, value: unknown, etag: string | null): Promise<'ok' | 'conflict'> {
-  try {
-    await put(key, JSON.stringify(value, null, 2), {
-      access: 'private', contentType: 'application/json', addRandomSuffix: false,
-      ...(etag ? { allowOverwrite: true, ifMatch: etag } : { allowOverwrite: false }),
-    });
-    return 'ok';
-  } catch (e) {
-    // A refused ifMatch is a definite "someone wrote first" (the re-read below can still see the older copy for a
-    // moment), so report it as a conflict and let the caller re-read and retry.
-    if (e instanceof BlobPreconditionFailedError) return 'conflict';
-    const now = await readJson(key);
-    if (etag ? !now || now.etag !== etag : !!now) return 'conflict';
-    throw e;
-  }
-}
+// Records route through the store (database or Blob by WRITERS_STORE); room media and uploads stay in Blob.
+export { readJson, writeJson } from '@/lib/writers-store';
 
 async function readAccount(accountId: string): Promise<Stored<Account> | null> {
   const r = await readJson(accountKey(accountId));
@@ -58,17 +32,11 @@ export const accountDeps: AccountDeps = {
     return typeof id === 'string' ? id : null;
   },
   claimEmail: async (hash, accountId) => (await writeJson(emailKey(hash), { schema: 'writers.email/1', accountId }, null)) === 'ok',
-  dropEmail: async (hash) => { await del(emailKey(hash)); },
+  dropEmail: async (hash) => { await deleteRecord(emailKey(hash)); },
   readAccount,
   writeAccount: (a, etag) => writeJson(accountKey(a.accountId), a, etag),
   listAccounts: async () => {
-    const keys: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await list({ prefix: 'writers/accounts/', cursor, limit: 1000 });
-      for (const b of page.blobs) if (b.pathname.endsWith('.json')) keys.push(b.pathname);
-      cursor = page.hasMore ? page.cursor : undefined;
-    } while (cursor);
+    const keys = (await listKeys('writers/accounts/')).filter((k) => k.endsWith('.json'));
     const docs = await Promise.all(keys.map((k) => readAccount(k.slice('writers/accounts/'.length, -'.json'.length))));
     return docs.filter((x): x is Stored<Account> => !!x).map((x) => x.value);
   },
@@ -91,7 +59,7 @@ export const accountDeps: AccountDeps = {
   },
   deleteUpload: async (pathname) => { await del(pathname); },
   putJob: async (job) => {
-    await put(jobKey(job.jobId), JSON.stringify(job, null, 2), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: false });
+    if ((await writeJson(jobKey(job.jobId), job, null)) !== 'ok') throw new Error('job already exists');
   },
   reviewExists: async (ref) => !!(await readJson(ref)),
   // guarded release: the job's verdict, its REVIEW.json reasons and the manifest's scene-drop marker (all private Blob)
@@ -113,6 +81,9 @@ export const accountDeps: AccountDeps = {
   // WRITERS_REVIEWER_CALIBRATION: default ON; set to 'off' to let agent releases open rooms without staff approval.
   calibration: () => calibrationOn(process.env.WRITERS_REVIEWER_CALIBRATION),
   track: (event, sid) => recordServerEvent(event, sid),
+  recordQuote: async (q) => (await import('@/lib/writers-quote-server')).recordQuote(q),
+  canStart: async (accountId, used, quota) => (await import('@/lib/writers-billing-server')).canStart(accountId, used, quota),
+  dispatch: async (jobId) => (await import('@/lib/writers-dispatch-server')).kick(jobId),
   roomExists: async (roomId) => { const r = await readJson(manifestKey(roomId)); return !!r && (r.json as { roomId?: unknown })?.roomId === roomId; },
   // living rooms: manifest.json | manifest.next.json | manifest.v<x.y>.json only (never media, never state)
   readRoomDoc: async (roomId, name) => {
@@ -154,7 +125,7 @@ export const workerDeps: WorkerDeps = {
   readDoc: async (key) => (/^writers\/fixes\/[a-z0-9]{16}\/fx[a-z0-9]{10}\.json$/.test(key) ? (await readJson(key))?.json ?? null : null),
   putDoc: async (key, doc) => {
     if (!/^writers\/(?:costs|ear)\/[a-z0-9]{16}\.json$/.test(key)) throw new Error('bad report key');
-    await put(key, JSON.stringify(doc), { access: 'private', contentType: 'application/json', addRandomSuffix: false, allowOverwrite: true });
+    await putRecord(key, doc);
   },
   // WRITERS_PURGE_AFTER_RELEASE=on restores delete-after-release; default keeps released rooms' work for revisions
   purgeAfterRelease: () => /^(on|1|true|yes)$/i.test((process.env.WRITERS_PURGE_AFTER_RELEASE ?? '').trim()),
@@ -166,12 +137,7 @@ export const workerDeps: WorkerDeps = {
   writeJob: (job, etag) => writeJson(jobKey(job.jobId), job, etag),
   listJobIds: async () => {
     const ids: string[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await list({ prefix: 'writers/queue/', cursor, limit: 1000 });
-      for (const b of page.blobs) { const id = b.pathname.slice('writers/queue/'.length, -'.json'.length); if (b.pathname.endsWith('.json') && JOB_ID.test(id)) ids.push(id); }
-      cursor = page.hasMore ? page.cursor : undefined;
-    } while (cursor);
+    for (const k of await listKeys('writers/queue/')) { const id = k.slice('writers/queue/'.length, -'.json'.length); if (k.endsWith('.json') && JOB_ID.test(id)) ids.push(id); }
     return ids;
   },
   signGet: async (pathname, validUntil) => {

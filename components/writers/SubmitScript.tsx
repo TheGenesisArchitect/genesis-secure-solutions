@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { put } from '@vercel/blob/client';
 import { DIRECT_UPLOAD_MAX_BYTES, DIRECT_UPLOAD_TOO_LARGE, FORMAT_LABEL, PROJECT_FORMATS, SOURCE_CT, randomId, uploadKey, type ProjectFormat, type SourceExt } from '@/lib/writers-accounts';
 import { UpgradePrompt } from './UpgradePrompt';
+import { QuoteCard, type QuoteChoice } from './QuoteCard';
 
 const ACCEPT = '.pdf,.fdx,.fountain,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const EXT = /\.(pdf|fdx|fountain|docx)$/i;
@@ -39,6 +40,7 @@ export function SubmitScript({ accountId, used, quota, upgradeRequested }: { acc
   const [format, setFormat] = useState<ProjectFormat | ''>('');
   const [file, setFile] = useState<File | null>(null);
   const [agree, setAgree] = useState(false);
+  const quoteRef = useRef<QuoteChoice | null>(null);
   const [phase, setPhase] = useState<Phase>('idle');
   const [failedAt, setFailedAt] = useState<Phase | null>(null);
   const [pct, setPct] = useState(0);
@@ -59,7 +61,7 @@ export function SubmitScript({ accountId, used, quota, upgradeRequested }: { acc
     setPhase('verify'); setFailedAt(null); setErr(null);
     let res: Response;
     try {
-      res = await fetch('/api/writers/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'finalize', projectId }) });
+      res = await fetch('/api/writers/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'finalize', projectId, quote: quoteRef.current }) });
     } catch {
       return fail('verify', 'Your file arrived, but we couldn’t reach the studio to confirm it. Check your connection and press Try again.');
     }
@@ -177,6 +179,7 @@ export function SubmitScript({ accountId, used, quota, upgradeRequested }: { acc
           <small id="wr-file-hint">PDF, Final Draft (.fdx), Fountain or Word (.docx), up to 50 MB.{file ? ` Selected: ${file.name} (${size(file.size)}).` : ''}</small>
         </div>
       </div>
+      <QuoteCard format={format} file={file} onChange={(c) => { quoteRef.current = c; }} />
       <div className="wr-field">
         <label className="wr-check" htmlFor="wr-terms">
           <input id="wr-terms" type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} required disabled={busy} aria-describedby="wr-terms-list" />

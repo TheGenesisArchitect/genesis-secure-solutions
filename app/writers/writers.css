@@ -437,3 +437,20 @@
 .wr-bib-script-view{width:100%;height:min(80vh,900px);border:1px solid var(--wr-edge);border-radius:12px;background:#fff}
 .wr-bib-subhead{margin:6px 0 0;font-size:18px;font-weight:800}
 @media print{.wr-bib-script{display:none}}
+
+/* Quote at upload (QuoteCard): price and time from the quote engine */
+.wr-quote{border:1px solid #3a3f4a;border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:10px;background:linear-gradient(180deg,rgba(255,138,61,.06),transparent)}
+.wr-quote-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.wr-quote-label{font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.75}
+.wr-quote-price{font-size:22px}
+.wr-quote-price b{font-weight:700;color:var(--wr-orange)}
+.wr-quote-price s{opacity:.55;margin-right:4px}
+.wr-quote-price small{font-size:13px;opacity:.7;margin-left:4px}
+.wr-quote-eta{font-size:16px;font-weight:600}
+.wr-quote-stages{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0;padding:0;list-style:none;font-size:13px;opacity:.85}
+.wr-quote-stages li small{opacity:.65}
+.wr-quote-inputs{display:flex;gap:16px;flex-wrap:wrap}
+.wr-quote-inputs label{display:flex;flex-direction:column;gap:4px;font-size:14px;font-weight:600}
+.wr-quote-inputs input{width:110px;padding:8px 10px;border-radius:10px;border:1px solid #3a3f4a;background:transparent;color:inherit;font-size:16px}
+.wr-quote-inputs small{font-weight:400;font-size:12px;opacity:.65}
+.wr-quote-note{margin:0;font-size:13px;opacity:.75}

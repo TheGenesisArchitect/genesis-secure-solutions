@@ -5,7 +5,7 @@
 //                                                   the legacy per-job writers/costs/<jobId>.json is still read)
 //   writers/fixes/<jobId>/<fixId>.json              queued fix plans (create-only)
 import 'server-only';
-import { list } from '@vercel/blob';
+import { listKeys } from '@/lib/writers-store';
 import { getViewer } from '@/lib/session';
 import { loadManifest, mediaKey, parseScript, stateKey, type RoomManifest, type ScriptLine } from '@/lib/writers';
 import { readJson, writeJson, workerDeps } from '@/lib/writers-accounts-deps';
@@ -71,19 +71,14 @@ export async function loadEarView(roomId: string, job: Job | null, review: unkno
 /** every stored COSTS.json, validated again on the way out */
 export async function loadLiveCosts(): Promise<CostsDoc[]> {
   const out: { doc: CostsDoc; legacy: boolean }[] = [];
-  let cursor: string | undefined;
   try {
-    do {
-      const page = await list({ prefix: 'writers/costs/', cursor, limit: 1000 });
-      for (const b of page.blobs) {
-        const k = parseCostsKey(b.pathname);
-        if (!k) continue;
-        const r = await readJson(b.pathname).catch(() => null);
-        const c = r ? validateCosts(r.json, k.jobId) : null;
-        if (c && typeof c === 'object' && (k.attempt === null || k.attempt === c.attempt)) out.push({ doc: c, legacy: k.attempt === null });
-      }
-      cursor = page.hasMore ? page.cursor : undefined;
-    } while (cursor);
+    for (const key of await listKeys('writers/costs/')) {
+      const k = parseCostsKey(key);
+      if (!k) continue;
+      const r = await readJson(key).catch(() => null);
+      const c = r ? validateCosts(r.json, k.jobId) : null;
+      if (c && typeof c === 'object' && (k.attempt === null || k.attempt === c.attempt)) out.push({ doc: c, legacy: k.attempt === null });
+    }
   } catch { /* no costs yet, or the listing failed: the backfill still shows */ }
   return dedupeAttempts(out);
 }
