@@ -6,7 +6,9 @@
 // Every decision lands in writers_dispatch_log; every machine in writers_compute_runs (the Data Center reads both).
 import 'server-only';
 import { adminDb } from '@/lib/supabase/admin';
+import { del } from '@vercel/blob';
 import { blobReadJson, blobWriteJson } from '@/lib/writers-store';
+import { loadRates } from '@/lib/writers-quote-server';
 import { workerDeps } from '@/lib/writers-accounts-deps';
 import { decide, dispatchOn, jobOfPod, podName, policyFromEnv, POD_PREFIX, type Decision, type JobFact, type MachineFact } from '@/lib/writers-dispatch-core';
 
@@ -24,13 +26,14 @@ async function rp<T>(method: string, path: string, body?: unknown): Promise<T> {
   return (text ? JSON.parse(text) : null) as T;
 }
 
-type Pod = { id: string; name: string; status?: string; costPerHr?: number; createdAt?: string; lastStartedAt?: string };
+type Pod = { id: string; name: string; status?: string; cost?: number; createdAt?: string; startedAt?: string | null };
 
 async function machines(): Promise<(MachineFact & { name: string })[]> {
   const res = await rp<{ pods?: Pod[] }>('GET', '/pods');
-  return (res?.pods ?? []).filter((p) => p.name?.startsWith(POD_PREFIX) && p.status !== 'TERMINATED').map((p) => ({
+  // only machines this dispatcher named (wr-<16-char job>-<n>); anything else on the account is never touched
+  return (res?.pods ?? []).filter((p) => p.name?.startsWith(POD_PREFIX) && jobOfPod(p.name) && p.status !== 'TERMINATED').map((p) => ({
     id: p.id, name: p.name, jobId: jobOfPod(p.name), status: p.status ?? 'UNKNOWN',
-    usdHr: Number(p.costPerHr) || 0, createdAt: p.createdAt || p.lastStartedAt || new Date().toISOString(),
+    usdHr: Number(p.cost) || 0, createdAt: p.createdAt || p.startedAt || new Date(0).toISOString(),
   }));
 }
 
@@ -56,15 +59,32 @@ async function engineUrl(): Promise<{ url: string; version: string } | null> {
   return { url: await workerDeps.signGet(c.pathname, Date.now() + 4 * 3600_000), version: c.version ?? 'unknown' };
 }
 
+/** Hosted-voice credit cap for the job: the quote's estimate (pages x credits/page + roles x design credits) with
+ *  50% headroom, floored and capped, so one script can never run away with the voice account. */
+async function creditCap(jobId: string): Promise<number> {
+  const FLOOR = 1500, CEIL = 8000;
+  const [{ data }, rates] = await Promise.all([
+    adminDb().from('writers_quotes').select('inputs').eq('job_id', jobId).order('created_at', { ascending: false }).limit(1),
+    loadRates(),
+  ]);
+  const inp = (data?.[0]?.inputs ?? {}) as { pages?: number; roles?: number };
+  if (!rates || !inp.pages) return 6000;
+  const est = inp.pages * rates.credits_per_page + (inp.roles ?? 30) * rates.design_credits_per_role;
+  return Math.max(FLOOR, Math.min(CEIL, Math.ceil(est * 1.5)));
+}
+
 async function launch(d: Extract<Decision, { action: 'launch' }>, queued: number, running: number) {
   const missing = ['RUNPOD_API_KEY', 'RUNWAY_API_KEY', 'WRITERS_WORKER_TOKEN'].filter((k) => !process.env[k]);
   if (missing.length) return log('error', `not configured: ${missing.join(', ')}`, d.jobId, {}, queued, running);
   const n = (await launchCount(d.jobId)) + 1;
   if (n > MAX_LAUNCHES) return log('skip', `held for staff: ${MAX_LAUNCHES} machines already tried this job`, d.jobId, {}, queued, running);
-  // single winner across a racing kick + cron: create-only marker per (job, launch number)
-  if ((await blobWriteJson(`writers/dispatch/claims/${d.jobId}.${n}.json`, { at: new Date().toISOString() }, null)) !== 'ok') return;
   const eng = await engineUrl();
   if (!eng) return log('error', 'no engine bundle published', d.jobId, {}, queued, running);
+  // single winner across a racing kick + cron: create-only marker per (job, launch number); released below when no
+  // machine started, so a no-stock pass never wedges the job
+  const marker = `writers/dispatch/claims/${d.jobId}.${n}.json`;
+  if ((await blobWriteJson(marker, { at: new Date().toISOString() }, null)) !== 'ok') return;
+  const cap = await creditCap(d.jobId).catch(() => 6000);
   const name = podName(d.jobId, n);
   const refused: string[] = [];
   for (let i = 0; i < d.ladder.length; i++) {
@@ -77,21 +97,24 @@ async function launch(d: Extract<Decision, { action: 'launch' }>, queued: number
         env: {
           WRITERS_WORKER_TOKEN: process.env.WRITERS_WORKER_TOKEN!, RUNWAY_API_KEY: process.env.RUNWAY_API_KEY!,
           WR_ENGINE_URL: eng.url, WR_JOB: d.jobId, WR_API: API, WORKER_ID: `runpod:${name}`,
-          WR_GPU_USD_HR: String(rung.usd_hr), WR_HOLD_ON_FAIL: '1', WR_TIMEOUT_MIN: String(d.timeoutMin[i]),
+          WR_GPU_USD_HR: String(rung.usd_hr), WR_HOLD_ON_FAIL: '1', WR_TIMEOUT_MIN: String(d.timeoutMin[i]), WR_ARGS: `--max-credits ${cap}`,
         },
+        // hard backstop: the machine stops at its budget even if nothing else is watching
+        stopAt: new Date(Date.now() + (d.timeoutMin[i] + 10) * 60_000).toISOString(),
         // fetch the engine, run the job under its time budget, exit (the machine terminates on exit)
         entrypoint: ['/bin/bash', '-c'],
-        cmd: ['mkdir -p /wr && cd /wr && curl -fsSL "$WR_ENGINE_URL" | tar -xz && timeout "${WR_TIMEOUT_MIN}m" bash engine/worker_pod.sh "$WR_JOB" "$WR_API"; echo "worker done $?"'],
+        cmd: ['mkdir -p /wr && cd /wr && curl -fsSL "$WR_ENGINE_URL" | tar -xz && timeout "${WR_TIMEOUT_MIN}m" bash engine/worker_pod.sh "$WR_JOB" "$WR_API" $WR_ARGS; echo "worker done $?"'],
       });
       await adminDb().from('writers_compute_runs').insert({
         job_id: d.jobId, attempt: n, machine: 'gpu_pod', provider: 'runpod', provider_ref: pod.id, hardware: rung.gpu, stage: 'full',
-        usd_hr: Number(pod.costPerHr) || rung.usd_hr, started_at: new Date().toISOString(),
+        usd_hr: Number(pod.cost) || rung.usd_hr, voice_credits: null, started_at: new Date().toISOString(),
       });
-      return log('launch', `${rung.gpu} at $${rung.usd_hr}/hr, ${d.timeoutMin[i]} min budget`, d.jobId, { pod: pod.id, name, engine: eng.version, refused }, queued, running);
+      return log('launch', `${rung.gpu} at $${rung.usd_hr}/hr, ${d.timeoutMin[i]} min budget`, d.jobId, { pod: pod.id, name, engine: eng.version, credit_cap: cap, refused }, queued, running);
     } catch (e) {
       refused.push(`${rung.gpu}: ${(e as Error).message.slice(0, 120)}`);
     }
   }
+  await del(marker).catch(() => {});
   return log('wait', 'no machine on the ladder had stock; next tick retries', d.jobId, { refused }, queued, running);
 }
 

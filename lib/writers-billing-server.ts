@@ -15,7 +15,7 @@ export async function entitlements(accountId: string): Promise<Entitlement[]> {
 
 /** May this account start one more room? used = rooms already received (failed jobs excluded by the caller). */
 export async function canStart(accountId: string, used: number, pilotRooms: number): Promise<boolean> {
-  if (!billing()) return roomsLeft(false, [], used, Date.now(), pilotRooms) > 0;
+  if (!billing()) return true;            // the pilot: the tier quota already checked before this is called
   return roomsLeft(true, await entitlements(accountId), used, Date.now()) > 0;
 }
 

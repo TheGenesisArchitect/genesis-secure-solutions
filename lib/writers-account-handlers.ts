@@ -242,7 +242,9 @@ export async function projectsPOST(req: Request, d: AccountDeps): Promise<Respon
   const received = acct.value.projects.filter((p) => p.status !== 'uploading' && p.projectId !== projectId).length;
   if (received >= acct.value.quota) return refuse(402, QUOTA_MESSAGE, { upgrade: true });
   // Paid service (off in the pilot): no room paid for = keep the file, ask for checkout (nothing is read until paid).
-  if (d.canStart && !(await d.canStart(id, received, acct.value.quota).catch(() => false))) return ERR(402, 'Your room is ready to reserve. Complete checkout, then press Try again.', { checkout: true });
+  const can = d.canStart ? await d.canStart(id, received, acct.value.quota).catch(() => null) : true;
+  if (can === null) return ERR(503, 'Your file arrived, but we couldn’t confirm your room just now. Please press Try again.');
+  if (!can) return ERR(402, 'Your room is ready to reserve. Complete checkout, then press Try again.', { checkout: true });
 
   const jobId = randomId(16, d.randomBytes);
   const job: Job = {

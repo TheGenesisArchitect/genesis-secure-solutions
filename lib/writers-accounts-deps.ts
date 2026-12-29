@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { del, get, issueSignedToken, list, presignUrl, put } from '@vercel/blob';
 import { deleteRecord, listKeys, putRecord, readJson, writeJson } from '@/lib/writers-store';
 import { generateClientTokenFromReadWriteToken, handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { after } from 'next/server';
 import { getViewer } from '@/lib/session';
 import { manifestKey } from '@/lib/writers-core';
 import { ROOM_DOC, roomDocKey } from '@/lib/writers-revisions';
@@ -83,7 +84,8 @@ export const accountDeps: AccountDeps = {
   track: (event, sid) => recordServerEvent(event, sid),
   recordQuote: async (q) => (await import('@/lib/writers-quote-server')).recordQuote(q),
   canStart: async (accountId, used, quota) => (await import('@/lib/writers-billing-server')).canStart(accountId, used, quota),
-  dispatch: async (jobId) => (await import('@/lib/writers-dispatch-server')).kick(jobId),
+  // after the response: the writer's receipt never waits on Runpod
+  dispatch: async (jobId) => { after(async () => { await (await import('@/lib/writers-dispatch-server')).kick(jobId).catch(() => {}); }); },
   roomExists: async (roomId) => { const r = await readJson(manifestKey(roomId)); return !!r && (r.json as { roomId?: unknown })?.roomId === roomId; },
   // living rooms: manifest.json | manifest.next.json | manifest.v<x.y>.json only (never media, never state)
   readRoomDoc: async (roomId, name) => {
