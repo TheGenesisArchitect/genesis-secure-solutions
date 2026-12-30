@@ -47,7 +47,7 @@ export function scoreNotice(n: Notice, today: string): Opportunity | null {
   return {
     id: `s-${n.noticeId}`, kind: 'bid', source: 'sam', lane: 'feed', title: cap(title(n.title), 90), description: n.title,
     buyer: agency(n.fullParentPathName), incumbent: 'n/a', award: n.solicitationNumber ?? '', notice: n.solicitationNumber, usaspending: '',
-    link: `https://sam.gov/opp/${n.noticeId}/view`, start: (n.postedDate ?? today).slice(0, 10), end: due, due, posted: (n.postedDate ?? today).slice(0, 10),
+    link: `https://sam.gov/workspace/contract/opp/${n.noticeId}/view`, start: (n.postedDate ?? today).slice(0, 10), end: due, due, posted: (n.postedDate ?? today).slice(0, 10),
     amount: 0, naics: n.naicsCode ?? '', vehicle: n.type ?? TYPE[code] ?? 'Notice', setAside: n.typeOfSetAsideDescription ?? undefined,
     needs: ['sam', 'cap', ...(/^SDVOSB/.test(sa) ? ['vet'] : [])], fit: Math.min(100, svc.pts + setAside + place + time), why,
     next: /sources sought/i.test(n.type ?? '') ? 'Sources sought: answer with the capability statement to shape the set-aside.' : 'Read the solicitation and the attachments on SAM.gov, then decide Bid, Team, Watch or Pass.',
@@ -181,7 +181,7 @@ export async function fetchGssSam(now = new Date()): Promise<BidFeed | null> {
   const g = (await res.json()) as GssFeed;
   const rows: Opportunity[] = (g.rows ?? []).map((r) => ({
     id: `s-${r.id}`, kind: 'bid', source: 'sam', lane: 'feed', title: cap(r.title, 90), description: r.title, buyer: r.buyer, incumbent: 'n/a',
-    award: r.number, notice: r.number, usaspending: '', link: r.link, start: r.posted, end: r.due, due: r.due, posted: r.posted, amount: 0,
+    award: r.number, notice: r.number, usaspending: '', link: `https://sam.gov/workspace/contract/opp/${r.id}/view`, start: r.posted, end: r.due, due: r.due, posted: r.posted, amount: 0,
     naics: r.naics, vehicle: r.type, setAside: r.setAside === 'None' ? undefined : r.setAside,
     needs: ['sam', 'cap', ...(/service-disabled|SDVOSB/i.test(r.setAside) ? ['vet'] : [])], fit: r.fit, why: r.why,
     next: /sources sought/i.test(r.type) ? 'Sources sought: answer with the capability statement to shape the set-aside.' : 'Read the solicitation and the attachments on SAM.gov, then decide Bid, Team, Watch or Pass.',
