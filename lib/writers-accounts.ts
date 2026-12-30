@@ -295,7 +295,7 @@ export function releaseGuard(f: ReleaseFacts, waivers: unknown, by: string, nowM
   const open = openFlags(f);
   const at = new Date(nowMs).toISOString();
   const given = new Map<string, string>();
-  for (const w of Array.isArray(waivers) ? waivers.slice(0, 100) : []) {
+  for (const w of Array.isArray(waivers) ? waivers.slice(0, 1000) : []) {
     if (!w || typeof w !== 'object') continue;
     const flag = typeof (w as { flag?: unknown }).flag === 'string' ? (w as { flag: string }).flag.trim() : '';
     const note = typeof (w as { note?: unknown }).note === 'string' ? (w as { note: string }).note.replace(/\s+/g, ' ').trim().slice(0, WAIVER_NOTE_MAX) : '';

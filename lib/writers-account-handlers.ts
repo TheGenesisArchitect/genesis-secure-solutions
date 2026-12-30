@@ -289,7 +289,7 @@ export async function accountsGET(_req: Request, d: AccountDeps): Promise<Respon
 /** POST /api/writers/accounts (staff): {action:'move', accountId, from, to} | {action:'release', accountId, projectId, roomId}. */
 export async function accountsPOST(req: Request, d: AccountDeps): Promise<Response> {
   if (!sameOrigin(req)) return ERR(403, 'not allowed');
-  const r = await readJsonBody(req);
+  const r = await readJsonBody(req, 128 * 1024); // staff only: a long script can need a waiver for every flag
   if (!r.ok) return r.res;
   const v = await d.viewer();
   if (!v) return ERR(401, 'sign in first');

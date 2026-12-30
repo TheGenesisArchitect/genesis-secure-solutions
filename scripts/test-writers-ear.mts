@@ -78,6 +78,11 @@ check(g1.ok && g1.waivers.length === 2, 'release: unlocks when every remaining l
 const kept = setMark(setMark(stamped, 4, { mark: 'keep' }, 's', NOW), 5, { mark: 'keep' }, 's', NOW);
 const q2 = buildEarQueue({ lines, review, ear: earDoc, marks: kept, preview: null, scenes: [] });
 check(releaseGuard({ verdict: 'release', reasons: [], preview: null, lines: releaseLines(q2.items) }, [], 'staff:x', NOW).ok, 'release: unlocks with no waiver once every line is Keep or fixed');
+{ // a long script: 150 flagged lines can all be waived, and leaving one out still blocks
+  const fl = { verdict: 'fix_needed', reasons: ['r'], preview: null, lines: Array.from({ length: 150 }, (_, line) => ({ line, why: 'reviewer flag', resolved: false })) };
+  const ws = openFlags(fl).map((flag) => ({ flag, note: 'heard' }));
+  check(releaseGuard(fl, ws, 'staff:x', NOW).ok && !releaseGuard(fl, ws.slice(1), 'staff:x', NOW).ok, 'release: more than 100 flags can be waived; one missing still blocks');
+}
 check(!releaseGuard({ verdict: 'hold', reasons: [], preview: null, lines: releaseLines(q2.items) }, [], 'staff:x', NOW).ok, 'release: a hold verdict still blocks even with every line settled');
 const qd = buildEarQueue({ lines, review: null, ear: null, marks: emptyMarks(), preview: { scenes_ready: 2, scenes_total: 9 }, scenes: [{ n: 1, title: 'A', start_s: 0, end_s: 9, lines: 3 }, { n: 2, title: 'B', start_s: 9, end_s: 20, lines: 2 }] });
 check(qd.drops.length === 2 && qd.drops[0].scene === 2, 'queue: newest scene drops first while the room is partial');
