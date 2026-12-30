@@ -9,6 +9,8 @@ import { accountDeps } from '@/lib/writers-accounts-deps';
 import { WritersHeader } from '@/components/writers/WritersHeader';
 import { SubmitScript } from '@/components/writers/SubmitScript';
 import { UpgradePrompt } from '@/components/writers/UpgradePrompt';
+import { Helix } from '@/components/writers/Helix';
+import { SUGGEST, UPLOAD_LINE } from '@/lib/writers-helix';
 import '../writers.css';
 
 export const metadata = { title: "Submit a script · Writer's Room", robots: { index: false, follow: false } };
@@ -28,6 +30,7 @@ export default async function WritersSubmit() {
           <h1>Send us your pages.</h1>
           <p className="wr-soft">We&rsquo;ll read it, cast every character, perform the table read and open a private room for your production. You&rsquo;ll see each step as it happens.</p>
         </div>
+        <Helix surface="upload" line={UPLOAD_LINE} suggest={SUGGEST.upload} />
         {!acct || !view ? (
           <div className="wr-alert" role="alert">We couldn&rsquo;t open your account just now. Please refresh in a moment; nothing has been lost.</div>
         ) : view.used >= view.quota ? (

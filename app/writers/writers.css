@@ -205,7 +205,27 @@
 .wr-plates .st{display:block;font-size:12.5px;color:#a3a8b3}
 .wr-gift{display:inline-flex;margin-left:6px;font:500 10.5px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--wr-mint);border:1px solid rgba(127,212,154,.5);border-radius:999px;padding:4px 7px;vertical-align:middle}
 
-/* copilot */
+/* Helix */
+.wr-helix{gap:12px}
+.wr-hx-head{display:flex;align-items:center;gap:10px}
+.wr-hx-head img{height:32px;width:auto}
+.wr-helix p{margin:0;overflow-wrap:anywhere}
+.wr-hx-say{font-size:15.5px;line-height:1.55;white-space:pre-wrap;text-align:left}
+.wr-hx-log{display:flex;flex-direction:column;gap:18px;max-height:min(560px,60vh);overflow-y:auto;padding-right:4px}
+.wr-hx-turn{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.wr-hx-me{align-self:flex-end;max-width:90%;background:rgba(232,89,12,.2);border-radius:12px;padding:9px 13px;font-size:15px;line-height:1.45}
+.wr-hx-wait{font-size:14.5px;color:#d8bfa9}
+.wr-hx-flag{font-size:14px;color:var(--wr-gold)}
+.wr-hx-link{align-self:flex-start;min-height:44px;background:none;border:0;padding:0;color:var(--wr-orange-hi);font:600 14px var(--body);text-decoration:underline;cursor:pointer}
+.wr-hx-sugg{display:flex;flex-wrap:wrap;gap:8px}
+.wr-hx-ask{display:flex;gap:8px}
+.wr-hx-ask input{flex:1;min-width:0;min-height:44px;font:16px var(--body);color:var(--wr-cream);background:#0c0d11;border:1px solid var(--wr-edge-2);border-radius:10px;padding:10px 12px}
+.wr-hx-ask .wr-btn{min-height:44px}
+.wr-hx-note{width:100%;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.wr-hx-note label{font-size:14px;font-weight:600}
+.wr-hx-note textarea{width:100%;font:15px/1.45 var(--body);color:var(--wr-cream);background:#0c0d11;border:1px solid var(--wr-edge-2);border-radius:10px;padding:10px 12px;resize:vertical}
+
+/* room next steps */
 .wr-copilot{display:flex;flex-direction:column;gap:12px}
 .wr-tip{background:rgba(0,0,0,.22);border:1px solid rgba(232,89,12,.3);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px}
 .wr-tip h3{margin:0;font-size:17px;line-height:1.25}

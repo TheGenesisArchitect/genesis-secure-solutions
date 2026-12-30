@@ -19,6 +19,8 @@ import { chosenCover, mediaUrl, roomFacts, TIER_LABEL } from '@/components/write
 import { landingFlagOn, previewParam, shelfChrome, writersEntry } from '@/lib/writers-landing-core';
 import { landingMedia } from '@/lib/writers-landing-media';
 import { WritersLanding } from '@/components/writers/landing/Landing';
+import { Helix } from '@/components/writers/Helix';
+import { SUGGEST, shelfLine } from '@/lib/writers-helix';
 import './writers.css';
 import './landing.css';
 
@@ -96,6 +98,7 @@ export default async function WritersWorkspace({ searchParams }: { searchParams:
               <Link href="/writers/upload" className="wr-btn primary big">Submit your first script</Link>
             </div>
             <p className="wr-muted wr-welcome-note">PDF, Final Draft, Fountain or Word, up to 50 MB · {quota} scripts on your plan · private to you</p>
+            <Helix surface="shelf" suggest={SUGGEST.shelf} line={shelfLine([], quota)} />
           </section>
         ) : (
           <>
@@ -110,6 +113,10 @@ export default async function WritersWorkspace({ searchParams }: { searchParams:
                 {!chrome.shelfSubmit ? null : full ? <Link href="/writers/upload" className="wr-btn">Upgrade to submit more</Link> : <Link href="/writers/upload" className="wr-btn primary">+ Submit a script</Link>}
               </div>
             </div>
+
+            <Helix surface="shelf" suggest={SUGGEST.shelf} line={projects.length || !rooms.length
+              ? shelfLine(projects.map((p, k) => ({ title: p.title, released: p.released, step: p.steps.find((s) => s.state === 'current')?.label ?? null, job: jobs[k] ?? null })), Math.max(0, quota - used))
+              : rooms.length === 1 ? `${rooms[0].m.title} is open and ready to hear.` : `${rooms.length} rooms are open and ready to hear.`} />
 
             {projects.length ? (
               <section aria-labelledby="wr-projects" className="wr-shelf">

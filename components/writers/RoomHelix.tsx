@@ -1,14 +1,15 @@
 'use client';
-// The Copilot panel: cards from manifest.copilot. A card with a known action asks the studio for it; once the
-// request is recorded the card says so (and keeps saying so on the next visit, from state). Below the cards, "Notes to
-// the studio": the writer (or staff in the room) saves a note, optionally about one scene; saved notes are listed
-// newest first. A note only appears once the server has stored it.
+// Helix in one room, then the room's next steps (manifest.copilot cards) and "Notes to the studio". A card with a known
+// action asks the studio for it and says so once recorded. A note appears only once the server has stored it, whether
+// it was typed here or saved from one of Helix's suggestions.
 import { useId, useState, type FormEvent } from 'react';
 import type { RoomManifest } from '@/lib/writers';
 import { formatET } from '@/lib/writers-handlers';
 import { useRoom } from './RoomState';
 import { isRequestItem, type RequestItem } from './shared';
 import type { Role } from '@/lib/writers-share';
+import { SUGGEST } from '@/lib/writers-helix';
+import { Helix } from './Helix';
 
 const ASK: Record<RequestItem, string> = {
   request_bible: 'Request my Character Bible',
@@ -144,13 +145,16 @@ function Notes({ m, role }: { m: RoomManifest; role: Role }) {
   );
 }
 
-export function Copilot({ m, role = 'owner' }: { m: RoomManifest; role?: Role }) {
+export function RoomHelix({ m, role = 'owner', line }: { m: RoomManifest; role?: Role; line: string }) {
+  const { send } = useRoom();
   return (
-    <section className="wr-card warm wr-copilot" aria-labelledby="wr-copilot">
-      <p className="wr-eyebrow">Copilot{m.copilot.length ? ' · gives first' : ''}</p>
-      <h2 id="wr-copilot">{m.copilot.length ? 'From the Copilot' : 'Copilot'}</h2>
-      {role === 'reviewer' ? null : m.copilot.map((c) => <Card key={c.id} c={c} />)}
-      <Notes m={m} role={role} />
-    </section>
+    <>
+      <Helix surface="room" roomId={m.roomId} line={line} suggest={SUGGEST.room}
+        saveNote={(n) => send({ action: 'note', text: n.text, ...(n.scene !== null ? { scene: n.scene } : {}) })} />
+      <section className="wr-card wr-copilot" aria-label={role === 'reviewer' ? 'Notes' : 'Next steps and notes'}>
+        {role === 'reviewer' ? null : m.copilot.map((c) => <Card key={c.id} c={c} />)}
+        <Notes m={m} role={role} />
+      </section>
+    </>
   );
 }

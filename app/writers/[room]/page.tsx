@@ -1,4 +1,4 @@
-// The Writer's Room for one script: cover, table read, cast, Printing Press, Copilot, script health and cover choice.
+// The Writer's Room for one script: cover, table read, cast, Printing Press, Helix, script health and cover choice.
 // Only the writer(s) on the access list and staff may open it; anyone else gets a plain 404.
 import { notFound } from 'next/navigation';
 import { requireViewer } from '@/lib/session';
@@ -14,7 +14,8 @@ import { HeroCover, CoverChoice } from '@/components/writers/Covers';
 import { TableRead, FoleyFeature } from '@/components/writers/TableRead';
 import { Cast } from '@/components/writers/Cast';
 import { PressBoard } from '@/components/writers/Press';
-import { Copilot } from '@/components/writers/Copilot';
+import { RoomHelix } from '@/components/writers/RoomHelix';
+import { roomLine } from '@/lib/writers-helix';
 import { ScriptHealth } from '@/components/writers/ScriptHealth';
 import { KIND_LABEL, WRITER_KIND, roomFacts, shortSha } from '@/components/writers/shared';
 import { WelcomeCard } from '@/components/writers/Welcome';
@@ -107,8 +108,8 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               {editor ? <ScriptHealth m={m} /> : null}
               {editor ? <CoverChoice m={m} /> : null}
             </div>
-            <aside className="side" aria-label="Copilot">
-              <Copilot m={m} role={role} />
+            <aside className="side" aria-label="Helix">
+              <RoomHelix m={m} role={role} line={roomLine(m, role)} />
             </aside>
           </div>
 
