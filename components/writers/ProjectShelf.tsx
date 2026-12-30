@@ -24,11 +24,12 @@ export function StepTrack({ steps, id }: { steps: WriterProjectView['steps']; id
   );
 }
 
-export function ProjectCard({ p, job }: { p: WriterProjectView; job: string | null }) {
+export function ProjectCard({ p, job, cover = null }: { p: WriterProjectView; job: string | null; cover?: string | null }) {
   const id = `wr-p-${p.projectId}`;
   const updated = formatET(Date.parse(p.updatedAt));
   const body = (
     <>
+      {cover ? <img className="wr-proj-art" src={cover} alt="" loading="lazy" /> : null}
       <div className="wr-proj-top">
         <span className="wr-tier">{FORMAT_LABEL[p.format]}</span>
         {p.released ? <span className="wr-badge ready">Room open</span> : <span className="wr-badge">In production</span>}
