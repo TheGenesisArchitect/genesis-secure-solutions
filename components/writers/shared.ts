@@ -96,7 +96,7 @@ export function normalizeState(raw: unknown): WriterState {
 export const mediaUrl = (roomId: string, path: string) => `/api/writers/media?r=${encodeURIComponent(roomId)}&f=${encodeURIComponent(path)}`;
 
 export const TIER_LABEL: Record<Tier, string> = { page: 'Page', stage: 'Stage', press: 'Press' };
-export const KIND_LABEL: Record<RoomManifest['kind'], string> = { 'stage play': 'Stage play', film: 'Film', tv: 'TV', musical: 'Musical', other: 'Script' };
+export const KIND_LABEL: Record<RoomManifest['kind'], string> = { 'stage play': 'Stage play', film: 'Film', tv: 'TV', musical: 'Musical', book: 'Book', other: 'Script' };
 
 /** Press progress counted from the manifest's own plates. */
 export function pressCount(m: RoomManifest) {
@@ -131,8 +131,9 @@ export function chosenCover(m: RoomManifest, coverId: string | null) {
 }
 
 /** What a writer reads about their room (no tiers, no fingerprints): "Feature film · 135 min · 31 voices". */
-export const WRITER_KIND: Record<RoomManifest['kind'], string> = { film: 'Feature film', tv: 'TV pilot', 'stage play': 'Stage play', musical: 'Musical', other: 'Script' };
-export function roomFacts(m: Pick<RoomManifest, 'kind' | 'read' | 'characters'>): string {
+export const WRITER_KIND: Record<RoomManifest['kind'], string> = { film: 'Feature film', tv: 'TV pilot', 'stage play': 'Stage play', musical: 'Musical', book: 'Novel', other: 'Script' };
+export function roomFacts(m: Pick<RoomManifest, 'kind' | 'read' | 'characters' | 'pages' | 'edit'>): string {
+  if (m.edit) return `${WRITER_KIND[m.kind]} · ${m.pages} pages · first edit ready`;
   const mins = m.read?.duration_s && m.read.duration_s > 0 ? `${Math.max(1, Math.round(m.read.duration_s / 60))} min` : null;
   const voices = (m.characters ?? []).length;
   return [WRITER_KIND[m.kind] ?? 'Script', mins, voices ? `${voices} ${voices === 1 ? 'voice' : 'voices'}` : null].filter(Boolean).join(' · ');

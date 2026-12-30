@@ -44,7 +44,7 @@ function RoomCard({ m, cover, staff }: { m: RoomManifest; cover: string | null; 
   return (
     <Link href={`/writers/${m.roomId}`} className="wr-script" aria-label={`Open the Writer's Room for ${m.title}`}>
       <div className="art">
-        {c ? <img src={mediaUrl(m.roomId, (c.thumb ?? c.media).path)} alt="" loading="lazy" /> : <span className="none">Cover coming</span>}
+        {c ? <img src={mediaUrl(m.roomId, (c.thumb ?? c.media).path)} alt="" loading="lazy" /> : <span className="none">{m.edit ? 'First edit ready to review' : 'Cover coming'}</span>}
       </div>
       <div className="body">
         <span style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>

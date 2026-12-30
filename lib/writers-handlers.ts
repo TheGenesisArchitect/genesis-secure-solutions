@@ -326,10 +326,19 @@ export async function statePOST(req: Request, d: Deps): Promise<Response> {
     }
     return ERR(503, 'The room is busy, please save again.');
   }
-  const cur = await loadState(roomId, d);
-  const next = applyAction(cur, chk.a, v.email, at);
-  try { await d.writeState(roomId, next.key, next.value); } catch { return ERR(502, 'could not save, try again'); }
-  return J(await viewState(roomId, d, v, next.state));
+  // Same guard as notes: answers live together in one document, so two quick saves (or two people) must not overwrite
+  // each other. The document being changed is re-read with its ETag on every try.
+  const a = chk.a, key = a.action === 'choose_cover' ? 'cover' : a.action === 'confirm_correction' ? 'corrections' : 'requests';
+  for (let i = 0; i < 8; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 100 * i));
+    try {
+      const tagged = await d.readStateTagged<unknown>(roomId, key);
+      const cur = await loadState(roomId, { ...d, readState: async <T,>(r: string, k: string) => (k === key ? (tagged?.value ?? null) as T | null : d.readState<T>(r, k)) });
+      const next = applyAction(cur, a, v.email, at);
+      if ((await d.writeStateIf(roomId, key, next.value, tagged ? tagged.etag : null)) === 'ok') return J(await viewState(roomId, d, v, next.state));
+    } catch { return ERR(502, 'could not save, try again'); }
+  }
+  return ERR(503, 'The room is busy, please save again.');
 }
 
 /** POST /api/writers/upload multipart {file, title, accept_terms=yes} -> receipt without email */

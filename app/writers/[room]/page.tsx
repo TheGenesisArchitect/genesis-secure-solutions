@@ -16,6 +16,7 @@ import { Cast } from '@/components/writers/Cast';
 import { PressBoard } from '@/components/writers/Press';
 import { RoomHelix } from '@/components/writers/RoomHelix';
 import { roomLine } from '@/lib/writers-helix';
+import { EditReview } from '@/components/writers/EditReview';
 import { ScriptHealth } from '@/components/writers/ScriptHealth';
 import { KIND_LABEL, WRITER_KIND, roomFacts, shortSha } from '@/components/writers/shared';
 import { WelcomeCard } from '@/components/writers/Welcome';
@@ -65,9 +66,9 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               <b>Staff preview of the staged revision{version ? ` ${version}` : ''}.</b> The writer still hears the live version until you publish it in the console.
             </p>
           ) : null}
-          <WelcomeCard roomId={m.roomId} firstName={v.staff?.name ? v.staff.name.split(/\s+/)[0] : null} />
+          {m.edit ? null : <WelcomeCard roomId={m.roomId} firstName={v.staff?.name ? v.staff.name.split(/\s+/)[0] : null} />}
           {m.revision?.version ? <RevisionNote roomId={m.roomId} version={m.revision.version} summary={m.revision.summary ?? ''} preview={variant === 'next'} /> : null}
-          <section className="wr-hero" aria-labelledby="wr-title">
+          <section className={'wr-hero' + (m.edit && !m.covers.length ? ' book' : '')} aria-labelledby="wr-title">
             <HeroCover m={m} />
             <div className="copy">
               <p className="wr-eyebrow">{(staff ? KIND_LABEL[m.kind] : WRITER_KIND[m.kind]) ?? m.kind}{m.setting ? ` · ${m.setting}` : ''}</p>
@@ -88,8 +89,18 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
                 {staff && m.receipt_sha256 ? <> · receipt SHA-256 <b title={m.receipt_sha256}>{shortSha(m.receipt_sha256)}</b></> : null}
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                <a href="#listen" className="wr-btn primary">▶ Play the table read</a>
-                <a href="#wr-cast" className="wr-btn ghost">Meet the cast</a>
+                {m.edit ? (
+                  <>
+                    <a href="#wr-choices" className="wr-btn primary">Start with your {m.edit.choices.length} choices</a>
+                    <a href="#wr-continuity" className="wr-btn ghost">Continuity review</a>
+                    {src && canDownloadRule(role, share) ? <a href={`/api/writers/source?r=${m.roomId}`} className="wr-btn ghost">Download the annotated manuscript</a> : null}
+                  </>
+                ) : (
+                  <>
+                    <a href="#listen" className="wr-btn primary">▶ Play the table read</a>
+                    <a href="#wr-cast" className="wr-btn ghost">Meet the cast</a>
+                  </>
+                )}
               </div>
             </div>
           </section>
@@ -98,14 +109,14 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
 
           <div className="wr-cols">
             <div className="wide">
-              {readAlong ? null : <TableRead m={m} />}
+              {m.edit ? <EditReview m={m} canAnswer={editor} /> : readAlong ? null : <TableRead m={m} />}
               <FoleyFeature m={m} />
               <Cast m={m} />
               {editor ? <Share roomId={m.roomId} title={m.title} initial={ownerShareView(share)} defaultFrom={v.staff?.name ? v.staff.name.split(/\s+/)[0] : ''} /> : null}
-              <Bible m={m} initial={bible} readOnly={!editor}
-                script={src ? { name: src.name, bytes: src.bytes, viewable: VIEWABLE_SOURCE(src.type), canDownload: canDownloadRule(role, share) } : null} />
+              {m.edit ? null : <Bible m={m} initial={bible} readOnly={!editor}
+                script={src ? { name: src.name, bytes: src.bytes, viewable: VIEWABLE_SOURCE(src.type), canDownload: canDownloadRule(role, share) } : null} />}
               {editor ? <PressBoard m={m} staff={staff} /> : null}
-              {editor ? <ScriptHealth m={m} /> : null}
+              {editor && !m.edit ? <ScriptHealth m={m} /> : null}
               {editor ? <CoverChoice m={m} /> : null}
             </div>
             <aside className="side" aria-label="Helix">

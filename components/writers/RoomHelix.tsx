@@ -8,7 +8,7 @@ import { formatET } from '@/lib/writers-handlers';
 import { useRoom } from './RoomState';
 import { isRequestItem, type RequestItem } from './shared';
 import type { Role } from '@/lib/writers-share';
-import { SUGGEST } from '@/lib/writers-helix';
+import { SUGGEST, SUGGEST_EDIT } from '@/lib/writers-helix';
 import { Helix } from './Helix';
 
 const ASK: Record<RequestItem, string> = {
@@ -106,7 +106,7 @@ function Notes({ m, role }: { m: RoomManifest; role: Role }) {
           rows={4}
           onChange={(e) => setText(e.target.value)}
           aria-describedby={`${uid}-c`}
-          placeholder="A thought on a voice, a line or a scene"
+          placeholder={m.edit ? 'Anything else on your mind about the book' : 'A thought on a voice, a line or a scene'}
         />
         <small id={`${uid}-c`} className="wr-count">{text.length.toLocaleString('en-US')} / {NOTE_MAX.toLocaleString('en-US')}</small>
         {m.scenes.length ? (
@@ -149,7 +149,7 @@ export function RoomHelix({ m, role = 'owner', line }: { m: RoomManifest; role?:
   const { send } = useRoom();
   return (
     <>
-      <Helix surface="room" roomId={m.roomId} line={line} suggest={SUGGEST.room}
+      <Helix surface="room" roomId={m.roomId} line={line} suggest={m.edit ? SUGGEST_EDIT : SUGGEST.room}
         saveNote={(n) => send({ action: 'note', text: n.text, ...(n.scene !== null ? { scene: n.scene } : {}) })} />
       <section className="wr-card wr-copilot" aria-label={role === 'reviewer' ? 'Notes' : 'Next steps and notes'}>
         {role === 'reviewer' ? null : m.copilot.map((c) => <Card key={c.id} c={c} />)}

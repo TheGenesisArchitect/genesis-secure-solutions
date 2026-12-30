@@ -63,7 +63,8 @@ export function RoomStateProvider({ roomId, initial, children }: { roomId: strin
     return () => { live = false; };
   }, [roomId]);
 
-  const send = useCallback<Ctx['send']>(async (b) => {
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const post = useCallback<Ctx['send']>(async (b) => {
     try {
       const res = await fetch('/api/writers/state', {
         method: 'POST',
@@ -84,6 +85,12 @@ export function RoomStateProvider({ roomId, initial, children }: { roomId: strin
       return { ok: false, error: "We couldn't reach the studio. Check your connection and try again." };
     }
   }, [roomId]);
+  // one save at a time, in the order they were made
+  const send = useCallback<Ctx['send']>((b) => {
+    const r = queue.current.then(() => post(b));
+    queue.current = r;
+    return r;
+  }, [post]);
 
   const value = useMemo(() => ({ roomId, state, known, send }), [roomId, state, known, send]);
   return <RoomCtx.Provider value={value}>{children}</RoomCtx.Provider>;

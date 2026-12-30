@@ -254,6 +254,12 @@ const g = await stateGET(new Request(U('state', `r=${ROOM}`)), deps(writer));
 const gj = await g.json() as RoomState;
 check(g.status === 200 && gj.cover?.coverId === 'cv2' && gj.corrections['42']?.note === 'Read it as "gonna"' && gj.requests[0].item === 'request_teaser', 'state GET: {cover, corrections, requests}');
 check((await stateGET(new Request(U('state', `r=${ROOM}`)), deps(stranger))).status === 404 && (await stateGET(new Request(U('state', `r=${ROOM}`)), deps(null))).status === 401, 'state GET: stranger 404, signed out 401');
+{ // answers saved at the same moment all keep (they share one document)
+  const many = { ...M, corrections: [1, 2, 3, 4, 5].map((line) => ({ ...M.corrections[0], line })) } as RoomManifest;
+  store = {}; const dm = { ...deps(writer), manifest: async () => many };
+  const rs = await Promise.all([1, 2, 3, 4, 5].map((line) => statePOST(new Request(U('state', ''), { method: 'POST', headers: { origin: 'https://genovus.io', 'content-type': 'application/json' }, body: JSON.stringify({ roomId: ROOM, action: 'confirm_correction', line, decision: 'ok', note: `n${line}` }) }), dm)));
+  check(rs.every((r) => r.status === 200) && Object.keys(store.corrections as object).length === 5, 'state POST: five answers at once all keep');
+}
 store = {};
 const empty = await (await stateGET(new Request(U('state', `r=${ROOM}`)), deps(writer))).json() as RoomState;
 check(empty.cover === null && JSON.stringify(empty.corrections) === '{}' && Array.isArray(empty.requests) && empty.requests.length === 0 && Array.isArray(empty.notes) && empty.notes.length === 0, 'state GET: defaults null / {} / [] / notes []');

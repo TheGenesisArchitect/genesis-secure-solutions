@@ -14,7 +14,7 @@ export type RoomManifest = {
   schema: 'writers.room/1';
   roomId: string;
   title: string;
-  kind: 'stage play' | 'film' | 'tv' | 'musical' | 'other';
+  kind: 'stage play' | 'film' | 'tv' | 'musical' | 'book' | 'other';
   pages: number;
   received_et: string;
   receipt_sha256: string;            // SHA-256 of the writer's original file
@@ -38,7 +38,31 @@ export type RoomManifest = {
   /** the writer's original script, byte for byte as submitted (optional; older rooms have none). `name` is the
    *  original filename, used only for the download. Served by /api/writers/source, never by the media route. */
   source?: SourceRef;
+  /** a book's first edit (optional). When set the room opens as an edit review, not a table read. Every item is also
+   *  listed in `corrections` under the same `line`, which is how its answer is validated, saved and shown to staff. */
+  edit?: BookEdit;
 };
+
+export type BookEdit = {
+  version: string;
+  words: number;
+  choices: { line: number; title: string; pages: string; issue: string; options: { key: string; text: string }[]; recommended: string; after?: string; compare?: { head: string[]; rows: string[][] } }[];
+  notesIntro: string;
+  notes: { line: number; id: string; kind: 'fix' | 'ask' | 'style'; pages: string; topic: string; issue: string; proposal: string; inDraft?: boolean; /** the suggestion offers alternatives, so a plain yes would not say which */ either?: boolean }[];
+  continuityIntro: string;
+  continuity: { title: string; head: string[]; rows: string[][] }[];
+  asks: { line: number; q: string; help?: string }[];
+};
+/** The edit as plain text: what Helix reads, and what its quotes are checked against. */
+export function editText(e: BookEdit): string {
+  return [
+    'FIRST EDIT. Nothing in the manuscript changes without the writer.', '', 'CHOICES FOR THE WRITER',
+    ...e.choices.map((c, i) => `Choice ${i + 1}, ${c.pages}: ${c.title} ${c.issue} ${c.options.map((o) => `${o.key}. ${o.text}`).join(' ')} We would choose ${c.recommended}.${c.after ? ` ${c.after}` : ''}${c.compare ? ` ${c.compare.rows.map((r) => r.join(' | ')).join('; ')}` : ''}`),
+    '', 'LINE NOTES', ...e.notes.map((n) => `${n.id}, p. ${n.pages}, ${n.topic}: ${n.issue} Suggestion: ${n.proposal}`),
+    '', 'CONTINUITY', ...e.continuity.flatMap((t) => [t.title, ...t.rows.map((r) => r.join(' | '))]),
+    '', 'BEFORE RECORDING', ...e.asks.map((a) => `${a.q} ${a.help ?? ''}`.trim()),
+  ].join('\n');
+}
 
 export type SourceRef = MediaRef & { name: string };
 /** the original-script types a room may hold (PDF today; FDX, Fountain and Word once the reader takes them) */

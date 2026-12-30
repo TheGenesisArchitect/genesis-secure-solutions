@@ -23,6 +23,12 @@ const MS = { ...M, read: { ...M.read, script: { path: 'script.json' } } } as Roo
 check(!roomLine(M, 'owner').includes('I’ve read') && roomLine(MS, 'owner').startsWith('I’ve read'), 'room line: claims to have read the pages only when it has them');
 check(roomLine(MS, 'owner').includes('Al and Bo') && roomLine(MS, 'reviewer').includes('note for the writer'), 'room line: per role');
 
+// a book's first edit: Helix knows the edit, offers no scene, and quotes are checked against it
+const BOOK = { ...M, kind: 'book', scenes: [], characters: [], edit: { version: '1.0', words: 1, choices: [{ line: 14, title: 'Where is the Bible?', pages: 'p. 9', issue: 'Two places.', options: [{ key: 'A', text: 'On the desk beside her photograph.' }], recommended: 'A' }], notesIntro: '', notes: [{ line: 1, id: 'T01', kind: 'ask', pages: '2', topic: 'Who', issue: 'Unclear.', proposal: 'Say it.' }], continuityIntro: '', continuity: [{ title: 'People', head: ['Who'], rows: [['Paige']] }], asks: [] } } as unknown as RoomManifest;
+const bc = roomContext(BOOK, null), ba = checkAnswer({ answer: 'It says "on the desk beside her photograph".', scene: 1, note: null }, BOOK, null)!;
+check(bc.includes('Where is the Bible?') && bc.includes('T01') && bc.includes('Paige') && !bc.includes('SECRETSHA') && !ba.checkQuote && ba.scene === null && checkAnswer({ answer: '"a line that is not there"', scene: null, note: null }, BOOK, null)!.checkQuote, 'book: knows the edit, no scenes, quotes checked');
+check(roomLine(BOOK, 'owner').includes('1 choices') === false && !roomLine(BOOK, 'owner').includes('every page'), 'book: opening line claims only the edit');
+
 // ---- handlers
 const store = new Map<string, { value: Thread; etag: string }>(); let e = 0;
 const reports: string[] = []; let seen: Parameters<HelixCall>[0][] = []; let who: Viewer | null = null; let fail = false; let revoked = false;

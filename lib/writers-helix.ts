@@ -2,7 +2,7 @@
 // One Helix and one thread per person, on the shelf, the upload page and in every room they can open. Helix reads the
 // script, explains, and PROPOSES (play a scene, save a note); the person confirms. It never changes a script, a voice
 // or a price, and everything it says about a script is checked against the pages before it is shown.
-import { ROOM_ID, type ReadScript, type RoomManifest } from './writers-core.ts';
+import { ROOM_ID, editText, type ReadScript, type RoomManifest } from './writers-core.ts';
 
 export const HELIX_Q_MAX = 1000;
 export const HELIX_DAY_CAP = 60;              // questions per person per rolling 24 h
@@ -85,7 +85,9 @@ export function roomContext(m: RoomManifest, script: ReadScript | null): string 
   const name = new Map(m.characters.map((c) => [c.id, c.name]));
   const out = [`<room title="${m.title}" kind="${m.kind}" pages="${m.pages}">`, m.setting, m.summary, '', 'CAST'];
   for (const c of m.characters) out.push(`${c.name}: ${c.note} (${c.lines} lines)`);
-  if (!script) {
+  if (m.edit) {
+    out.push('', editText(m.edit), '', 'This is a book, not a script: there is no table read yet and you have the edit, not the full manuscript. Say so if the answer needs a page you do not have. Never set scene. Help the writer weigh each choice; the decision is theirs, and they save it on the page.');
+  } else if (!script) {
     out.push('', 'SCENES', ...m.scenes.map((s) => `Scene ${s.n}: ${s.title}`), '', 'The script text is not available to you in this room; say so if the answer needs it.');
   } else {
     out.push('', 'SCRIPT');
@@ -100,10 +102,10 @@ export function roomContext(m: RoomManifest, script: ReadScript | null): string 
 
 const norm = (s: string) => s.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[^a-z0-9']+/g, ' ').trim();
 /** Any quoted run of four words or more that is not on the pages. */
-export function hasStrayQuote(answer: string, script: ReadScript | null): boolean {
+export function hasStrayQuote(answer: string, script: ReadScript | null, more = ''): boolean {
   const quotes = [...answer.matchAll(/["\u201c]([^"\u201c\u201d]+)["\u201d]/g)].map((q) => norm(q[1])).filter((q) => q.split(' ').length >= 4);
   if (!quotes.length) return false;
-  const hay = ` ${norm((script?.lines ?? []).map((l) => l.text).join(' '))} `;
+  const hay = ` ${norm((script?.lines ?? []).map((l) => l.text).join(' ') + ' ' + more)} `;
   return quotes.some((q) => !hay.includes(` ${q} `));
 }
 
@@ -115,7 +117,7 @@ export function checkAnswer(raw: unknown, m: RoomManifest | null, script: ReadSc
   const real = (n: unknown) => (m && typeof n === 'number' && m.scenes.some((s) => s.n === n) ? n : null);
   const n = o.note && typeof o.note === 'object' ? (o.note as Record<string, unknown>) : null;
   const nt = m && n && typeof n.text === 'string' ? clean(n.text).slice(0, 1000) : '';
-  return { text, scene: real(o.scene), note: nt ? { text: nt, scene: real(n!.scene) } : null, checkQuote: !!m && hasStrayQuote(text, script) };
+  return { text, scene: real(o.scene), note: nt ? { text: nt, scene: real(n!.scene) } : null, checkQuote: !!m && hasStrayQuote(text, script, m.edit ? editText(m.edit) : '') };
 }
 
 // ---------------------------------------------------------------- what Helix says first (no model call, always true)
@@ -134,12 +136,14 @@ export function shelfLine(projects: ShelfFact[], left: number): string {
 }
 export const UPLOAD_LINE = 'Add your script and I’ll show the price and time before you submit. Your words are never changed.';
 export function roomLine(m: RoomManifest, role: 'staff' | 'owner' | 'reviewer'): string {
+  if (m.edit) return `I know the first edit of ${m.title}: ${m.edit.choices.length} ${m.edit.choices.length === 1 ? 'choice' : 'choices'}, ${m.edit.notes.length} ${m.edit.notes.length === 1 ? 'note' : 'notes'} and the continuity sheet. Ask me why we flagged something, or talk a choice through with me.`;
   const top = [...m.characters].sort((a, b) => b.lines - a.lines).slice(0, 2).map((c) => c.name);
   const cast = top.length === 2 ? ` ${top[0]} and ${top[1]} carry the most lines.` : '';
   if (!m.read.script?.path) return `I know the cast and scenes of ${m.title}.${cast} I don’t have its pages in this room, so ask me about who’s who and where things happen.`;
   return role === 'reviewer' ? `I’ve read all of ${m.title}.${cast} Ask me anything as you listen, and I can turn a thought into a note for the writer.`
     : `I’ve read every page of ${m.title}.${cast} Ask me about a scene, a character or a voice.`;
 }
+export const SUGGEST_EDIT = ['Which choice should I make first?', 'What are the biggest continuity problems?', 'What would change if I take your suggestions?'];
 export const SUGGEST: Record<Surface, string[]> = {
   shelf: ['What happens after I submit?', 'Will my words change?'],
   upload: ['Will my words change?', 'Who can see my script?', 'What will I get?'],
