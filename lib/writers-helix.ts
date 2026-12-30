@@ -2,7 +2,7 @@
 // One Helix and one thread per person, on the shelf, the upload page and in every room they can open. Helix reads the
 // script, explains, and PROPOSES (play a scene, save a note); the person confirms. It never changes a script, a voice
 // or a price, and everything it says about a script is checked against the pages before it is shown.
-import type { ReadScript, RoomManifest } from './writers-core.ts';
+import { ROOM_ID, type ReadScript, type RoomManifest } from './writers-core.ts';
 
 export const HELIX_Q_MAX = 1000;
 export const HELIX_DAY_CAP = 60;              // questions per person per rolling 24 h
@@ -46,7 +46,7 @@ export function validateAsk(b: unknown): { ok: true; surface: Surface; roomId: s
   const o = (b && typeof b === 'object' ? b : {}) as Record<string, unknown>;
   if (o.surface !== 'shelf' && o.surface !== 'upload' && o.surface !== 'room') return { ok: false, error: 'bad request' };
   const roomId = o.surface === 'room' ? o.roomId : null;
-  if (roomId !== null && (typeof roomId !== 'string' || !/^[a-z0-9]{10,32}$/.test(roomId))) return { ok: false, error: 'bad room id' };
+  if (roomId !== null && (typeof roomId !== 'string' || !ROOM_ID.test(roomId))) return { ok: false, error: 'bad room id' };
   const question = typeof o.question === 'string' ? clean(o.question) : '';
   if (!question) return { ok: false, error: 'Ask Helix a question first.' };
   if (question.length > HELIX_Q_MAX) return { ok: false, error: `Questions are up to ${HELIX_Q_MAX.toLocaleString('en-US')} characters.` };

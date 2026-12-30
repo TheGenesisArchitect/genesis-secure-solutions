@@ -9,7 +9,6 @@ import { HELIX_DAY_CAP, checkAnswer, historyFor, readThread, reserve, roomContex
 export type HelixCall = (x: { context: string | null; facts: string; history: { q: string; a: string }[]; question: string }) => Promise<{ raw: unknown; usage: HelixUsage }>;
 export type HelixDeps = {
   viewer: () => Promise<Viewer | null>;
-  isWriter: (v: Viewer) => Promise<boolean>;
   canOpen: (v: Viewer, roomId: string) => Promise<boolean>;
   canEdit: (v: Viewer, roomId: string) => Promise<boolean>;
   manifest: (roomId: string) => Promise<RoomManifest | null>;
@@ -21,6 +20,13 @@ export type HelixDeps = {
   writeThread: (email: string, t: Thread, etag: string | null) => Promise<'ok' | 'conflict'>;
   call: HelixCall;
   now?: () => number;
+  /** what failed, never what was asked or answered */
+  report?: (what: string) => void;
+};
+/** Error class, HTTP status and our own stop reason only: provider messages can echo the request. */
+export const failure = (e: unknown): string => {
+  const x = e as { name?: unknown; status?: unknown; message?: unknown } | null, msg = typeof x?.message === 'string' ? x.message : '';
+  return [typeof x?.name === 'string' ? x.name : 'Error', typeof x?.status === 'number' ? x.status : '', /^stopped: [a-z_]+$/.test(msg) || msg === 'ANTHROPIC_API_KEY is not set' ? msg : ''].filter(Boolean).join(' ');
 };
 const J = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'private, no-store' } });
 const ERR = (status: number, error: string) => J({ error }, status);
@@ -66,7 +72,7 @@ export async function helixPOST(req: Request, d: HelixDeps): Promise<Response> {
     if (!(await d.canOpen(v, roomId))) return ERR(404, 'not found');
     m = await d.manifest(roomId);
     if (!m) return ERR(404, 'not found');
-  } else if (!v.staff && !(await d.isWriter(v))) return ERR(403, 'not allowed');
+  }   // no room: the shelf and upload page admit anyone signed in, and facts below are only their own
 
   const now = (d.now ?? Date.now)();
   const x: Exchange = { id: makeUploadId(), at: new Date(now).toISOString(), surface: ask.surface, roomId, q: ask.question };
@@ -89,9 +95,9 @@ export async function helixPOST(req: Request, d: HelixDeps): Promise<Response> {
     }
     const r = await d.call({ context: m ? roomContext(m, script) : null, facts: facts.join('\n'), history: historyFor(t, roomId, x.id), question: ask.question });
     const a = checkAnswer(r.raw, m, script);
-    if (!a) return ERR(502, DOWN);
+    if (!a) { d.report?.('unusable answer'); return ERR(502, DOWN); }
     // the answer is shown even if saving it lost a race; it just won't be there on the next visit
     const saved = await update(d, v.email, (cur) => settle(cur, x.id, a, r.usage)).catch(() => 'busy' as const);
     return J({ turn: { id: x.id, roomId, q: x.q, a }, saved: saved !== 'busy' });
-  } catch { return ERR(502, DOWN); }
+  } catch (e) { d.report?.(failure(e)); return ERR(502, DOWN); }
 }

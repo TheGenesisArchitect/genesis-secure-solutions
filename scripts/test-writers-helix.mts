@@ -3,7 +3,7 @@
 import type { ReadScript, RoomManifest } from '../lib/writers-core.ts';
 import type { Viewer } from '../lib/session.ts';
 import { HELIX_DAY_CAP, checkAnswer, hasStrayQuote, readThread, roomContext, roomLine, shelfLine, validateAsk, type Thread } from '../lib/writers-helix.ts';
-import { helixGET, helixPOST, type HelixCall, type HelixDeps } from '../lib/writers-helix-handlers.ts';
+import { failure, helixGET, helixPOST, type HelixCall, type HelixDeps } from '../lib/writers-helix-handlers.ts';
 let ok = true, n = 0;
 const check = (c: boolean, what: string) => { n++; console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); ok &&= c; };
 const A = 'a'.repeat(12), B = 'b'.repeat(12);
@@ -25,23 +25,24 @@ check(roomLine(MS, 'owner').includes('Al and Bo') && roomLine(MS, 'reviewer').in
 
 // ---- handlers
 const store = new Map<string, { value: Thread; etag: string }>(); let e = 0;
-let seen: Parameters<HelixCall>[0][] = []; let who: Viewer | null = null; let fail = false; let revoked = false;
+const reports: string[] = []; let seen: Parameters<HelixCall>[0][] = []; let who: Viewer | null = null; let fail = false; let revoked = false;
 const V = (email: string, staff = false) => ({ email, staff: staff ? { name: 'S' } : null }) as unknown as Viewer;
 const usage = { model: 'm', input_tokens: 1, output_tokens: 1, cache_read: 0, cache_write: 0, usd_est: 0.77, seconds: 1 };
 let now = Date.parse('2026-12-30T15:00:00Z');
 const d: HelixDeps = {
-  viewer: async () => who, isWriter: async (v) => v.email !== 'stranger@x.co', canOpen: async (v, r) => !!v.staff || (v.email === 'w@x.co') || (v.email === 'rev@x.co' && r === A && !revoked), canEdit: async (v) => v.email === 'w@x.co',
+  viewer: async () => who, canOpen: async (v, r) => !!v.staff || (v.email === 'w@x.co') || (v.email === 'rev@x.co' && r === A && !revoked), canEdit: async (v) => v.email === 'w@x.co',
   manifest: async (r) => room(r, r === A ? 'Porch' : 'Other'), script: async () => S,
   notes: async () => [{ id: '1', text: 'WRITER PRIVATE', by: 'w@x.co', at: 'x' }, { id: '2', text: 'MINE', by: 'rev@x.co', at: 'x' }],
   labels: async () => (m) => m.split('@')[0], shelf: async () => [{ title: 'Porch', released: true, step: null, job: null }],
   readThread: async (m) => store.get(m) ?? null, writeThread: async (m, t, etag) => { if ((store.get(m)?.etag ?? null) !== etag) return 'conflict'; store.set(m, { value: structuredClone(t), etag: String(++e) }); return 'ok'; },
-  call: async (x) => { seen.push(x); if (fail) throw new Error('down'); return { raw: { answer: `re ${x.question}`, scene: 1, note: null }, usage }; }, now: () => now,
+  call: async (x) => { seen.push(x); if (fail) throw new Error('down'); return { raw: { answer: `re ${x.question}`, scene: 1, note: null }, usage }; }, now: () => now, report: (w) => void reports.push(w),
 };
 const post = (b: unknown, h: Record<string, string> = {}) => helixPOST(new Request('https://g.io/api', { method: 'POST', headers: { origin: 'https://g.io', host: 'g.io', 'content-type': 'application/json', ...h }, body: JSON.stringify(b) }), d);
 const inRoom = (question: string, roomId = A) => post({ surface: 'room', roomId, question });
 check((await inRoom('q')).status === 401 && (await post({ surface: 'shelf', question: 'q' }, { origin: 'https://evil.io' })).status === 403, 'signed out 401; other origin 403');
 who = V('stranger@x.co');
-check((await inRoom('q')).status === 404 && (await post({ surface: 'shelf', question: 'q' })).status === 403 && seen.length === 0, 'a stranger never reaches the model');
+check((await inRoom('q')).status === 404 && seen.length === 0, 'someone without the room never reaches the model');
+check((await post({ surface: 'upload', question: 'q' })).status === 200 && seen[0].context === null, 'a new writer with nothing yet can ask on the upload page'); seen = [];
 who = V('w@x.co');
 const r1 = await inRoom('one'); const j1 = await r1.json();
 check(r1.status === 200 && j1.turn.a.text === 're one' && j1.turn.a.scene === 1 && !JSON.stringify(j1).includes('0.77'), 'writer: answered; cost never reaches the page');
@@ -57,6 +58,7 @@ check((await get()).length === 1, 'thread: a person sees only their own'); revok
 check((await get()).length === 0 && (await inRoom('again')).status === 404, 'a revoked reviewer loses the room and its answers');
 who = V('w@x.co'); fail = true;
 check((await inRoom('boom')).status === 502 && !(await get()).some((t) => t.q === 'boom'), 'model down: plain error, no blank turn'); fail = false;
+check(reports.length === 1 && !reports[0].includes('boom') && failure(Object.assign(new Error('400 {"text":"SCRIPT LINE"}'), { status: 400 })) === 'Error 400' && failure(new Error('stopped: refusal')) === 'Error stopped: refusal', 'failures report their kind, never the words');
 for (let i = readThread(store.get('w@x.co')!.value).exchanges.length; i < HELIX_DAY_CAP; i++) await inRoom(`f${i}`);
 const calls = seen.length;
 check((await inRoom('over')).status === 429 && seen.length === calls, 'daily cap refuses before the model'); now += 25 * 3600_000;

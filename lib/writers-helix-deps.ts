@@ -1,9 +1,10 @@
 // The real I/O behind Helix in the Writer's Room (server only): session and room access, private Blob, and the Claude
 // call (same model, SDK and fallbacks as the Director and the Character Bible). The script sits in a cached system
-// block, so a second question within the hour re-reads it at the cache price. Nothing is logged.
+// block, so a second question within the hour re-reads it at the cache price. Failures log
+// their kind only, never a question, an answer or a page.
 import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
-import { isAnyWriter } from '@/lib/writers';
+import { loadManifest, roomsFor, sharedRoomsFor } from '@/lib/writers';
 import { bibleDeps } from '@/lib/writers-bible-deps';
 import { realDeps } from '@/lib/writers-deps';
 import { emailHash, writerView } from '@/lib/writers-accounts';
@@ -39,19 +40,22 @@ export const helixClaude: HelixCall = async (x) => {
   return { raw: JSON.parse(text), usage: { model: msg.model, input_tokens: u.input_tokens, output_tokens: u.output_tokens, cache_read: read, cache_write: write, usd_est: Math.round(usd * 10000) / 10000, seconds: Math.round((Date.now() - t0) / 1000) } };
 };
 
-/** The person's own projects as plain facts (title, open or not, step), for the shelf and for Helix. */
+/** What is on the person's shelf as plain facts: their own projects, then rooms given to or shared with them. */
 export async function shelfFacts(v: Viewer): Promise<ShelfFact[]> {
   const account = await accountOf(v.email);
-  if (!account) return [];
-  return Promise.all(writerView(account, Date.now()).projects.map(async (p) => {
+  const own = !account ? [] : await Promise.all(writerView(account, Date.now()).projects.map(async (p) => {
     const jobId = p.released ? null : account.projects.find((q) => q.projectId === p.projectId)?.jobId ?? null;
     return { title: p.title, released: p.released, step: p.steps.find((s) => s.state === 'current')?.label ?? null, job: jobId ? await jobStatus(jobId).catch(() => null) : null };
   }));
+  const mine = new Set((account?.projects ?? []).map((p) => p.roomId));
+  const ids = [...new Set([...(await roomsFor(v)), ...(await sharedRoomsFor(v.email).catch(() => [] as string[]))])].filter((id) => !mine.has(id));
+  const given = (await Promise.all(ids.map((id) => loadManifest(id)))).flatMap((m) => (m ? [{ title: m.title, released: true, step: null, job: null }] : []));
+  return [...own, ...given];
 }
 
 export const helixDeps: HelixDeps = {
   viewer: realDeps.viewer, canOpen: realDeps.canOpen, canEdit: realDeps.canEdit!, manifest: realDeps.manifest, labels: realDeps.labels!,
-  isWriter: isAnyWriter,
+  report: (what) => console.error('writers-helix:', what),
   script: bibleDeps.script,
   notes: (roomId) => realDeps.readState<unknown>(roomId, 'notes'),
   shelf: shelfFacts,
