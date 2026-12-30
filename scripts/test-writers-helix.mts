@@ -19,7 +19,9 @@ check(a.text === 'Hi' && a.scene === null && a.note?.scene === 2, 'answer: a sce
 check(checkAnswer({ answer: '' }, M, S) === null && checkAnswer('x', M, S) === null && checkAnswer({ answer: 'x', scene: 1, note: { text: 'n', scene: 1 } }, null, null)!.note === null, 'answer: empty refused; no offers outside a room');
 check(!validateAsk({ surface: 'room', question: 'x' }).ok && !validateAsk({ surface: 'shelf', question: ' ' }).ok && !validateAsk({ surface: 'shelf', question: 'x'.repeat(1001) }).ok && !validateAsk({ surface: 'admin', question: 'x' }).ok, 'ask: bad input refused');
 check(shelfLine([], 3).startsWith('Send me') && shelfLine([{ title: 'T', released: false, step: 'Casting', job: 'running' }], 2) === 'T is in production: casting.' && shelfLine([{ title: 'T', released: false, step: 'Table read', job: 'review' }], 0).includes('final listen'), 'shelf line: says what is true');
-check(roomLine(M, 'owner').includes('Al and Bo') && roomLine(M, 'reviewer').includes('note for the writer'), 'room line: per role');
+const MS = { ...M, read: { ...M.read, script: { path: 'script.json' } } } as RoomManifest;
+check(!roomLine(M, 'owner').includes('I’ve read') && roomLine(MS, 'owner').startsWith('I’ve read'), 'room line: claims to have read the pages only when it has them');
+check(roomLine(MS, 'owner').includes('Al and Bo') && roomLine(MS, 'reviewer').includes('note for the writer'), 'room line: per role');
 
 // ---- handlers
 const store = new Map<string, { value: Thread; etag: string }>(); let e = 0;

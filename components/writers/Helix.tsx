@@ -92,7 +92,7 @@ export function Helix({ surface, roomId = null, line, suggest, saveNote }: { sur
           {asking ? <div className="wr-hx-turn"><p className="wr-hx-me">{asking}</p><p className="wr-hx-wait" role="status">{surface === 'room' && secs < 60 ? 'Reading your pages' : 'Thinking it through'}… <span aria-hidden="true">{secs}s</span></p></div> : null}
         </div>
       ) : null}
-      {!shown.length && !asking ? <div className="wr-hx-sugg">{suggest.map((s) => <button key={s} type="button" className="wr-bib-chip" onClick={() => void ask(s)}>{s}</button>)}</div> : null}
+      {!shown.length && !asking ? <div className="wr-hx-sugg">{suggest.map((s) => <button key={s} type="button" className="wr-btn ghost small" onClick={() => void ask(s)}>{s}</button>)}</div> : null}
       <form className="wr-hx-ask" onSubmit={(e: FormEvent) => { e.preventDefault(); void ask(q); }}>
         <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={1000} placeholder="Ask Helix" aria-label="Ask Helix" />
         <button type="submit" className="wr-btn primary small" disabled={!!asking || !q.trim()}>Ask</button>

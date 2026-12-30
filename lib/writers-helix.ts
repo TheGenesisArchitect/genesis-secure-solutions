@@ -136,6 +136,7 @@ export const UPLOAD_LINE = 'Add your script and I’ll show the price and time b
 export function roomLine(m: RoomManifest, role: 'staff' | 'owner' | 'reviewer'): string {
   const top = [...m.characters].sort((a, b) => b.lines - a.lines).slice(0, 2).map((c) => c.name);
   const cast = top.length === 2 ? ` ${top[0]} and ${top[1]} carry the most lines.` : '';
+  if (!m.read.script?.path) return `I know the cast and scenes of ${m.title}.${cast} I don’t have its pages in this room, so ask me about who’s who and where things happen.`;
   return role === 'reviewer' ? `I’ve read all of ${m.title}.${cast} Ask me anything as you listen, and I can turn a thought into a note for the writer.`
     : `I’ve read every page of ${m.title}.${cast} Ask me about a scene, a character or a voice.`;
 }
