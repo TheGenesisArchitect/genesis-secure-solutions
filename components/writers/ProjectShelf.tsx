@@ -24,7 +24,7 @@ export function StepTrack({ steps, id }: { steps: WriterProjectView['steps']; id
   );
 }
 
-export function ProjectCard({ p, job, cover = null }: { p: WriterProjectView; job: string | null; cover?: string | null }) {
+export function ProjectCard({ p, job, cover = null, team = false }: { p: WriterProjectView; job: string | null; cover?: string | null; /** staff may open a room before its release */ team?: boolean }) {
   const id = `wr-p-${p.projectId}`;
   const updated = formatET(Date.parse(p.updatedAt));
   const body = (
@@ -41,10 +41,10 @@ export function ProjectCard({ p, job, cover = null }: { p: WriterProjectView; jo
         <div><dt>Last update</dt><dd>{updated}</dd></div>
         {!p.released && job ? <div className="wide"><dt>Status</dt><dd>{(JOB_LABEL as Record<string, string>)[job] ?? 'In production'}</dd></div> : null}
       </dl>
-      {p.released ? <span className="wr-proj-cta">Open the room <span aria-hidden="true">→</span></span> : null}
+      {p.released || (team && p.roomId) ? <span className="wr-proj-cta">Open the room <span aria-hidden="true">→</span></span> : null}
     </>
   );
-  return p.released && p.roomId ? (
+  return (p.released || team) && p.roomId ? (
     <Link href={`/writers/${p.roomId}`} className="wr-proj open" aria-labelledby={`${id}-t`} aria-describedby={`${id}-now`}>{body}</Link>
   ) : (
     <article className="wr-proj" aria-labelledby={`${id}-t`}>{body}</article>

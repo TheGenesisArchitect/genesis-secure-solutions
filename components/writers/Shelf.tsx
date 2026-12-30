@@ -144,3 +144,35 @@ export function Shelf({ staff, view, jobs, rooms, covers }: { staff: boolean; vi
     </div>
   );
 }
+
+/** The team's view of /writers: every writer's shelf, grouped by writer, newest work first (staff only; the page decides). */
+export type TeamGroup = { key: string; who: string; view: WriterView | null; jobs: (string | null)[]; rooms: ShelfRoom[]; covers: Record<string, string | null> };
+export function TeamShelf({ groups }: { groups: TeamGroup[] }) {
+  const n = (k: number, w: string) => (k ? `${k} ${w}${k === 1 ? '' : 's'}` : null);
+  return (
+    <div className="wr">
+      <WritersHeader current="dashboard" staff />
+      <main className="wr-main" id="main">
+        <div className="wr-intro">
+          <p className="wr-eyebrow">Writer&rsquo;s Room · team view</p>
+          <h1>Every writer&rsquo;s productions</h1>
+          <p className="wr-soft">Only the Genovus team sees this page. Each writer sees only their own work.</p>
+        </div>
+        {groups.map((g) => {
+          const books = g.rooms.filter((r) => r.m.edit), others = g.rooms.filter((r) => !r.m.edit), projects = g.view?.projects ?? [];
+          return (
+            <section key={g.key} aria-labelledby={`wr-g-${g.key}`} className="wr-shelf">
+              <h2 id={`wr-g-${g.key}`} className="wr-shelf-h">{g.who} <span className="wr-muted" style={{ fontSize: 15, fontWeight: 400 }}>{[n(projects.length + others.length, 'script'), n(books.length, 'book')].filter(Boolean).join(' · ')}</span></h2>
+              <div style={{ display: 'grid', gap: 18 }}>
+                {books.map((b) => <BookCard key={b.m.roomId} m={b.m} cover={b.cover} answered={b.answered ?? 0} />)}
+                {projects.length ? <ul className="wr-projects" role="list">{projects.map((p, k) => <li key={p.projectId}><ProjectCard p={p} job={g.jobs[k] ?? null} cover={g.covers[p.projectId] ?? null} team /></li>)}</ul> : null}
+                {others.length ? <div className="wr-scripts">{others.map((r) => <RoomCard key={r.m.roomId} m={r.m} cover={r.cover} staff />)}</div> : null}
+              </div>
+            </section>
+          );
+        })}
+        <div><Link href="/writers/upload" className="wr-btn">+ Submit a script</Link></div>
+      </main>
+    </div>
+  );
+}
