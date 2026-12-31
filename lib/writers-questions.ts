@@ -126,7 +126,7 @@ const N = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', '
 export function questionsEmail(x: { title: string; firstName?: string | null; questions: { q: string; help?: string }[]; url: string; reminder?: boolean }): { subject: string; html: string; text: string } {
   const n = x.questions.length, c = `${N[n] ?? n} quick question${n === 1 ? '' : 's'}`;
   const subject = `${x.reminder ? 'Reminder: ' : ''}${x.reminder ? c.toLowerCase() : c} on ${x.title}`.replace(/[\r\n]+/g, ' ');
-  const head = `${x.firstName ? `${x.firstName}, ` : ''}${x.firstName ? c.toLowerCase() : c} for you.`, label = n === 1 ? 'Answer it in your room' : `Answer all ${N[n]?.toLowerCase() ?? n} in your room`;
+  const head = `${x.firstName ? `${x.firstName}, ` : ''}${x.firstName ? c.toLowerCase() : c} for you.`, label = n === 1 ? 'Answer it in your room' : n === 2 ? 'Answer both in your room' : `Answer all ${N[n]?.toLowerCase() ?? n} in your room`;
   const lead = n === 1 ? 'Your answer saves in the room and comes straight to us, so we can keep moving.' : 'Your answers save in the room and come straight to us, so we can keep moving.';
   const F = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", T = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"';
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(subject)}</title></head><body style="margin:0;padding:0;background:#f6f4ef"><span style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(x.questions[0].q)}</span>

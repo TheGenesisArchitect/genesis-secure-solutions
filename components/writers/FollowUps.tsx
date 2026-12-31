@@ -35,7 +35,7 @@ function Room({ r, reload }: { r: Row; reload: () => Promise<void> }) {
       <div style={{ display: 'grid', gap: 18 }}>
         {r.ready.length ? (
           <div style={{ display: 'grid', gap: 8 }}>
-            <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><b>Ready for us</b><button className="btn small" disabled={!!busy} onClick={() => handled(r.ready.map((x) => x.key))}>Mark all {r.ready.length} done</button></div>
+            <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}><b>Ready for us</b><button className="btn small" disabled={!!busy} onClick={() => handled(r.ready.map((x) => x.key))}>{r.ready.length === 1 ? 'Mark done' : `Mark all ${r.ready.length} done`}</button></div>
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
               {r.ready.map((x) => (
                 <li key={x.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 12, alignItems: 'start', borderTop: '1px solid var(--line, rgba(128,128,128,.25))', paddingTop: 8 }}>
@@ -98,6 +98,7 @@ function Room({ r, reload }: { r: Row; reload: () => Promise<void> }) {
   );
 }
 
+const count = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 export function FollowUps() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState('');
@@ -115,7 +116,7 @@ export function FollowUps() {
   const n = (f: (r: Row) => number) => rows.reduce((s, r) => s + f(r), 0);
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <p className="muted" style={{ margin: 0 }}>{n((r) => r.ready.length)} answers ready for us · {n((r) => r.waiting.length)} questions waiting on writers · {rows.length} rooms</p>
+      <p className="muted" style={{ margin: 0 }}>{count(n((r) => r.ready.length), 'answer')} ready for us · {count(n((r) => r.waiting.length), 'question')} waiting on writers · {count(rows.length, 'room')}</p>
       {rows.length ? rows.map((r) => <Room key={r.roomId} r={r} reload={reload} />) : <Empty title="All clear">Every answer has been acted on and nothing is waiting.</Empty>}
     </div>
   );
