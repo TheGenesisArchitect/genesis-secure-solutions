@@ -16,6 +16,7 @@ import { chosenCover, mediaUrl } from '@/components/writers/shared';
 import { landingFlagOn, previewParam, writersEntry } from '@/lib/writers-landing-core';
 import { landingMedia } from '@/lib/writers-landing-media';
 import { WritersLanding } from '@/components/writers/landing/Landing';
+import { openCount } from '@/lib/writers-questions-deps';
 import './writers.css';
 import './landing.css';
 
@@ -27,10 +28,15 @@ export const metadata = {
 };
 export const dynamic = 'force-dynamic';
 
+/** questions waiting on the writer, per released project */
+async function loadAsks(projects: { projectId: string; roomId: string | null; released?: boolean }[]): Promise<Record<string, number>> {
+  return Object.fromEntries(await Promise.all(projects.filter((p) => p.roomId && p.released).map(async (p) => [p.projectId, await openCount(p.roomId as string)] as const)));
+}
+
 async function loadRooms(ids: string[]): Promise<ShelfRoom[]> {
   return (await Promise.all(ids.map(async (id) => {
-    const [m, s] = await Promise.all([loadManifest(id), loadWriterState(id)]);
-    return m ? { m, cover: s?.cover ?? null, answered: m.corrections.filter((c) => s?.corrections[c.line]).length } : null;
+    const [m, s, asks] = await Promise.all([loadManifest(id), loadWriterState(id), openCount(id)]);
+    return m ? { m, asks, cover: s?.cover ?? null, answered: m.corrections.filter((c) => s?.corrections[c.line]).length } : null;
   }))).filter((x) => x !== null);
 }
 
@@ -75,6 +81,9 @@ export default async function WritersWorkspace({ searchParams }: { searchParams:
 
   // rooms given to them, then rooms shared with them for review (a room listed both ways shows once)
   const ids = [...new Set([...(await roomsFor(v)), ...(await sharedRoomsFor(v.email).catch(() => [] as string[]))])];
-  const [rooms, covers] = await Promise.all([loadRooms(ids), loadCovers(projects)]);
-  return <Shelf staff={!!v.staff} view={view} jobs={jobs} rooms={rooms} covers={covers} />;
+  // a reviewer is never asked anything: only rooms given to this person carry the badge
+  const given = new Set(await roomsFor(v));
+  const [loaded, covers, asks] = await Promise.all([loadRooms(ids), loadCovers(projects), loadAsks(projects)]);
+  const rooms = loaded.map((r) => (given.has(r.m.roomId) ? r : { ...r, asks: 0 }));
+  return <Shelf staff={!!v.staff} view={view} jobs={jobs} rooms={rooms} covers={covers} asks={asks} />;
 }

@@ -526,3 +526,25 @@
 .wr-book-body{flex:1 1 280px;min-width:0;display:flex;flex-direction:column;gap:10px}
 .wr-book-body .wr-proj-top{justify-content:flex-start;gap:10px}
 .wr-book-t{color:var(--wr-cream);font-family:var(--display);font-weight:800;font-size:clamp(26px,3.6vw,38px);line-height:1.08}
+
+/* follow-up questions: the card at the top of a room, and the notice on the shelf */
+.wr-badge.ask{background:#3a1c0c;color:#ffb48a;border-color:rgba(232,89,12,.7)}
+.wr-ask-strip{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 16px;align-items:center;padding:16px 20px;border-radius:14px;background:linear-gradient(160deg,#2c1e13,#1d1712);border:1px solid rgba(232,89,12,.55);color:inherit;text-decoration:none}
+.wr-ask-strip:hover,.wr-ask-strip:focus-visible{border-color:#ff8a4c}
+.wr-ask-strip span{color:#ffb48a;font-weight:600}
+.wr-q{scroll-margin-top:90px;display:flex;flex-direction:column;gap:16px}
+.wr-q h2{margin:0;font-size:clamp(20px,2.4vw,26px)}
+.wr-q ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px}
+.wr-q li{background:rgba(0,0,0,.24);border:1px solid var(--wr-edge);border-radius:14px;padding:clamp(14px,2vw,20px);display:flex;flex-direction:column;gap:10px}
+.wr-q label{font-size:17px;font-weight:600;line-height:1.4}
+.wr-q textarea{width:100%;min-height:76px;resize:vertical;font:16px/1.5 var(--body);color:inherit;background:#0e0f13;border:1px solid var(--wr-edge);border-radius:10px;padding:12px}
+.wr-q details li{padding:12px 16px;gap:4px}
+/* answered items leave the desk and are filed here, closed until opened */
+.wr-filed>summary{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;cursor:pointer;min-height:44px}
+.wr-filed>summary h2{margin:0;font-size:20px}
+.wr-filed ul{list-style:none;margin:0;padding:0}
+.wr-filed>ul>li{border-top:1px solid var(--wr-edge)}
+.wr-filed>ul>li>details>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:12px 0;cursor:pointer;font-size:15.5px;line-height:1.45}
+.wr-filed>ul>li>details>summary .wr-soft{grid-column:1/-1;font-size:14.5px;overflow-wrap:anywhere}
+.wr-filed>ul>li>details[open]{padding-bottom:14px}
+.wr-filed-qa{display:flex;flex-direction:column;gap:4px;padding:12px 0}

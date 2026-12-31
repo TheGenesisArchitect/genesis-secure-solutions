@@ -38,6 +38,8 @@ export type RoomManifest = {
   /** the writer's original script, byte for byte as submitted (optional; older rooms have none). `name` is the
    *  original filename, used only for the download. Served by /api/writers/source, never by the media route. */
   source?: SourceRef;
+  /** the same manuscript as a Word file with our edits as tracked changes (books) */
+  source_word?: SourceRef;
   /** a book's first edit (optional). When set the room opens as an edit review, not a table read. Every item is also
    *  listed in `corrections` under the same `line`, which is how its answer is validated, saved and shown to staff. */
   edit?: BookEdit;
@@ -52,7 +54,15 @@ export type BookEdit = {
   continuityIntro: string;
   continuity: { title: string; head: string[]; rows: string[][] }[];
   asks: { line: number; q: string; help?: string }[];
+  /** answers already worked into a manuscript version: line -> the version, what we did, and the answer it acted on */
+  applied?: Record<string, { v: string; did: string; at: string }>;
 };
+/** An answer's place in the archive: in a version, changed since that version, or saved and waiting for the next one. */
+export function filedAs(e: BookEdit, line: number, at?: string): { tag: string; did?: string; stale?: boolean } {
+  const a = e.applied?.[line];
+  if (!a) return { tag: 'With our team' };
+  return at && at !== a.at ? { tag: `Changed since v${a.v}`, stale: true } : { tag: `In version ${a.v}`, did: a.did };
+}
 /** The edit as plain text: what Helix reads, and what its quotes are checked against. */
 export function editText(e: BookEdit): string {
   return [
@@ -73,8 +83,8 @@ export const SOURCE_TYPES: Record<string, string> = {
 const SOURCE_PATH = /^(?:v\d{1,3}\.\d{1,3}\/)?source\/[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/;
 
 /** The room's original script, if the manifest lists a well-formed one (else null: the room says it will appear). */
-export function roomSource(m: RoomManifest): { key: string; type: string; name: string; bytes: number | null } | null {
-  const s = m.source;
+export function roomSource(m: RoomManifest, word = false): { key: string; type: string; name: string; bytes: number | null } | null {
+  const s = word ? m.source_word : m.source;
   if (!s || typeof s.path !== 'string' || !SOURCE_PATH.test(s.path) || s.path.includes('..')) return null;
   const ext = (s.path.match(/\.[A-Za-z0-9]+$/)?.[0] ?? '').toLowerCase();
   const type = SOURCE_TYPES[ext];

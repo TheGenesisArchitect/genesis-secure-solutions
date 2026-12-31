@@ -5,7 +5,8 @@
 // The manuscript itself is never changed here. Reviewers can read; only the writer (and staff) can answer.
 import { useId, useState } from 'react';
 import type { RoomManifest } from '@/lib/writers';
-import type { BookEdit } from '@/lib/writers-core';
+import { filedAs, type BookEdit } from '@/lib/writers-core';
+import { answerMeaning } from '@/lib/writers-questions';
 import { useRoom } from './RoomState';
 
 const NOTE_MAX = 440;                 // the server keeps 500 characters, less the option label
@@ -150,9 +151,11 @@ export function EditReview({ m, canAnswer }: { m: RoomManifest; canAnswer: boole
   const e = m.edit!;
   const { state, known } = useRoom();
   const [f, setF] = useState<(typeof FILTERS)[number][0]>('all');
-  const [openOnly, setOpenOnly] = useState(false);
   const count = (xs: { line: number }[]) => xs.filter((x) => state.corrections[x.line]).length;
-  const notes = e.notes.filter((x) => (f === 'all' || x.kind === f) && (!openOnly || !state.corrections[x.line]));
+  const notes = e.notes.filter((x) => (f === 'all' || x.kind === f) && !state.corrections[x.line]);
+  const openNotes = e.notes.filter((x) => !state.corrections[x.line]);
+  const choices = e.choices.map((c, i) => ({ c, k: i + 1 })).filter(({ c }) => !state.corrections[c.line]);
+  const asks = e.asks.filter((x) => !state.corrections[x.line]);
   const total = e.choices.length + e.notes.length + e.asks.length;
   const done = count(e.choices) + count(e.notes) + count(e.asks);
   return (
@@ -161,31 +164,30 @@ export function EditReview({ m, canAnswer }: { m: RoomManifest; canAnswer: boole
         <div className="wr-ed-prog" role="group" aria-label="Your progress">
           <span><b>{known ? done : 0}</b> of {total} answered</span>
           <span className="track" aria-hidden="true"><i style={{ width: `${known ? Math.round((done / total) * 100) : 0}%` }} /></span>
-          <span className="wr-muted">Saves as you go. Come back any time.</span>
+          <span className="wr-muted" role="status">{done === total ? 'Nothing left for you to do.' : done ? `${total - done} left. Answered items are filed at the bottom.` : 'Saves as you go. Come back any time.'}</span>
         </div>
       ) : null}
 
-      <section className="wr-card warm" id="wr-choices" aria-labelledby="wr-choices-h">
-        <div className="wr-head"><h2 id="wr-choices-h">Start here: {e.choices.length} choices only you can make</h2><span className="wr-muted">{count(e.choices)} of {e.choices.length} made</span></div>
+      {choices.length ? <section className="wr-card warm" id="wr-choices" aria-labelledby="wr-choices-h">
+        <div className="wr-head"><h2 id="wr-choices-h">Start here: {choices.length} {choices.length === 1 ? 'choice' : 'choices'} only you can make</h2></div>
         <p className="wr-soft" style={{ margin: 0 }}>These shape the story, so nothing moves until you say so. We’ve marked what we’d do and why.</p>
-        <ol className="wr-ed-list">{e.choices.map((c, i) => <ChoiceCard key={c.line} c={c} k={i + 1} canAnswer={canAnswer} />)}</ol>
-      </section>
+        <ol className="wr-ed-list">{choices.map(({ c, k }) => <ChoiceCard key={c.line} c={c} k={k} canAnswer={canAnswer} />)}</ol>
+      </section> : null}
 
-      <section className="wr-card" id="wr-notes" aria-labelledby="wr-notes-h">
-        <div className="wr-head"><h2 id="wr-notes-h">The line notes</h2><span className="wr-muted">{count(e.notes)} of {e.notes.length} answered</span></div>
-        <p className="wr-soft" style={{ margin: 0 }}>{e.notesIntro}</p>
-        <div className="wr-note-filter" role="group" aria-label="Show">
-          {FILTERS.map(([k, l]) => <button key={k} type="button" className={`wr-bib-chip${f === k ? ' on' : ''}`} aria-pressed={f === k} onClick={() => setF(k)}>{l} {k === 'all' ? e.notes.length : e.notes.filter((x) => x.kind === k).length}</button>)}
-          <button type="button" className={`wr-bib-chip${openOnly ? ' on' : ''}`} aria-pressed={openOnly} onClick={() => setOpenOnly(!openOnly)}>Still open</button>
-        </div>
+      {openNotes.length ? <section className="wr-card" id="wr-notes" aria-labelledby="wr-notes-h">
+        <div className="wr-head"><h2 id="wr-notes-h">{count(e.notes) ? 'Still open' : 'The line notes'}</h2><span className="wr-muted">{openNotes.length} of {e.notes.length} left</span></div>
+        {count(e.notes) ? null : <p className="wr-soft" style={{ margin: 0 }}>{e.notesIntro}</p>}
+        {openNotes.length > 5 ? <div className="wr-note-filter" role="group" aria-label="Show">
+          {FILTERS.map(([k, l]) => <button key={k} type="button" className={`wr-bib-chip${f === k ? ' on' : ''}`} aria-pressed={f === k} onClick={() => setF(k)}>{l} {k === 'all' ? openNotes.length : openNotes.filter((x) => x.kind === k).length}</button>)}
+        </div> : null}
         {notes.length ? <ol className="wr-ed-list">{notes.map((x) => <NoteCard key={x.line} x={x} canAnswer={canAnswer} />)}</ol> : <p className="wr-soft" role="status">Nothing left here.</p>}
-      </section>
+      </section> : null}
 
       <section className="wr-card" id="wr-continuity" aria-labelledby="wr-continuity-h">
         <h2 id="wr-continuity-h">Continuity review</h2>
         <p className="wr-soft" style={{ margin: 0 }}>{e.continuityIntro}</p>
         {e.continuity.map((t, i) => (
-          <details key={t.title} className="wr-ed-sheet" open={i === 0}>
+          <details key={t.title} className="wr-ed-sheet" open={i === 0 && !done}>
             <summary>{t.title}</summary>
             <div className="wr-ed-scroll" tabIndex={0} role="region" aria-label={t.title}>
               <table className="wr-ed-table">
@@ -197,11 +199,30 @@ export function EditReview({ m, canAnswer }: { m: RoomManifest; canAnswer: boole
         ))}
       </section>
 
-      {e.asks.length ? (
+      {asks.length ? (
         <section className="wr-card" id="wr-asks" aria-labelledby="wr-asks-h">
           <h2 id="wr-asks-h">Before anyone reads it aloud</h2>
-          <ol className="wr-ed-list">{e.asks.map((x) => <AskCard key={x.line} x={x} canAnswer={canAnswer} />)}</ol>
+          <ol className="wr-ed-list">{asks.map((x) => <AskCard key={x.line} x={x} canAnswer={canAnswer} />)}</ol>
         </section>
+      ) : null}
+
+      {done && canAnswer ? (
+        <details className="wr-card wr-filed" id="wr-filed">
+          <summary><h2>Filed answers</h2><span className="wr-muted">{done} done · open to look back or change one</span></summary>
+          <ul>
+            {[...e.choices.map((c, i) => ({ line: c.line, card: <ChoiceCard c={c} k={i + 1} canAnswer /> })), ...e.notes.map((x) => ({ line: x.line, card: <NoteCard x={x} canAnswer /> })), ...e.asks.map((x) => ({ line: x.line, card: <AskCard x={x} canAnswer /> }))].filter((x) => state.corrections[x.line]).map(({ line, card }) => {
+              const a = state.corrections[line], w = answerMeaning(m, line, a), at = filedAs(e, line, a.at);
+              return (
+                <li key={line}>
+                  <details>
+                    <summary><b>{w?.topic}</b><span className={'wr-badge' + (at.did ? ' ready' : '')}>{at.tag}</span><span className="wr-soft">{at.did ?? w?.means}</span></summary>
+                    <ul className="wr-ed-list">{card}</ul>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
       ) : null}
     </>
   );

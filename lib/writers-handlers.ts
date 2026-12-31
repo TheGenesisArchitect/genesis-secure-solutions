@@ -242,7 +242,7 @@ export async function sourceGET(req: Request, d: Deps): Promise<Response> {
   if (!ROOM_ID.test(roomId) || !(await d.canOpen(v, roomId))) return ERR(404, 'not found');
   if (d.canDownload && !(await d.canDownload(v, roomId))) return ERR(403, 'downloads are off for this room');
   const m = await d.manifest(roomId);
-  const s = m ? roomSource(m) : null;
+  const s = m ? roomSource(m, new URL(req.url).searchParams.get('f') === 'word') : null;
   if (!s) return ERR(404, 'not found');
   const res = await d.blob(s.key, null).catch(() => null);
   if (!res || res.statusCode !== 200 || !res.stream) return ERR(404, 'not found');

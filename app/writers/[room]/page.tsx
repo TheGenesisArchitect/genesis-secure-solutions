@@ -1,5 +1,8 @@
 // The Writer's Room for one script: cover, table read, cast, Printing Press, Helix, script health and cover choice.
 // Only the writer(s) on the access list and staff may open it; anyone else gets a plain 404.
+import { QUESTIONS_KEY, readQuestions, writerQuestions } from '@/lib/writers-questions';
+import { PastQuestions, Questions } from '@/components/writers/Questions';
+import { readState } from '@/lib/writers';
 import { notFound } from 'next/navigation';
 import { requireViewer } from '@/lib/session';
 import { loadManifest, loadShares, roomRole } from '@/lib/writers';
@@ -48,7 +51,10 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
     corrections: editor ? rawState.corrections : Object.fromEntries(Object.entries(rawState.corrections).map(([k, c]) => [k, { decision: c.decision, at: c.at }])),
   } : rawState;
   if (!m) notFound();
-  const bible = await loadBibleView(m);
+  const [bible, qdoc] = await Promise.all([loadBibleView(m), editor ? readState<unknown>(room, QUESTIONS_KEY) : null]);
+  const questions = writerQuestions(readQuestions(qdoc));
+  const left = (xs?: { line: number }[]) => (xs ?? []).filter((x) => !(state?.corrections as Record<number, unknown> | undefined)?.[x.line]).length;
+  const openChoices = left(m.edit?.choices), openNotes = left(m.edit?.notes), openRest = openNotes + left(m.edit?.asks);
   const version = roomVersionLabel(m);
   const src = roomSource(m);
   const staff = !!v.staff;
@@ -66,6 +72,7 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               <b>Staff preview of the staged revision{version ? ` ${version}` : ''}.</b> The writer still hears the live version until you publish it in the console.
             </p>
           ) : null}
+          {editor ? <Questions roomId={m.roomId} initial={questions} staff={staff} /> : null}
           {m.edit ? null : <WelcomeCard roomId={m.roomId} firstName={v.staff?.name ? v.staff.name.split(/\s+/)[0] : null} />}
           {m.revision?.version ? <RevisionNote roomId={m.roomId} version={m.revision.version} summary={m.revision.summary ?? ''} preview={variant === 'next'} /> : null}
           <section className={'wr-hero' + (m.edit && !m.covers.length ? ' book' : '')} aria-labelledby="wr-title">
@@ -91,9 +98,11 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                 {m.edit ? (
                   <>
-                    <a href="#wr-choices" className="wr-btn primary">Start with your {m.edit.choices.length} choices</a>
+                    {openChoices ? <a href="#wr-choices" className="wr-btn primary">Start with your {openChoices} {openChoices === 1 ? 'choice' : 'choices'}</a>
+                      : openRest ? <a href={openNotes ? '#wr-notes' : '#wr-asks'} className="wr-btn primary">{openRest} left to answer</a> : null}
                     <a href="#wr-continuity" className="wr-btn ghost">Continuity review</a>
-                    {src && canDownloadRule(role, share) ? <a href={`/api/writers/source?r=${m.roomId}`} className="wr-btn ghost">Download the annotated manuscript</a> : null}
+                    {roomSource(m, true) && canDownloadRule(role, share) ? <a href={`/api/writers/source?r=${m.roomId}&f=word`} className="wr-btn ghost">Word copy with tracked changes</a> : null}
+                    {src && canDownloadRule(role, share) ? <a href={`/api/writers/source?r=${m.roomId}`} className="wr-btn ghost">{m.edit.applied ? `Download your manuscript, version ${m.edit.version.replace(/^v/, '')}` : 'Download the annotated manuscript'}</a> : null}
                   </>
                 ) : (
                   <>
@@ -118,6 +127,7 @@ export default async function WritersRoom({ params, searchParams }: { params: Pr
               {editor ? <PressBoard m={m} staff={staff} /> : null}
               {editor && !m.edit ? <ScriptHealth m={m} /> : null}
               {editor ? <CoverChoice m={m} /> : null}
+              {editor ? <PastQuestions items={questions} /> : null}
             </div>
             <aside className="side" aria-label="Helix">
               <RoomHelix m={m} role={role} line={roomLine(m, role)} />

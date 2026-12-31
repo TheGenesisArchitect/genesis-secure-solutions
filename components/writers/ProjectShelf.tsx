@@ -24,7 +24,7 @@ export function StepTrack({ steps, id }: { steps: WriterProjectView['steps']; id
   );
 }
 
-export function ProjectCard({ p, job, cover = null, team = false }: { p: WriterProjectView; job: string | null; cover?: string | null; /** staff may open a room before its release */ team?: boolean }) {
+export function ProjectCard({ p, job, cover = null, team = false, asks = 0 }: { asks?: number; p: WriterProjectView; job: string | null; cover?: string | null; /** staff may open a room before its release */ team?: boolean }) {
   const id = `wr-p-${p.projectId}`;
   const updated = formatET(Date.parse(p.updatedAt));
   const body = (
@@ -35,6 +35,7 @@ export function ProjectCard({ p, job, cover = null, team = false }: { p: WriterP
         {p.released ? <span className="wr-badge ready">Room open</span> : <span className="wr-badge">In production</span>}
       </div>
       <h3 id={`${id}-t`}>{p.title}</h3>
+      {asks ? <span><span className="wr-badge ask">{asks} {asks === 1 ? 'question' : 'questions'} for you</span></span> : null}
       <StepTrack steps={p.steps} id={id} />
       <dl className="wr-proj-meta">
         <div><dt>Version</dt><dd>v{p.version}</dd></div>
