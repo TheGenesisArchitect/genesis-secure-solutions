@@ -137,9 +137,9 @@ ${T} style="background:#f6f4ef"><tr><td align="center" style="padding:28px 12px 
 <div style="${F};font-size:15px;line-height:1.65;color:#4a4f5a;padding:12px 0 8px">${lead}</div>
 ${T}>${x.questions.map((q, i) => `<tr><td valign="top" style="padding:16px 14px 16px 0;border-top:1px solid #ebe8e1;font-family:Georgia,serif;font-size:20px;color:#c4410d;width:20px">${i + 1}</td><td style="padding:16px 0;border-top:1px solid #ebe8e1"><div style="${F};font-size:16px;font-weight:700;line-height:1.45;color:#121419">${esc(q.q)}</div>${q.help ? `<div style="${F};font-size:14px;line-height:1.6;color:#4a4f5a;padding-top:4px">${esc(q.help)}</div>` : ''}</td></tr>`).join('')}</table>
 <div style="padding:14px 0 10px"><a href="${esc(x.url)}" style="display:inline-block;background:#121419;color:#ffffff;${F};font-weight:700;font-size:15px;text-decoration:none;padding:14px 26px;border-radius:999px">${label}</a></div>
-<div style="${F};font-size:12px;line-height:1.5;color:#6b707b">If you&#8217;re asked to sign in, use this email address. No password. You can also just reply to this email.</div>
+<div style="${F};font-size:12px;line-height:1.5;color:#6b707b">If you&#8217;re asked to sign in, use this email address. No password.</div>
 </td></tr></table></td></tr></table></body></html>`;
-  const text = [head, '', lead, '', ...x.questions.map((q, i) => `${i + 1}. ${q.q}${q.help ? `\n   ${q.help}` : ''}`), '', `${label}: ${x.url}`, '', 'If you are asked to sign in, use this email address. No password. You can also just reply to this email.', '', 'Genovus'].join('\n');
+  const text = [head, '', lead, '', ...x.questions.map((q, i) => `${i + 1}. ${q.q}${q.help ? `\n   ${q.help}` : ''}`), '', `${label}: ${x.url}`, '', 'If you are asked to sign in, use this email address. No password.', '', 'Genovus'].join('\n');
   return { subject, html, text };
 }
 
