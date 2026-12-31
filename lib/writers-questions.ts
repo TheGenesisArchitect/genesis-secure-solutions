@@ -60,7 +60,7 @@ export function roomQueue(m: RoomManifest, corrections: Corrections, d: Question
   const ready: QueueItem[] = [];
   for (const x of d.items) if (x.answeredAt && !x.withdrawnAt && !d.handled[questionKey(x)]) ready.push({ key: questionKey(x), topic: x.q, means: x.answer ?? '', kind: 'answer', at: x.answeredAt, line: x.line });
   for (const [k, a] of Object.entries(corrections)) {
-    const key = answerKey(k, a.at), w = d.handled[key] ? null : answerMeaning(m, Number(k), a);
+    const key = answerKey(k, a.at), w = d.handled[key] || (a.at && m.edit?.applied?.[k]?.at === a.at) ? null : answerMeaning(m, Number(k), a);
     if (w) ready.push({ key, ...w, at: a.at ?? '', line: Number(k) });
   }
   const rank = { answer: 0, own: 1, use: 2, keep: 3 };

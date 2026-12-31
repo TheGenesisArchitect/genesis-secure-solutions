@@ -76,3 +76,8 @@ console.log(`writers questions: ${n} checks passed`);
   const r = { roomId: ROOM, source: { path: 'source/a.pdf' }, source_word: { path: 'source/a.docx', name: 'A.docx' } } as never;
   assert.ok(roomSource(r)!.key.endsWith('a.pdf')); assert.equal(roomSource(r, true)!.name, 'A.docx'); assert.equal(roomSource({ roomId: ROOM, source: { path: 'source/a.pdf' } } as never, true), null);
   console.log('filed answers and the Word copy: 6 checks passed'); }
+{ const { roomQueue, emptyQuestions } = await import('../lib/writers-questions.ts');
+  const m = (at?: string) => ({ roomId: ROOM, title: 'T', corrections: [{ line: 9 }], edit: { choices: [], asks: [], notes: [{ line: 9, id: 'T09', title: 'x', suggestion: 'y' }], applied: at ? { 9: { v: '1.2', did: 'x', at } } : undefined } }) as never;
+  const c = { 9: { action: 'change', note: 'six', at: 'T1' } } as never;
+  assert.equal(roomQueue(m(), c, emptyQuestions()).ready.length, 1); assert.equal(roomQueue(m('T1'), c, emptyQuestions()).ready.length, 0); assert.equal(roomQueue(m('T0'), c, emptyQuestions()).ready.length, 1);
+  console.log('answers in a published version leave the queue, changed ones return: 3 checks passed'); }
